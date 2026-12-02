@@ -1,23 +1,23 @@
-# Autotrucks.co.ke
+# Auto Trucks Logistics — autotrucks.co.ke
 
-Static website for Autotrucks — truck sales, financing, parts and servicing in Kenya.
+Website for Auto Trucks Logistics Limited, a road-freight company within Auto Ports Group.
+One static page: services, about, trade corridors, approach, and a quote-request form.
 
 ## Files
-- `index.html` — page structure and content
+- `index.html` — page content
 - `styles.css` — styling (responsive, light/dark)
-- `script.js` — inventory data, filters, finance calculator, enquiry form
-- `assets/` — logo/illustrations
+- `script.js` — mobile menu and quote form
+- `assets/truck.svg` — container-truck illustration and favicon
 
 ## Run locally
-Open `index.html` in a browser, or serve it: `python3 -m http.server 8000`.
+`python3 -m http.server 8000`, then open http://localhost:8000
 
-## Before going live
-Search the code for `TODO` and replace the placeholders:
-- Phone / WhatsApp number, email, physical address and opening hours
-- Inventory list in `script.js` (`TRUCKS` array) — prices, specs, photos
-- Default interest rate in the finance calculator
-- Form handling: the enquiry form currently opens WhatsApp with the message pre-filled.
-  Point it at your form backend (e.g. Formspree, Netlify Forms) if you prefer email.
+## Before launch (search for `TODO`)
+- Contacts currently point to the Auto Ports Group desk (info@autoportsfreight.com, +254 706 533 444).
+  Swap in dedicated Auto Trucks contacts once confirmed: `index.html` and `ENQUIRY_EMAIL` in `script.js`.
+- The quote form opens the visitor's email app pre-filled. To receive submissions without that step,
+  connect a form service (e.g. Formspree, Netlify Forms).
+- Add the real logo and, if available, photos of the actual fleet.
 
 ## Deploy
-Any static host works: GitHub Pages, Netlify, Cloudflare Pages, or cPanel upload.
+Any static host: Vercel, Netlify, GitHub Pages, Cloudflare Pages or cPanel. Point autotrucks.co.ke at it.
