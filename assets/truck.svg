@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 160" fill="none">
   <!-- container -->
-  <rect x="8" y="30" width="232" height="86" rx="3" fill="#f5a524"/>
-  <g stroke="#c47f0f" stroke-width="3">
+  <rect x="8" y="30" width="232" height="86" rx="3" fill="#2c9502"/>
+  <g stroke="#237a02" stroke-width="3">
     <path d="M32 38v70M56 38v70M80 38v70M104 38v70M128 38v70M152 38v70M176 38v70M200 38v70M224 38v70"/>
   </g>
-  <rect x="8" y="116" width="240" height="8" fill="#1f2a37"/>
+  <rect x="8" y="116" width="240" height="8" fill="#0c1633"/>
   <!-- cab -->
-  <path d="M250 52h52c8 0 13 4 17 10l25 34v28h-94z" fill="#0f2742"/>
+  <path d="M250 52h52c8 0 13 4 17 10l25 34v28h-94z" fill="#0d2678"/>
   <path d="M262 62h36c5 0 8 2 11 6l17 24h-64z" fill="#9cc3e6"/>
-  <rect x="250" y="116" width="98" height="8" fill="#1f2a37"/>
+  <rect x="250" y="116" width="98" height="8" fill="#0c1633"/>
   <!-- wheels -->
-  <g fill="#1f2a37"><circle cx="52" cy="128" r="16"/><circle cx="90" cy="128" r="16"/><circle cx="200" cy="128" r="16"/><circle cx="300" cy="128" r="16"/></g>
+  <g fill="#0c1633"><circle cx="52" cy="128" r="16"/><circle cx="90" cy="128" r="16"/><circle cx="200" cy="128" r="16"/><circle cx="300" cy="128" r="16"/></g>
   <g fill="#c9d1da"><circle cx="52" cy="128" r="6"/><circle cx="90" cy="128" r="6"/><circle cx="200" cy="128" r="6"/><circle cx="300" cy="128" r="6"/></g>
 </svg>
