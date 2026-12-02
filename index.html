@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Autotrucks Kenya | Trucks, Trailers, Finance & Service</title>
+  <meta name="description" content="Autotrucks Kenya: new and used trucks, tippers, prime movers and trailers. Flexible financing, genuine parts and after-sales service across Kenya.">
+  <meta property="og:title" content="Autotrucks Kenya">
+  <meta property="og:description" content="New and used trucks, trailers, financing and after-sales service in Kenya.">
+  <meta property="og:url" content="https://autotrucks.co.ke">
+  <link rel="icon" href="assets/truck.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav">
+      <a href="#top" class="logo" aria-label="Autotrucks home">
+        <span class="logo-mark">AT</span>
+        <span>Auto<b>trucks</b></span>
+      </a>
+      <button class="nav-toggle" aria-expanded="false" aria-controls="nav-menu" aria-label="Open menu">
+        <span></span><span></span><span></span>
+      </button>
+      <nav id="nav-menu" class="nav-menu">
+        <a href="#inventory">Inventory</a>
+        <a href="#finance">Finance</a>
+        <a href="#services">Services</a>
+        <a href="#about">About</a>
+        <a href="#contact" class="btn btn-sm">Get a quote</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <p class="eyebrow">Trucks for Kenyan roads</p>
+          <h1>Trucks that keep your business moving.</h1>
+          <p class="lead">New and used tippers, prime movers, light trucks and trailers — inspected, financed and serviced in one place.</p>
+          <div class="hero-actions">
+            <a href="#inventory" class="btn">Browse trucks</a>
+            <a href="#finance" class="btn btn-ghost">Calculate repayments</a>
+          </div>
+          <ul class="hero-stats">
+            <li><strong>100+</strong><span>trucks in stock</span></li>
+            <li><strong>48 hrs</strong><span>finance approval</span></li>
+            <li><strong>Nationwide</strong><span>delivery</span></li>
+          </ul>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <img src="assets/truck.svg" alt="">
+        </div>
+      </div>
+    </section>
+
+    <!-- QUICK SEARCH STRIP -->
+    <section class="categories container" aria-label="Truck categories">
+      <button class="cat" data-type="Tipper">Tippers</button>
+      <button class="cat" data-type="Prime mover">Prime movers</button>
+      <button class="cat" data-type="Light truck">Light trucks</button>
+      <button class="cat" data-type="Trailer">Trailers</button>
+      <button class="cat" data-type="Tanker">Tankers</button>
+    </section>
+
+    <!-- INVENTORY -->
+    <section id="inventory" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>Available stock</h2>
+          <p>Every truck is inspected before sale. Prices are in Kenya shillings.</p>
+        </div>
+        <form class="filters" id="filters" aria-label="Filter trucks">
+          <label>Search
+            <input type="search" name="q" placeholder="Make, model…">
+          </label>
+          <label>Type
+            <select name="type"><option value="">All types</option></select>
+          </label>
+          <label>Make
+            <select name="make"><option value="">All makes</option></select>
+          </label>
+          <label>Condition
+            <select name="condition">
+              <option value="">Any</option>
+              <option>New</option>
+              <option>Used</option>
+            </select>
+          </label>
+          <label>Sort
+            <select name="sort">
+              <option value="featured">Featured</option>
+              <option value="price-asc">Price: low to high</option>
+              <option value="price-desc">Price: high to low</option>
+              <option value="year-desc">Newest first</option>
+            </select>
+          </label>
+        </form>
+        <p class="result-count" id="result-count" aria-live="polite"></p>
+        <div class="grid" id="truck-grid"></div>
+      </div>
+    </section>
+
+    <!-- FINANCE -->
+    <section id="finance" class="section section-alt">
+      <div class="container finance-grid">
+        <div>
+          <h2>Finance made simple</h2>
+          <p>We work with leading Kenyan banks and asset financiers to get you on the road fast. Deposits from 20%, terms up to 48 months.</p>
+          <ul class="checks">
+            <li>Approval in as little as 48 hours</li>
+            <li>Financing for individuals, SACCOs and companies</li>
+            <li>Insurance and tracking can be included in the loan</li>
+            <li>Trade-in of your current vehicle accepted</li>
+          </ul>
+        </div>
+        <form class="calc card" id="calc" aria-label="Repayment calculator">
+          <h3>Repayment calculator</h3>
+          <label>Truck price (KES)
+            <input type="number" name="price" min="100000" step="50000" value="6500000">
+          </label>
+          <label>Deposit: <output name="depositOut">30%</output>
+            <input type="range" name="deposit" min="10" max="70" step="5" value="30">
+          </label>
+          <label>Term: <output name="termOut">36 months</output>
+            <input type="range" name="term" min="12" max="60" step="6" value="36">
+          </label>
+          <label>Interest rate (% p.a.)
+            <!-- TODO: set your typical financier rate -->
+            <input type="number" name="rate" min="0" max="40" step="0.5" value="15">
+          </label>
+          <div class="calc-result">
+            <span>Estimated monthly payment</span>
+            <strong id="monthly">—</strong>
+            <small id="calc-breakdown"></small>
+          </div>
+          <p class="fine">Estimate only. Final terms depend on the financier's assessment.</p>
+        </form>
+      </div>
+    </section>
+
+    <!-- SERVICES -->
+    <section id="services" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2>More than a sale</h2>
+          <p>Support for the whole life of your truck.</p>
+        </div>
+        <div class="services">
+          <article class="card service">
+            <div class="icon">🚚</div>
+            <h3>Truck & trailer sales</h3>
+            <p>New and quality used units from trusted brands, plus trailers built for local payloads.</p>
+          </article>
+          <article class="card service">
+            <div class="icon">🔧</div>
+            <h3>Servicing & repairs</h3>
+            <p>Scheduled maintenance, diagnostics and major repairs by experienced truck technicians.</p>
+          </article>
+          <article class="card service">
+            <div class="icon">⚙️</div>
+            <h3>Genuine spare parts</h3>
+            <p>Engine, transmission, brake and body parts in stock or sourced quickly.</p>
+          </article>
+          <article class="card service">
+            <div class="icon">📄</div>
+            <h3>Registration & paperwork</h3>
+            <p>We handle NTSA registration, logbook transfer and inspection so you don't have to.</p>
+          </article>
+          <article class="card service">
+            <div class="icon">🔁</div>
+            <h3>Trade-ins</h3>
+            <p>Get a fair valuation on your current truck and put it towards your next one.</p>
+          </article>
+          <article class="card service">
+            <div class="icon">🏗️</div>
+            <h3>Fleet solutions</h3>
+            <p>Volume pricing and maintenance plans for transporters, contractors and county fleets.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABOUT -->
+    <section id="about" class="section section-dark">
+      <div class="container about-grid">
+        <div>
+          <h2>Why Autotrucks</h2>
+          <p>We know Kenyan haulage: long hauls on the Northern Corridor, quarry runs and site work. We only sell trucks we would trust on those roads, and we stay with you after the sale.</p>
+        </div>
+        <ul class="why">
+          <li><strong>Inspected stock</strong><span>Every used truck gets a multi-point mechanical inspection before it is listed.</span></li>
+          <li><strong>Clear pricing</strong><span>The price you see includes the details you need. No surprises at handover.</span></li>
+          <li><strong>After-sales support</strong><span>Service, parts and advice from the same team that sold you the truck.</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section">
+      <div class="container narrow">
+        <div class="section-head"><h2>Common questions</h2></div>
+        <details>
+          <summary>Can I view a truck before buying?</summary>
+          <p>Yes. Book a viewing and test drive at our yard using the form below or WhatsApp.</p>
+        </details>
+        <details>
+          <summary>Do you deliver outside Nairobi?</summary>
+          <p>Yes, we deliver across Kenya. Delivery costs depend on distance and are quoted upfront.</p>
+        </details>
+        <details>
+          <summary>What documents do I need for financing?</summary>
+          <p>Typically your ID or company registration documents, KRA PIN, and 6 months of bank statements. We'll confirm what your financier needs.</p>
+        </details>
+        <details>
+          <summary>Which payment methods do you accept?</summary>
+          <p>Bank transfer, RTGS, and M-Pesa for deposits and parts purchases.</p>
+        </details>
+      </div>
+    </section>
+
+    <!-- CONTACT -->
+    <section id="contact" class="section section-alt">
+      <div class="container contact-grid">
+        <div>
+          <h2>Talk to us</h2>
+          <p>Tell us what you need to haul and we'll recommend the right truck.</p>
+          <!-- TODO: replace all contact details below with the real ones -->
+          <ul class="contact-list">
+            <li><span>Phone</span><a href="tel:+254700000000" data-phone>+254 700 000 000</a></li>
+            <li><span>WhatsApp</span><a href="https://wa.me/254700000000" data-whatsapp target="_blank" rel="noopener">Chat with sales</a></li>
+            <li><span>Email</span><a href="mailto:sales@autotrucks.co.ke">sales@autotrucks.co.ke</a></li>
+            <li><span>Yard</span>Mombasa Road, Nairobi</li>
+            <li><span>Hours</span>Mon–Fri 8:00–17:30 · Sat 9:00–14:00</li>
+          </ul>
+        </div>
+        <form class="card enquiry" id="enquiry">
+          <h3>Request a quote</h3>
+          <label>Name <input name="name" required autocomplete="name"></label>
+          <label>Phone <input name="phone" type="tel" required autocomplete="tel" placeholder="07xx xxx xxx"></label>
+          <label>Interested in
+            <select name="interest" id="interest">
+              <option value="">General enquiry</option>
+            </select>
+          </label>
+          <label>Message <textarea name="message" rows="4" placeholder="Payload, budget, financing needs…"></textarea></label>
+          <button class="btn" type="submit">Send via WhatsApp</button>
+          <p class="fine" id="form-status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div>
+        <a href="#top" class="logo"><span class="logo-mark">AT</span><span>Auto<b>trucks</b></span></a>
+        <p>Trucks, trailers, finance and service in Kenya.</p>
+      </div>
+      <nav aria-label="Footer">
+        <a href="#inventory">Inventory</a>
+        <a href="#finance">Finance</a>
+        <a href="#services">Services</a>
+        <a href="#contact">Contact</a>
+      </nav>
+      <p class="copy">© <span id="year"></span> Autotrucks.co.ke</p>
+    </div>
+  </footer>
+
+  <a class="wa-float" href="https://wa.me/254700000000" data-whatsapp target="_blank" rel="noopener" aria-label="Chat on WhatsApp">
+    <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6.5-.1 1.5-.6 1.7-1.2s.2-1.1.2-1.2-.2-.2-.4-.3z"/></svg>
+  </a>
+
+  <script src="script.js"></script>
+</body>
+</html>
