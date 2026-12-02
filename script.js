@@ -1,5 +1,4 @@
-// TODO: switch to the dedicated Auto Trucks enquiries address once confirmed.
-const ENQUIRY_EMAIL = "info@autoportsfreight.com";
+const ENQUIRY_EMAIL = "info@autotrucks.co.ke";
 
 const $ = (sel) => document.querySelector(sel);
 $("#year").textContent = new Date().getFullYear();

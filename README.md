@@ -13,8 +13,8 @@ One static page: services, about, trade corridors, approach, and a quote-request
 `python3 -m http.server 8000`, then open http://localhost:8000
 
 ## Before launch (search for `TODO`)
-- Contacts currently point to the Auto Ports Group desk (info@autoportsfreight.com, +254 706 533 444).
-  Swap in dedicated Auto Trucks contacts once confirmed: `index.html` and `ENQUIRY_EMAIL` in `script.js`.
+- Email is info@autotrucks.co.ke. The phone (+254 706 533 444) is still the Auto Ports Group line;
+  replace it in `index.html` when Auto Trucks has its own number.
 - The quote form opens the visitor's email app pre-filled. To receive submissions without that step,
   connect a form service (e.g. Formspree, Netlify Forms).
 - Add photos of the actual fleet if available (the hero uses an illustration).
