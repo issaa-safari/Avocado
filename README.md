@@ -23,7 +23,7 @@ Staff can never see older days. This is locked in the database, not just hidden 
 ### Logging in
 
 Open **https://ops.autotrucks.co.ke** on the phone and log in with your **phone number** (for example
-`0712 345 678`) and password. Admins can log in with email instead.
+`0712 345 678`) and password. Admins can tap **Log in with email instead** to type an email.
 
 **Put it on the home screen:** in Chrome tap **⋮ → Add to Home screen** (or **Install app**). It then opens like an app.
 

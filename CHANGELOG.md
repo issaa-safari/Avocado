@@ -2,6 +2,10 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Fixes (06/12/2026)
+- Login: "Log in with email instead" link, because phones show a number-only keypad for the phone box.
+- Home: admins see a clear **Admin** section (Users, allocations for all bases) and an ADMIN badge.
+
 ## Phase 2 – Allocation screen (06/12/2026)
 
 ### Added
