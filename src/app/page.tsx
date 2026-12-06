@@ -11,7 +11,6 @@ const TILES: Tile[] = [
   { title: "Shift report", text: "Trips per truck for a shift", roles: ["admin", "dispatcher", "clerk"], phase: 3 },
   { title: "Reports", text: "PDF and WhatsApp share", roles: ["admin", "manager", "dispatcher", "clerk"], phase: 4 },
   { title: "Dashboard", text: "Fleet status, trends, history", roles: ["admin", "manager"], phase: 5 },
-  { title: "Users", text: "Add staff, reset passwords", href: "/admin/users", roles: ["admin"] },
 ];
 
 export default async function Home({ searchParams }: PageProps<"/">) {
@@ -38,6 +37,22 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           <p role="alert" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
             You don&apos;t have access to that page.
           </p>
+        )}
+
+        {profile.role === "admin" && (
+          <section className="mt-6 rounded-xl border-2 border-accent-500 bg-amber-50 p-4">
+            <h2 className="text-sm font-bold uppercase tracking-wide text-amber-800">Admin</h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <Link href="/admin/users" className="card block hover:border-brand-600">
+                <h3 className="font-semibold text-brand-700">Users →</h3>
+                <p className="text-sm text-slate-600">Add staff, change roles, reset passwords</p>
+              </Link>
+              <Link href="/allocation" className="card block hover:border-brand-600">
+                <h3 className="font-semibold text-brand-700">Allocations, all bases →</h3>
+                <p className="text-sm text-slate-600">Switch between Mombasa, Nairobi and Naivasha, any date</p>
+              </Link>
+            </div>
+          </section>
         )}
 
         <div className="mt-6 grid gap-3 sm:grid-cols-2">

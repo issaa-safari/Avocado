@@ -10,6 +10,9 @@ export function AppHeader({ profile, baseName }: { profile: Profile; baseName?: 
           Auto Trucks <span className="text-accent-500">Ops</span>
         </Link>
         <div className="flex items-center gap-3 text-sm">
+          {profile.role === "admin" && (
+            <span className="rounded-full bg-accent-500 px-2 py-0.5 text-xs font-bold text-brand-900 sm:hidden">ADMIN</span>
+          )}
           <span className="hidden text-right leading-tight sm:block">
             {profile.full_name}
             <br />
