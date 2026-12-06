@@ -43,6 +43,7 @@ next-env.d.ts
 # local env (secrets)
 .dev.vars*
 !.env.example
+!.env.production
 
 # OpenNext / Cloudflare
 .open-next
