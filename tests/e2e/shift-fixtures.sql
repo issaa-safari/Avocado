@@ -3,7 +3,7 @@
 -- History: gate pass 7276 used last week on KDV655V; container MSCU1234567 on KDX563S last night (MSC).
 insert into public.trucks (plate, base_id, type) values ('KDA300F', 'mombasa', 'flatbed') on conflict do nothing;
 
-delete from public.trip_lines where dn_or_gate_pass in ('7276', '7401', '7402', '7403')
+delete from public.trip_lines where dn_or_gate_pass in ('7276', '7401', '7402', '7403', '7404')
    or date >= (now() at time zone 'Africa/Nairobi')::date - 1;
 delete from public.allocation_jobs where base_id = 'mombasa' and date >= (now() at time zone 'Africa/Nairobi')::date - 1;
 

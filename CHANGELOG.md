@@ -2,6 +2,24 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Phase 4 – PDF report + WhatsApp share (06/12/2026)
+
+### Added
+- **Report & share** panel on the Allocation and Shift report screens (it comes up after saving an allocation) and a
+  **Reports** page (home screen) for any day you can see: allocation or shift report, base (admins and managers).
+- **PDF made on the server** (A4, grouped by job, totals, "trucks not allocated" for the base; shift reports show
+  trips, units, gate passes, containers, tonnes, NIL, "not reported" and "not on allocation"). Built with pdf-lib
+  so it runs on Cloudflare Workers.
+- PDFs are kept in a private Supabase Storage bucket (`reports`). Each report gets a short link
+  `ops.autotrucks.co.ke/r/…` that opens the PDF without logging in for **7 days**, then says the link has expired.
+- **Share PDF (WhatsApp…)**: on phones the PDF file itself goes to the share sheet; you pick the WhatsApp group.
+  **Send as WhatsApp message**: opens WhatsApp with the allocation / shift report as text in our usual style
+  (bold headings, one line per truck, totals) plus the PDF link. Also **Open PDF** and **Copy text**.
+  WhatsApp groups can't be posted to automatically without the WhatsApp Business API, so sharing stays manual.
+- Managers can now make reports for any base.
+- Tests: 9 new unit tests (PDF + WhatsApp text), 6 new database tests (who may make reports, 7-day links),
+  8 new end-to-end checks (including the link working logged out and expiring).
+
 ## Phase 3 – Shift report (06/12/2026)
 
 ### Added

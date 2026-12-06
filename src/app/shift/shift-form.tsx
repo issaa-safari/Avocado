@@ -20,6 +20,7 @@ import {
   type TripSaveError,
   type UnitType,
 } from "@/lib/shift";
+import { ReportPanel } from "@/components/report-panel";
 import { addMaster } from "../allocation/actions";
 import { saveTripLines } from "./actions";
 
@@ -575,6 +576,8 @@ export function ShiftForm(props: Props) {
           placeholder="Type the plate…"
         />
       </section>
+
+      <ReportPanel kind="shift" date={date} base={base} shift={shift} dirty={dirty} />
 
       {dialog && (
         <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-4 sm:items-center" role="dialog" aria-modal="true">

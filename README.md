@@ -80,6 +80,17 @@ To change the plan later in the day just edit the list and save again. **Remove*
 The app refuses a DN / gate pass number that was already used and tells you when and on which truck. If the same
 container was already reported on that truck in the last 2 days it asks before counting it again.
 
+### How to send the allocation or shift report to WhatsApp
+
+1. After saving (or any time), scroll to **Report & share** at the bottom of the Allocation or Shift report screen,
+   or tap **Reports** on the home screen and choose the day.
+2. Tap **Make PDF report**.
+3. Tap **Share PDF (WhatsApp…)**, choose **WhatsApp** and the group. The PDF itself is sent.
+   Or tap **Send as WhatsApp message** to send the list as text with a link to the PDF.
+4. The PDF link works for **7 days** for anyone in the group, without logging in.
+
+Changed the plan after sending? Save, then tap **Make it again** and share the new PDF.
+
 ### How to add a truck
 
 - **While allocating**: type the plate; if it isn't in the fleet, the app suggests the closest
@@ -102,8 +113,8 @@ Everything uses **Nairobi time**. Dates are shown as **dd/mm/yyyy**.
 | 1 | Foundation: database, security rules, login, users, deploy | ✅ live |
 | 2 | Allocation screen + business rules | ✅ live |
 | 3 | Shift report screen + DN/gate pass and container checks | ✅ live |
-| 4 | PDF report + WhatsApp share | next |
-| 5 | Dashboard, history, exports, master data editor | |
+| 4 | PDF report + WhatsApp share | ✅ live |
+| 5 | Dashboard, history, exports, master data editor | next |
 | 6 | Import from the Google Sheet | |
 | 7 | Offline drafts, hardening, backups | |
 

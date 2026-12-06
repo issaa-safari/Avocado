@@ -15,6 +15,7 @@ import {
   type SaveError,
 } from "@/lib/allocation";
 import { formatDate, formatDateTime } from "@/lib/dates";
+import { ReportPanel } from "@/components/report-panel";
 import { addMaster, saveAllocations } from "./actions";
 
 type Props = {
@@ -641,6 +642,15 @@ export function AllocationForm(props: Props) {
           <p className="mt-2 text-sm leading-relaxed text-slate-700">{notAllocated.join(", ")}</p>
         </details>
       )}
+
+      <ReportPanel
+        kind="allocation"
+        date={date}
+        base={base}
+        dirty={JSON.stringify(jobs) !== initialJson}
+        // after a save, bring the report panel into view
+        highlight={flash?.startsWith("Saved") ? 1 : 0}
+      />
 
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center gap-3">
