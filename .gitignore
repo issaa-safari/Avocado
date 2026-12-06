@@ -51,3 +51,6 @@ next-env.d.ts
 # Supabase CLI
 supabase/.temp
 supabase/.branches
+
+# local screenshots
+/preview

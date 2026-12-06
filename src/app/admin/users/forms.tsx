@@ -1,5 +1,6 @@
 "use client";
 import { useActionState } from "react";
+import { formatPhone } from "@/lib/phone";
 import { createUser, resetPassword, updateUser, type FormState } from "./actions";
 
 export type Base = { id: string; name: string };
@@ -33,7 +34,7 @@ function UserFields({ bases, user }: { bases: Base[]; user?: UserRow }) {
       </div>
       <div>
         <label className="label">Phone (login)</label>
-        <input name="phone" className="input" inputMode="tel" placeholder="0712 345 678" defaultValue={user?.phone ?? ""} />
+        <input name="phone" className="input" inputMode="tel" placeholder="0712 345 678" defaultValue={formatPhone(user?.phone)} />
       </div>
       <div>
         <label className="label">Email (optional)</label>
