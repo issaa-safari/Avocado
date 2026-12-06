@@ -100,10 +100,27 @@ try {
     await flash().getByText("KDX563S saved ✓ 2 trips · 2 containers").waitFor();
   });
 
-  await step("NIL in one tap", async () => {
+  await step("NIL asks why the truck didn't work", async () => {
     await card("KDX572R").getByRole("button", { expanded: false }).click();
-    await card("KDX572R").getByRole("button", { name: "NIL" }).click();
+    const c = card("KDX572R");
+    await c.getByRole("button", { name: "NIL – didn't work" }).click();
+    await c.getByRole("button", { name: "Save KDX572R" }).click();
+    await c.getByText("NIL: say why the truck didn't work.").waitFor();
+    await c.getByRole("radio", { name: "Breakdown" }).check({ force: true });
+    await c.getByLabel("Remarks (optional)").fill("gearbox");
+    await shot("shift-03b-nil");
+    await c.getByRole("button", { name: "Save KDX572R" }).click();
     await flash().getByText("KDX572R saved ✓ NIL").waitFor();
+    await card("KDX572R").getByText("✓ NIL · Breakdown").waitFor();
+  });
+
+  await step("Close shift lists the trucks not reported yet", async () => {
+    await page.getByText("2 of 3 allocated trucks reported").waitFor();
+    await page.getByRole("button", { name: "Close the Day shift" }).click();
+    const alert = page.getByRole("region", { name: "Close the shift" }).getByRole("alert");
+    await alert.getByText("Not reported yet:").waitFor();
+    await alert.getByRole("button", { name: "KDA300F" }).waitFor();
+    assert.equal(await page.getByRole("progressbar").getAttribute("aria-valuenow"), "2");
   });
 
   await step("fertilizer: 1280 bags = 2 loads (rule 8)", async () => {
@@ -150,6 +167,18 @@ try {
     await shot("shift-05-draft");
   });
 
+  await step("clerk closes the shift: locked, PDF available, no reopen for clerks", async () => {
+    await card("KDX572R").getByRole("button", { name: "Cancel changes" }).click();
+    await page.getByRole("button", { name: "Close the Day shift" }).click();
+    const s = page.getByRole("status", { name: "Shift closed" });
+    await s.getByText(/Closed \d\d\/\d\d\/\d{4} \d\d:\d\d by E2E Wyclife/).waitFor();
+    await s.getByText("Ask the dispatcher to reopen it").waitFor();
+    assert.ok(await card("KDX563S").getByRole("button").first().isDisabled(), "cards are locked");
+    await page.getByRole("button", { name: "Make PDF report" }).waitFor();
+    assert.equal(await page.getByLabel("Truck not on the allocation").count(), 0);
+    await shot("shift-06-closed");
+  });
+
   await step("night shift: before 12:00 'Night' means last night (rule 7)", async () => {
     page.once("dialog", (d) => d.accept());
     await page.goto(`${BASE}/shift?date=${today}&shift=Day`);
@@ -163,6 +192,39 @@ try {
   await step("a clerk can't open last week", async () => {
     await page.goto(`${BASE}/shift?date=${lastWeek}&shift=Day`);
     assert.notEqual(await page.getByLabel("Date").inputValue(), lastWeek);
+  });
+
+  await step("admin reopens with a reason and adds the unallocated truck to the allocation", async () => {
+    await page.context().clearCookies();
+    await login(ADMIN, ADMIN_PW);
+    await page.goto(`${BASE}/shift?date=${today}&shift=Day&base=mombasa`);
+    await page.getByRole("button", { name: "Reopen to make changes" }).click();
+    const d = page.getByRole("dialog", { name: "Reopen the shift report" });
+    await d.getByRole("button", { name: "Reopen" }).click();
+    await d.getByText("Say why it is being reopened.").waitFor();
+    await d.getByLabel("Why?").fill("KDX566S trips to check");
+    await d.getByRole("button", { name: "Reopen" }).click();
+    await page.getByText(/Reopened .* by .*: KDX566S trips to check/).waitFor();
+    // KDX566S is on Nairobi's list today: refused, and it says where
+    let c = card("KDX566S");
+    await c.getByRole("button", { name: "Add to allocation" }).click();
+    await c.getByText(/KDX566S is already on .*\(Nairobi\)/).waitFor();
+    // a free truck that reported trips is added in one tap
+    const input = page.getByLabel("Truck not on the allocation");
+    await input.click();
+    await input.fill("kda301");
+    await page.getByRole("option", { name: /^KDA301F/ }).click();
+    c = card("KDA301F");
+    await c.getByLabel("Counting").selectOption("bags");
+    await c.getByLabel("Bags").fill("640");
+    await c.getByRole("button", { name: "Save KDA301F" }).click();
+    await flash().getByText("KDA301F saved ✓ 1 trip · 640 bags · not on allocation").waitFor();
+    await c.getByLabel("Add KDA301F to the allocation").selectOption({ label: "2. MAISHA MINERAL FERTILIZER" });
+    await c.getByRole("button", { name: "Add to allocation" }).click();
+    await flash().getByText("KDA301F added to the allocation ✓ MAISHA MINERAL FERTILIZER").waitFor();
+    await card("KDA301F").getByText("Not on allocation").waitFor({ state: "detached" });
+    await page.getByText("4 of 4 allocated trucks reported").waitFor();
+    await shot("shift-07-reopened");
   });
 
   console.log(`\n${passed} shift e2e checks passed`);

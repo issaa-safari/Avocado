@@ -53,17 +53,29 @@ entered stays in the history. Tick it again to let them back in.
 ### How to do the day's allocation (dispatcher)
 
 1. Tap **Allocation** on the home screen. It opens today's list for your base.
+   No allocation yet? **Copy yesterday's allocation** fills in yesterday's jobs and trucks; change what's different.
 2. For each job fill in **Job type**, **Client**, **From** and **To** (vessel, cargo and note if needed) — once per job.
 3. Under the job tap the **Truck** box and type part of the plate (`563` is enough). The usual trailer and
    driver fill in by themselves; change them if needed. **+ Add truck to this job** for more trucks.
+   A truck with no driver or trailer yet gets a gentle reminder — you can still save and add them later.
 4. **+ Add new job** for the next job. Tap **Save allocation** at the bottom.
 5. If a truck is already on another list today the app asks **"Change of plan? … Move it?"**. Tap
    **Yes, move it here** to move it (the old line is kept in the history), or pick another truck.
 6. A driver or trailer can't be on two trucks the same day — the app shows which truck has them.
-7. Lost signal or closed the page before saving? Open Allocation again and tap **Restore them**.
+7. Lost signal or closed the page before saving? Open Allocation again and tap **Continue editing**.
 
-To change the plan later in the day just edit the list and save again. **Remove** on a truck or job takes it off
-(a removed job becomes *Cancelled*; nothing is deleted).
+**Once saved, the allocation is locked.** It shows as a read-only list with *Last saved … by …*. To change it:
+
+- **Change** on a truck: swap the truck, driver or trailer. **Take off** removes the truck from the job.
+- The app asks **why**: *Breakdown · Driver absent · Client changed plan · Moved to another job ·
+  Wrong entry (typing mistake) · Other (type it)*. *Wrong entry* fixes a typing mistake and is **not** counted as a
+  change of plan on the dashboard. Filling in a driver or trailer that was empty needs no reason.
+- **→ Loading** (the next status) moves a job on with one tap. **Cancel job** asks for the reason.
+- **Edit the allocation** to add jobs or trucks or change job details; changes that need a reason are asked
+  for in one **Why the change?** box before saving.
+- Each job has a **Changes** list: what changed, why, who and when.
+- Already sent the PDF to WhatsApp? A **Changed after sharing** box appears: **Send update on WhatsApp** sends only
+  the changes (e.g. *KDX566S replaced by KDX572R (Breakdown – gearbox)*).
 
 ### How to enter a shift report (clerk or dispatcher)
 
@@ -71,26 +83,35 @@ To change the plan later in the day just edit the list and save again. **Remove*
 2. Check the **date** and tap the **shift** (1st, 2nd, 3rd, Day or Night). In the morning the app opens on
    **last night's** Night shift, which belongs to yesterday's date. The same goes for the **3rd shift**
    (23:00–05:30): its report belongs to the day it started.
-3. The list shows the trucks allocated for your base. Tap a truck:
-   - type the **trips** (containers, coils or bags depending on the cargo); **0 = NIL** or tap **NIL**;
+3. The list shows the trucks allocated for your base, with a bar showing *N of M allocated trucks reported*.
+   Tap a truck:
+   - type the **trips** (containers, coils or bags depending on the cargo);
    - add the **DN / gate pass**, **container no.** and **weight** if you have them;
    - another gate pass or container for the same truck? Tap **+ Another gate pass**.
+   - the truck didn't work? Tap **NIL – didn't work** and choose why: *Breakdown · No cargo · Waiting at port ·
+     Driver absent · Other* (for *Other*, type the reason).
 4. Tap **Save** for that truck. It turns green ✓. Do the next truck.
 5. A truck that worked but isn't on the allocation: **Add other truck** at the bottom. It is marked *Not on allocation*.
+   The dispatcher (or admin) can then pick the job and tap **Add to allocation**.
+6. When every truck is done, tap **Close the … shift**. If a truck is missing the app lists it — enter its trips
+   or mark it NIL. Once closed the report is **locked** and **Make PDF report** appears.
+7. Something wrong after closing? The **dispatcher or admin** taps **Reopen to make changes** and says why.
+   Close it again afterwards and share the new PDF.
 
 The app refuses a DN / gate pass number that was already used and tells you when and on which truck. If the same
 container was already reported on that truck in the last 2 days it asks before counting it again.
 
 ### How to send the allocation or shift report to WhatsApp
 
-1. After saving (or any time), scroll to **Report & share** at the bottom of the Allocation or Shift report screen,
+1. After saving the allocation (or closing the shift), scroll to **Report & share** at the bottom of the screen,
    or tap **Reports** on the home screen and choose the day.
 2. Tap **Make PDF report**.
 3. Tap **Share PDF (WhatsApp…)**, choose **WhatsApp** and the group. The PDF itself is sent.
    Or tap **Send as WhatsApp message** to send the list as text with a link to the PDF.
 4. The PDF link works for **7 days** for anyone in the group, without logging in.
 
-Changed the plan after sending? Save, then tap **Make it again** and share the new PDF.
+Changed the plan after sending? Use **Send update on WhatsApp** (only the changes), or tap **Make PDF report** again
+and share the new PDF.
 
 ### How to add a truck
 
@@ -153,6 +174,7 @@ Everything uses **Nairobi time**. Dates are shown as **dd/mm/yyyy**.
 | 3 | Shift report screen + DN/gate pass and container checks | ✅ live |
 | 4 | PDF report + WhatsApp share | ✅ live |
 | 5 | Dashboard, history, exports, master data editor | ✅ live |
+| 5b | Locked allocation with change reasons, change log, WhatsApp updates; shift close / reopen, NIL reasons | ✅ live |
 | 6 | Import from the Google Sheet | next |
 | 7 | Offline drafts, hardening, backups | |
 

@@ -19,6 +19,7 @@ type Line = {
   dn_or_gate_pass?: string;
   weight_t?: number | null;
   remarks?: string;
+  nil_reason?: string;
 };
 type Result = {
   ok: boolean;
@@ -117,9 +118,23 @@ describe("saving a truck's trips (rule 9)", () => {
     });
   });
 
-  it("0 trips = NIL is a valid report", async () => {
+  it("0 trips = NIL is a valid report, with the reason the truck didn't work", async () => {
     await as(clerk, async (c) => {
-      expect(await save(c, "KDS102B", [{ trips: 0, remarks: "breakdown" }])).toMatchObject({ ok: true, trips: 0 });
+      const no = await save(c, "KDS102B", [{ trips: 0 }]);
+      expect(no.errors?.[0]).toMatchObject({ field: "nil_reason", code: "required", message: "NIL: say why the truck didn't work." });
+      expect((await save(c, "KDS102B", [{ trips: 0, nil_reason: "other" }])).errors?.[0]).toMatchObject({ field: "remarks" });
+      expect((await save(c, "KDS102B", [{ trips: 0, nil_reason: "lunch" }])).errors?.[0]).toMatchObject({ code: "invalid" });
+      expect(await save(c, "KDS102B", [{ trips: 0, nil_reason: "breakdown", remarks: "clutch" }])).toMatchObject({ ok: true, trips: 0 });
+      const { rows } = await c.query(`select nil_reason from public.trip_lines where truck_id = $1 and date = $2`, [T.KDS102B, today]);
+      expect(rows[0].nil_reason).toBe("breakdown");
+    });
+  });
+
+  it("a NIL reason is dropped when the line has trips", async () => {
+    await as(clerk, async (c) => {
+      expect(await save(c, "KDS102B", [{ trips: 2, nil_reason: "waiting" }])).toMatchObject({ ok: true, trips: 2 });
+      const { rows } = await c.query(`select nil_reason from public.trip_lines where truck_id = $1 and date = $2`, [T.KDS102B, today]);
+      expect(rows[0].nil_reason).toBeNull();
     });
   });
 

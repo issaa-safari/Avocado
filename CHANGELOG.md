@@ -2,6 +2,40 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Phase 5b – Allocation changes with reasons, closing the shift (06/12/2026)
+
+### Added
+- **Saved allocation is locked**: after saving, the day shows as a read-only list with *Last saved … by …*.
+  Per truck **Change** (truck / driver / trailer) and **Take off**; per job **→ next status** in one tap and
+  **Cancel job**.
+- **Reasons for changes**: replacing or taking off a truck, changing a driver or trailer (not filling in an empty one)
+  and cancelling a job ask *Breakdown · Driver absent · Client changed plan · Moved to another job · Wrong entry ·
+  Other*. The database refuses these changes without a reason. *Wrong entry* is not counted as a change of plan.
+- **Change log** per job (what, why, who, when), and **Changed after sharing – send update**: a WhatsApp message
+  with only the changes since the PDF was made.
+- **Copy yesterday's allocation** when the day is still empty.
+- **Shift report**: progress bar (*N of M allocated trucks reported*); **NIL – didn't work** asks why
+  (*Breakdown · No cargo · Waiting at port · Driver absent · Other*); NIL reasons show in the PDF, the WhatsApp
+  message, History and the downloads.
+- **Close shift**: lists trucks not reported yet; once closed the report is locked (also in the database) and the
+  PDF can be made. A dispatcher of the base or an admin can **reopen** it with a reason.
+- **Add to allocation** (dispatcher / admin) for a truck that reported trips without being allocated; its trips are
+  linked to the job.
+- History: *NIL reason* and *Why changed* columns.
+- Database: tables `allocation_changes`, `allocation_saves`; `allocation_trucks.change_reason`;
+  `shift_reports.closed_*` / `reopen*`; `trip_lines.nil_reason`; functions `set_job_status`, `add_truck_to_job`,
+  `close_shift`, `reopen_shift`.
+
+### Changed
+- Allocation screen: the date and base boxes have their own row (they overlapped on iPhone); the date shows the
+  weekday and dd/mm/yyyy; footer reads *1 job · 2 trucks*; a truck with no driver or trailer gets a gentle reminder.
+- The shift PDF is made after closing the shift.
+
+### Tests
+- 115 database tests (12 new: reasons, change log, job status, add to allocation, close / reopen, NIL reasons) on
+  PostgreSQL 16 and the Supabase stack; 72 unit tests; end-to-end: allocation 14, shift 14, reports 8,
+  dashboard 8.
+
 ## Phase 5 – Dashboard, history, exports, master data (06/12/2026)
 
 ### Added

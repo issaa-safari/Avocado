@@ -15,6 +15,27 @@ export async function saveAllocations(payload: SavePayload): Promise<SaveResult>
   return result;
 }
 
+/** One tap: move a job to its next status (cancelling goes through the save, with a reason). */
+export async function setJobStatus(jobId: string, statusId: string): Promise<{ ok: boolean; error?: string }> {
+  await requireRole("admin", "dispatcher");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_job_status", { p_job: jobId, p_status: statusId });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/allocation");
+  return data as { ok: boolean; error?: string };
+}
+
+/** A truck that reported trips but wasn't allocated: add it to a job of that day. */
+export async function addTruckToJob(jobId: string, truckId: string): Promise<{ ok: boolean; error?: string; linked?: number }> {
+  await requireRole("admin", "dispatcher");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("add_truck_to_job", { p_job: jobId, p_truck: truckId });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/allocation");
+  revalidatePath("/shift");
+  return data as { ok: boolean; error?: string; linked?: number };
+}
+
 export type AddResult =
   | { ok: true; item: { id: string; label: string; [k: string]: unknown }; existed?: boolean }
   | { ok: false; error: string }

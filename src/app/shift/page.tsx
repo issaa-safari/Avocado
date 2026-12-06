@@ -4,7 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { addDays, todayISO } from "@/lib/dates";
 import { TRIP_LINE_COLUMNS, defaultShift, isShift, type SavedTripLine, type Shift, type UnitType } from "@/lib/shift";
 import { createClient } from "@/lib/supabase/server";
-import { ShiftForm, type ShiftTruck } from "./shift-form";
+import { ShiftForm, type ShiftStatus, type ShiftTruck } from "./shift-form";
 
 export const metadata: Metadata = { title: "Shift report" };
 
@@ -31,7 +31,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
       ? ((bases ?? []).find((b) => b.id === requested)?.id ?? bases?.[0]?.id ?? "mombasa")
       : profile.base_id!;
 
-  const [allocRows, jobs, lines, trucks, drivers, trailers, clients, places, jobTypes, cargoTypes, cancelled] = await Promise.all([
+  const [allocRows, jobs, lines, trucks, drivers, trailers, clients, places, jobTypes, cargoTypes, cancelled, report] = await Promise.all([
     supabase
       .from("allocation_trucks")
       .select("id, job_id, truck_id, driver_id, trailer_id, remarks, created_at")
@@ -53,6 +53,13 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
     supabase.from("job_types").select("id, name"),
     supabase.from("cargo_types").select("id, name, default_unit_type"),
     supabase.from("statuses").select("id").eq("name", "Cancelled").maybeSingle<{ id: string }>(),
+    supabase
+      .from("shift_reports")
+      .select("closed_at, closed_by_name, reopened_at, reopened_by_name, reopen_reason")
+      .eq("date", date)
+      .eq("base_id", base)
+      .eq("shift", shift)
+      .maybeSingle<ShiftStatus>(),
   ]);
 
   const byId = <T extends { id: string }>(rows: T[] | null) => new Map((rows ?? []).map((r) => [r.id, r]));
@@ -120,6 +127,15 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
     }))
     .sort((a, b) => a.plate.localeCompare(b.plate));
 
+  // Jobs of the day, for "Add to allocation" (dispatcher / admin)
+  const dayJobs = (jobs.data ?? [])
+    .filter((j) => j.status_id !== cancelled.data?.id)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .map((j, i) => ({
+      id: j.id,
+      label: `${i + 1}. ${(j.client_id && C.get(j.client_id)?.name) || (j.job_type_id && JT.get(j.job_type_id)?.name) || "Job"}${j.vessel ? ` · ${j.vessel}` : ""}`,
+    }));
+
   const baseName = (id: string | null) => (bases ?? []).find((b) => b.id === id)?.name;
 
   return (
@@ -138,6 +154,9 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
         canPickBase={profile.role === "admin"}
         trucks={[...allocated, ...others]}
         saved={saved}
+        status={report.data ?? null}
+        canReopen={profile.role !== "clerk"}
+        jobs={profile.role === "clerk" ? [] : dayJobs}
         fleet={(trucks.data ?? []).map((t) => ({ id: t.id, label: t.plate, base: baseName(t.base_id) ?? null }))}
       />
     </>

@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AllocationReport, ShiftReport, ShiftTruckRow, TripLineRow } from "./reports";
 import type { UnitType } from "./shift";
+import { nilReasonLabel } from "./allocation-changes";
 
 // Loads report data with the logged-in user's client, so RLS decides what they may see.
 
@@ -111,7 +112,7 @@ export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: 
     dayAllocation(sb, meta.date, meta.base.id),
     sb
       .from("trip_lines")
-      .select("truck_id, trips, units, unit_type, container_no, dn_or_gate_pass, weight_t, remarks, created_at")
+      .select("truck_id, trips, units, unit_type, container_no, dn_or_gate_pass, weight_t, remarks, nil_reason, created_at")
       .eq("date", meta.date)
       .eq("base_id", meta.base.id)
       .eq("shift", meta.shift)
@@ -128,7 +129,8 @@ export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: 
       dn: t.dn_or_gate_pass,
       container: t.container_no,
       weight: t.weight_t == null ? null : Number(t.weight_t),
-      remarks: t.remarks,
+      // NIL: why the truck didn't work comes first ("Breakdown – gearbox")
+      remarks: [nilReasonLabel(t.nil_reason), t.remarks].filter(Boolean).join(" – ") || null,
     });
     byTruck.set(t.truck_id, list);
   }

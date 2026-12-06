@@ -1,4 +1,5 @@
 "use server";
+import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
 import { TRIP_LINE_COLUMNS, type SavedTripLine, type TripSavePayload, type TripSaveResult } from "@/lib/shift";
 import { createClient } from "@/lib/supabase/server";
@@ -24,4 +25,30 @@ export async function saveTripLines(payload: TripSavePayload): Promise<TripSaveR
       .map((x) => ({ ...x, units: x.units == null ? null : Number(x.units), weight_t: x.weight_t == null ? null : Number(x.weight_t) }) as SavedTripLine);
   }
   return { ok: true, trips: r.trips, units: r.units == null ? null : Number(r.units), on_allocation: r.on_allocation, lines };
+}
+
+export type CloseResult = { ok: true } | { ok: false; error: string; missing?: string[] };
+
+/** Close the shift report: every allocated truck must have trips or a NIL reason. */
+export async function closeShift(date: string, base: string, shift: string): Promise<CloseResult> {
+  await requireRole("admin", "dispatcher", "clerk");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("close_shift", { p_date: date, p_base: base, p_shift: shift });
+  if (error) return { ok: false, error: `Could not close: ${error.message}` };
+  const r = data as { ok: boolean; error?: string; missing?: string[] };
+  if (!r.ok) return { ok: false, error: r.error ?? "Could not close.", missing: r.missing };
+  revalidatePath("/shift");
+  return { ok: true };
+}
+
+/** Reopen a closed shift report (dispatcher of the base or admin), with a reason. */
+export async function reopenShift(date: string, base: string, shift: string, reason: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireRole("admin", "dispatcher");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("reopen_shift", { p_date: date, p_base: base, p_shift: shift, p_reason: reason });
+  if (error) return { ok: false, error: `Could not reopen: ${error.message}` };
+  const r = data as { ok: boolean; error?: string };
+  if (!r.ok) return { ok: false, error: r.error ?? "Could not reopen." };
+  revalidatePath("/shift");
+  return { ok: true };
 }

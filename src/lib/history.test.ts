@@ -1,6 +1,6 @@
 import { unzipSync, strFromU8 } from "fflate";
 import { describe, expect, it } from "vitest";
-import { TRIP_COLUMNS, exportFileName, guardFormula, likeTerm, parseFilters, toCsv, type Column } from "./history";
+import { ALLOCATION_COLUMNS, TRIP_COLUMNS, cellText, exportFileName, guardFormula, likeTerm, parseFilters, toCsv, type Column } from "./history";
 import { colName, excelDate, excelDateTime, toXlsx } from "./xlsx";
 
 const today = "2026-12-06";
@@ -64,4 +64,12 @@ describe("Excel", () => {
     expect(sheet).not.toContain("<f>");
     expect(strFromU8(zip["xl/styles.xml"])).toContain('formatCode="dd/mm/yyyy"');
   });
+});
+
+it("shows NIL and change reasons in words", () => {
+  const nil = TRIP_COLUMNS.find((c) => c.key === "nil_reason")!;
+  const why = ALLOCATION_COLUMNS.find((c) => c.key === "change_reason")!;
+  expect(cellText(nil, "waiting")).toBe("Waiting at port");
+  expect(cellText(nil, null)).toBe("");
+  expect(cellText(why, "wrong_entry")).toBe("Wrong entry");
 });

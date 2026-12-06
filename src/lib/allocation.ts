@@ -47,8 +47,10 @@ export type BusyEntry = { truck_id: string; driver_id: string | null; trailer_id
 export type SaveError = {
   job?: number;
   row?: number;
-  field?: "job" | "job_type" | "truck" | "driver" | "trailer";
+  field?: "job" | "job_type" | "truck" | "driver" | "trailer" | "reason";
   code: string;
+  /** reason errors: the allocation line id, or job:<id> */
+  key?: string;
   message: string;
   can_move?: boolean;
   truck_id?: string;
@@ -59,6 +61,7 @@ export type SavePayload = {
   date: string;
   base_id: string;
   confirm_moves: string[];
+  reasons: Record<string, { reason: string; note: string }>;
   jobs: (Omit<JobDraft, "key" | "trucks"> & { trucks: Omit<LineDraft, "key">[] })[];
 };
 
@@ -81,11 +84,18 @@ export const emptyJob = (statusId: string | null): JobDraft => ({
 });
 
 /** Payload for public.save_allocations. Index i in `jobs` = index in the server's error list. */
-export function buildPayload(date: string, base: string, jobs: JobDraft[], moves: string[]): SavePayload {
+export function buildPayload(
+  date: string,
+  base: string,
+  jobs: JobDraft[],
+  moves: string[],
+  reasons: Record<string, { reason: string; note: string }> = {},
+): SavePayload {
   return {
     date,
     base_id: base,
     confirm_moves: moves,
+    reasons,
     jobs: jobs
       .filter((j) => j.id || !j.removed)
       .map((job) => {

@@ -14,8 +14,9 @@ import {
   type Option,
   type SaveError,
 } from "@/lib/allocation";
-import { formatDate, formatDateTime } from "@/lib/dates";
-import { ReportPanel } from "@/components/report-panel";
+import { formatDateTime } from "@/lib/dates";
+import { ReasonPicker } from "@/components/reason-picker";
+import { CHANGE_REASONS, changesNeedingReason, countText, reasonProblems, type PendingChange, type Reasons } from "@/lib/allocation-changes";
 import { addMaster, saveAllocations } from "./actions";
 
 type Props = {
@@ -30,6 +31,11 @@ type Props = {
   initialJobs: JobDraft[];
   busy: BusyEntry[];
   defaultStatusId: string | null;
+  cancelledId: string | null;
+  /** amending a saved allocation: go back to the saved view without saving */
+  onCancel?: () => void;
+  /** offered when the day is empty: copy the day before */
+  copyFrom?: { label: string; jobs: JobDraft[] };
 };
 
 type AddDialog = {
@@ -49,7 +55,7 @@ const KIND_LIST: Record<MasterKind, keyof MasterData> = {
   cargo_type: "cargoTypes",
 };
 
-const FLASH_KEY = "alloc-flash";
+export const FLASH_KEY = "alloc-flash";
 
 export function AllocationForm(props: Props) {
   const { date, base, master: initialMaster, initialJobs, busy, defaultStatusId } = props;
@@ -62,7 +68,10 @@ export function AllocationForm(props: Props) {
   const [errors, setErrors] = useState<Record<string, SaveError>>({});
   const [general, setGeneral] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const [flash, setFlash] = useState<string | null>(null);
+  // changes to the saved allocation that need a reason, asked before saving
+  const [asking, setAsking] = useState<{ changes: PendingChange[]; moves: string[] } | null>(null);
+  const [reasons, setReasons] = useState<Reasons>({});
+  const [reasonErrors, setReasonErrors] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState<{ at: number; jobs: JobDraft[] } | null>(null);
   const [dialog, setDialog] = useState<AddDialog | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -77,11 +86,6 @@ export function AllocationForm(props: Props) {
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     try {
-      const f = sessionStorage.getItem(FLASH_KEY);
-      if (f) {
-        sessionStorage.removeItem(FLASH_KEY);
-        setFlash(f);
-      }
       const raw = localStorage.getItem(draftKey);
       if (raw) {
         const d = JSON.parse(raw) as { at: number; jobs: JobDraft[] };
@@ -127,7 +131,6 @@ export function AllocationForm(props: Props) {
 
   function update(fn: (jobs: JobDraft[]) => JobDraft[]) {
     dirty.current = true;
-    setFlash(null);
     setJobs(fn);
   }
   const patchJob = (key: string, patch: Partial<JobDraft>) =>
@@ -264,13 +267,36 @@ export function AllocationForm(props: Props) {
   }
 
   // ---- save ------------------------------------------------------------------
-  async function save(confirmMoves: string[] = moves) {
+  function cancelChanges() {
+    dirty.current = false;
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      /* ignore */
+    }
+    props.onCancel?.();
+  }
+
+  /** Save, first asking why for any change to the saved allocation that needs a reason. */
+  function save(confirmMoves: string[] = moves, given: Reasons = reasons) {
+    const changes = changesNeedingReason(initialJobs, jobs, master, props.cancelledId);
+    const problems = reasonProblems(changes, given);
+    if (Object.keys(problems).length) {
+      setAsking({ changes, moves: confirmMoves });
+      return;
+    }
+    setAsking(null);
+    const sendReasons = Object.fromEntries(changes.map((c) => [c.key, given[c.key]]));
+    return send(confirmMoves, sendReasons as Record<string, { reason: string; note: string }>);
+  }
+
+  async function send(confirmMoves: string[], sendReasons: Record<string, { reason: string; note: string }>) {
     setSaving(true);
     setGeneral([]);
     setNotice(null);
     writeDraft(); // if the network drops, the work is still on the phone
     const sent = jobs.filter((j) => j.id || !j.removed);
-    const payload = buildPayload(date, base, jobs, confirmMoves);
+    const payload = buildPayload(date, base, jobs, confirmMoves, sendReasons);
     let res;
     try {
       res = await saveAllocations(payload);
@@ -287,14 +313,21 @@ export function AllocationForm(props: Props) {
         const trucks = sent.filter((j) => !j.removed).reduce((n, j) => n + j.trucks.length, 0);
         sessionStorage.setItem(
           FLASH_KEY,
-          `Saved ✓ ${res.job_ids.filter(Boolean).length} job(s), ${trucks} truck(s)` +
-            (res.replaced ? ` · ${res.replaced} change(s) of plan recorded` : ""),
+          `Saved ✓ ${countText(res.job_ids.filter(Boolean).length, "job")}, ${countText(trucks, "truck")}` +
+            (res.replaced ? ` · ${countText(res.replaced, "change")} of plan recorded` : ""),
         );
       } catch {
         /* ignore */
       }
       setErrors({});
       router.refresh();
+      return;
+    }
+    // the server asks for a reason we didn't have (e.g. someone else saved meanwhile)
+    const missing = res.errors.filter((e) => e.field === "reason" && e.key);
+    if (missing.length) {
+      setAsking({ changes: missing.map((e) => ({ key: e.key!, text: e.message.replace(/^.*?: /, "").replace(/\.$/, "") })), moves: confirmMoves });
+      setReasonErrors(Object.fromEntries(missing.map((e) => [e.key!, e.message])));
       return;
     }
     const map: Record<string, SaveError> = {};
@@ -323,49 +356,28 @@ export function AllocationForm(props: Props) {
   );
 
   return (
-    <main className="mx-auto w-full max-w-3xl flex-1 px-4 pt-4 pb-32">
-      <div className="flex flex-wrap items-end gap-3">
-        <h1 className="mr-auto text-xl font-bold">Allocation</h1>
-        <div>
-          <label className="label" htmlFor="alloc-date">
-            Date
-          </label>
-          <input
-            id="alloc-date"
-            type="date"
-            className="input py-2"
-            value={date}
-            min={props.minDate}
-            max={props.maxDate}
-            onChange={(e) => e.target.value && router.push(`/allocation?date=${e.target.value}&base=${base}`)}
-          />
+    <div>
+      {props.onCancel && (
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-brand-100 bg-brand-50 px-3 py-2 text-sm text-brand-900">
+          <span>Changing the saved allocation. Changes to trucks, drivers and trailers ask for a reason.</span>
+          <button type="button" className="shrink-0 font-semibold text-brand-700" onClick={cancelChanges}>
+            Cancel changes
+          </button>
         </div>
-        {props.canPickBase && (
-          <div>
-            <label className="label" htmlFor="alloc-base">
-              Base
-            </label>
-            <select
-              id="alloc-base"
-              className="input py-2"
-              value={base}
-              onChange={(e) => router.push(`/allocation?date=${date}&base=${e.target.value}`)}
-            >
-              {props.bases.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-      </div>
-      <p className="mt-1 text-sm text-slate-600">
-        {formatDate(date)}
-        {date === props.today ? " (today)" : ""} · {baseName(base)} · {activeJobs.length} job(s), {truckCount} truck(s)
-      </p>
-
-      {flash && <p className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm font-medium text-green-800">{flash}</p>}
+      )}
+      {props.copyFrom && !initialJobs.length && !dirty.current && (
+        <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-sm">
+          <p>Most days repeat. Start from {props.copyFrom.label} and change what is different.</p>
+          <button
+            type="button"
+            className="btn-secondary mt-2 w-full"
+            onClick={() => update(() => props.copyFrom!.jobs)}
+          >
+            Copy {props.copyFrom.label} ({countText(props.copyFrom.jobs.length, "job")},{" "}
+            {countText(props.copyFrom.jobs.reduce((n, j) => n + j.trucks.length, 0), "truck")})
+          </button>
+        </div>
+      )}
       {draft && (
         <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           You have unsaved changes from {formatDateTime(new Date(draft.at))}.
@@ -575,6 +587,12 @@ export function AllocationForm(props: Props) {
                           />
                         </div>
                       </div>
+                      {line.truck_id && (!line.driver_id || !line.trailer_id) && (
+                        <p className="mt-2 text-sm text-amber-800">
+                          {!line.driver_id && !line.trailer_id ? "No driver or trailer yet." : !line.driver_id ? "No driver yet." : "No trailer yet."}{" "}
+                          You can still save and add them later.
+                        </p>
+                      )}
                       {pending?.lineKey === line.key && (
                         <div role="alert" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
                           <p>{pending.message}</p>
@@ -643,25 +661,69 @@ export function AllocationForm(props: Props) {
         </details>
       )}
 
-      <ReportPanel
-        kind="allocation"
-        date={date}
-        base={base}
-        dirty={JSON.stringify(jobs) !== initialJson}
-        // after a save, bring the report panel into view
-        highlight={flash?.startsWith("Saved") ? 1 : 0}
-      />
-
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center gap-3">
           <span className="text-sm text-slate-600">
-            {activeJobs.length} job(s) · {truckCount} truck(s)
+            {countText(activeJobs.length, "job")} · {countText(truckCount, "truck")}
           </span>
-          <button type="button" className="btn-primary ml-auto min-w-40" disabled={saving} onClick={() => save()}>
-            {saving ? "Saving…" : "Save allocation"}
+          {props.onCancel && (
+            <button type="button" className="btn-secondary ml-auto" onClick={cancelChanges}>
+              Cancel
+            </button>
+          )}
+          <button type="button" className={`btn-primary min-w-40 ${props.onCancel ? "" : "ml-auto"}`} disabled={saving} onClick={() => save()}>
+            {saving ? "Saving…" : props.onCancel ? "Save changes" : "Save allocation"}
           </button>
         </div>
       </div>
+
+      {asking && (
+        <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Why the change?">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-4 shadow-xl">
+            <h2 className="font-semibold">Why the change?</h2>
+            <p className="mt-1 text-sm text-slate-600">The allocation was already saved. Say why for each change. It is kept in the change log.</p>
+            <ol className="mt-3 space-y-4">
+              {asking.changes.map((c) => (
+                <li key={c.key} className="rounded-lg border border-slate-200 p-3">
+                  <ReasonPicker
+                    label={c.text}
+                    options={CHANGE_REASONS}
+                    value={reasons[c.key]?.reason ?? c.suggested ?? ""}
+                    note={reasons[c.key]?.note ?? ""}
+                    error={reasonErrors[c.key]}
+                    onChange={(v) => {
+                      setReasons((r) => ({ ...r, [c.key]: v as Reasons[string] }));
+                      setReasonErrors((e) => ({ ...e, [c.key]: "" }));
+                    }}
+                  />
+                </li>
+              ))}
+            </ol>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                className="btn-primary flex-1"
+                disabled={saving}
+                onClick={() => {
+                  // suggested reasons count as chosen
+                  const given: Reasons = { ...reasons };
+                  for (const c of asking.changes) if (!given[c.key]?.reason && c.suggested) given[c.key] = { reason: c.suggested, note: given[c.key]?.note ?? "" };
+                  setReasons(given);
+                  const problems = reasonProblems(asking.changes, given);
+                  if (Object.keys(problems).length) return setReasonErrors(problems);
+                  setAsking(null);
+                  send(asking.moves, Object.fromEntries(asking.changes.map((c) => [c.key, given[c.key]])));
+                }}
+              >
+                Save with these reasons
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setAsking(null)}>
+                Back
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {dialog && (
         <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-4 sm:items-center" role="dialog" aria-modal="true">
@@ -703,6 +765,6 @@ export function AllocationForm(props: Props) {
           </div>
         </div>
       )}
-    </main>
+    </div>
   );
 }

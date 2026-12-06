@@ -66,9 +66,8 @@ try {
     await login(phone, pw);
   });
 
-  await step("allocation: saving brings up the report panel; the PDF is made on the server", async () => {
+  await step("allocation: the saved allocation has the report panel; the PDF is made on the server", async () => {
     await page.goto(`${BASE}/allocation`);
-    await page.getByRole("button", { name: "Save allocation" }).click();
     await page.getByText(/^Saved ✓/).waitFor();
     await panel().getByRole("button", { name: "Make PDF report" }).click();
     await panel().getByText(/Mombasa allocation .* is ready/).waitFor();
@@ -122,7 +121,7 @@ try {
     assert.match(await res.text(), /This link has expired/);
   });
 
-  await step("shift report: PDF and message with trips, NIL and not reported", async () => {
+  await step("shift report: closed, then PDF and message with trips and NIL reasons", async () => {
     await page.goto(`${BASE}/shift?date=${today}&shift=Day`);
     const c = page.getByRole("region", { name: "KDX563S", exact: true });
     await c.getByRole("button", { expanded: false }).click();
@@ -130,9 +129,21 @@ try {
     await c.getByLabel("DN / gate pass").fill("7403");
     await c.getByRole("button", { name: "Save KDX563S" }).click();
     await page.getByRole("status").getByText("KDX563S saved ✓ 2 trips · 2 containers").waitFor();
-    await page.getByRole("region", { name: "KDX572R", exact: true }).getByRole("button", { expanded: false }).click();
-    await page.getByRole("region", { name: "KDX572R", exact: true }).getByRole("button", { name: "NIL" }).click();
-    await page.getByRole("status").getByText("KDX572R saved ✓ NIL").waitFor();
+    for (const [plate, why, note] of [
+      ["KDX572R", "Breakdown", "gearbox"],
+      ["KDA300F", "Waiting at port", ""],
+    ]) {
+      const t = page.getByRole("region", { name: plate, exact: true });
+      await t.getByRole("button", { expanded: false }).click();
+      await t.getByRole("button", { name: "NIL – didn't work" }).click();
+      await t.getByRole("radio", { name: why }).check({ force: true });
+      if (note) await t.getByLabel("Remarks (optional)").fill(note);
+      await t.getByRole("button", { name: `Save ${plate}` }).click();
+      await page.getByRole("status").getByText(`${plate} saved ✓ NIL`).waitFor();
+    }
+    assert.equal(await panel().getByRole("button", { name: "Make PDF report" }).count(), 0, "PDF only after closing");
+    await page.getByRole("button", { name: "Close the Day shift" }).click();
+    await page.getByRole("status", { name: "Shift closed" }).waitFor();
     await panel().getByRole("button", { name: "Make PDF report" }).click();
     await panel().getByText(/Mombasa Day shift report .* is ready/).waitFor();
     await panel().getByText("Message preview").click();
@@ -141,10 +152,10 @@ try {
       "*AUTO TRUCKS – MOMBASA SHIFT REPORT*",
       "*MSC · MSC ANNA* (PORT → BERTH 11)",
       "• KDX563S – 2 trips · 2 containers (GP 7403)",
-      "• KDX572R – NIL",
-      "• KDA300F – _not reported_",
+      "• KDX572R – NIL _Breakdown – gearbox_",
+      "• KDA300F – NIL _Waiting at port_",
       "*Total: 2 trips* · 2 containers",
-      "Reported 2 of 3 allocated trucks",
+      "Reported 3 of 3 allocated trucks",
     ])
       assert.ok(text.includes(want), `missing "${want}" in:\n${text}`);
     const link = await panel().getByRole("link", { name: "Open PDF" }).getAttribute("href");

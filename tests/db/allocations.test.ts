@@ -34,9 +34,15 @@ type Result = {
   errors?: { job?: number; row?: number; field?: string; code: string; message: string; can_move?: boolean; truck_id?: string }[];
 };
 
-async function save(c: PoolClient, base: string, jobs: Job[], opts: { date?: string; moves?: string[] } = {}): Promise<Result> {
+type Reasons = Record<string, { reason: string; note?: string }>;
+async function save(
+  c: PoolClient,
+  base: string,
+  jobs: Job[],
+  opts: { date?: string; moves?: string[]; reasons?: Reasons } = {},
+): Promise<Result> {
   const { rows } = await c.query(`select public.save_allocations($1) as r`, [
-    JSON.stringify({ date: opts.date ?? today, base_id: base, jobs, confirm_moves: opts.moves ?? [] }),
+    JSON.stringify({ date: opts.date ?? today, base_id: base, jobs, confirm_moves: opts.moves ?? [], reasons: opts.reasons ?? {} }),
   ]);
   return rows[0].r;
 }
@@ -275,7 +281,7 @@ describe("rule 3: a driver or trailer can't be on two trucks the same day", () =
             { id: b.id, truck_id: T.KDX572R, driver_id: D["Peter Otieno"], trailer_id: R.ZJ3203 },
           ]),
         },
-      ]);
+      ], { reasons: { [a.id]: { reason: "wrong_entry" }, [b.id]: { reason: "wrong_entry" } } });
       expect(r).toMatchObject({ ok: true, replaced: 0 });
       const after = await active(c, first.job_ids![0]);
       expect(after.map((x) => [x.plate, x.driver_id])).toEqual([
@@ -299,7 +305,9 @@ describe("editing and removing", () => {
       const job = await c.query(`select status_id from public.allocation_jobs where id = $1`, [first.job_ids![0]]);
       expect(job.rows[0].status_id).toBe(st.loading);
 
-      const swap = await save(c, "mombasa", [{ id: first.job_ids![0], ...hanannJob([{ id: a.id, truck_id: T.KDV655V }]) }]);
+      const swap = await save(c, "mombasa", [{ id: first.job_ids![0], ...hanannJob([{ id: a.id, truck_id: T.KDV655V }]) }], {
+        reasons: { [a.id]: { reason: "breakdown" } },
+      });
       expect(swap).toMatchObject({ ok: true, replaced: 1 });
       const [n] = await active(c, first.job_ids![0]);
       expect(n.plate).toBe("KDV655V");
@@ -312,7 +320,9 @@ describe("editing and removing", () => {
     await as(mbs, async (c) => {
       const first = await save(c, "mombasa", [hanannJob([{ truck_id: T.KDX563S }, { truck_id: T.KDX572R }])]);
       const [a, b] = await active(c, first.job_ids![0]);
-      const r = await save(c, "mombasa", [{ id: first.job_ids![0], ...hanannJob([{ id: a.id, truck_id: T.KDX563S }]) }]);
+      const r = await save(c, "mombasa", [{ id: first.job_ids![0], ...hanannJob([{ id: a.id, truck_id: T.KDX563S }]) }], {
+        reasons: { [b.id]: { reason: "client_changed" } },
+      });
       expect(r).toMatchObject({ ok: true, replaced: 1 });
       const { rows } = await c.query(`select status, replaced_by_row from public.allocation_trucks where id = $1`, [b.id]);
       expect(rows[0]).toEqual({ status: "replaced", replaced_by_row: null });
@@ -322,7 +332,9 @@ describe("editing and removing", () => {
   it("removing a job cancels it and frees its trucks", async () => {
     await as(mbs, async (c) => {
       const first = await save(c, "mombasa", [hanannJob([{ truck_id: T.KDX563S }])]);
-      const r = await save(c, "mombasa", [{ id: first.job_ids![0], removed: true, trucks: [] }]);
+      const r = await save(c, "mombasa", [{ id: first.job_ids![0], removed: true, trucks: [] }], {
+        reasons: { [`job:${first.job_ids![0]}`]: { reason: "client_changed" } },
+      });
       expect(r).toMatchObject({ ok: true, replaced: 1 });
       const job = await c.query(`select status_id from public.allocation_jobs where id = $1`, [first.job_ids![0]]);
       expect(job.rows[0].status_id).toBe(st.cancelled);

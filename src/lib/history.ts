@@ -1,5 +1,6 @@
 // History search: filters, columns and CSV. Shared by the page, the export and the tests.
 import { addDays, formatDate, formatDateTime } from "./dates";
+import { nilReasonLabel, reasonLabel } from "./allocation-changes";
 
 export type HistoryKind = "trips" | "allocations";
 
@@ -74,6 +75,7 @@ export const TRIP_COLUMNS: Column[] = [
   { key: "dn_or_gate_pass", label: "DN / Gate pass", width: 14 },
   { key: "weight_t", label: "Tonnes", type: "number", width: 8 },
   { key: "remarks", label: "Remarks", width: 24 },
+  { key: "nil_reason", label: "NIL reason", width: 14 },
   { key: "on_allocation", label: "On allocation", type: "bool", width: 8 },
   { key: "entered_by", label: "Entered by", width: 18 },
   { key: "created_at", label: "Entered at", type: "datetime", width: 16 },
@@ -94,6 +96,7 @@ export const ALLOCATION_COLUMNS: Column[] = [
   { key: "job_status", label: "Status", width: 12 },
   { key: "plan", label: "Plan", width: 9 },
   { key: "replaced_at", label: "Replaced at", type: "datetime", width: 16 },
+  { key: "change_reason", label: "Why changed", width: 16 },
   { key: "remarks", label: "Remarks", width: 24 },
   { key: "note", label: "Job note", width: 24 },
   { key: "entered_by", label: "Entered by", width: 18 },
@@ -115,7 +118,10 @@ export function cellText(c: Column, v: Cell | undefined): string {
     case "number":
       return String(Number(v));
     default:
-      return c.key === "plan" ? (v === "replaced" ? "Replaced" : "Active") : String(v);
+      if (c.key === "plan") return v === "replaced" ? "Replaced" : "Active";
+      if (c.key === "nil_reason") return nilReasonLabel(String(v)) || String(v);
+      if (c.key === "change_reason") return reasonLabel(String(v)) || String(v);
+      return String(v);
   }
 }
 

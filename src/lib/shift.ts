@@ -2,6 +2,7 @@
 // (public.save_trip_lines) applies the same rules; this is only for showing
 // the right numbers while typing.
 import { TIME_ZONE, addDays, todayISO } from "./dates";
+import type { NilReason } from "./allocation-changes";
 
 export const SHIFTS = ["1st", "2nd", "3rd", "Day", "Night"] as const;
 export type Shift = (typeof SHIFTS)[number];
@@ -86,6 +87,8 @@ export type TripLineDraft = {
   dn_or_gate_pass: string;
   weight_t: string;
   remarks: string;
+  /** why the truck didn't work (NIL lines) */
+  nil_reason?: NilReason | "";
 };
 
 export type TripLinePayload = {
@@ -97,6 +100,7 @@ export type TripLinePayload = {
   dn_or_gate_pass: string;
   weight_t: number | null;
   remarks: string;
+  nil_reason: NilReason | null;
 };
 
 export type TripSavePayload = {
@@ -126,6 +130,7 @@ export type SavedTripLine = {
   dn_or_gate_pass: string | null;
   weight_t: number | null;
   remarks: string | null;
+  nil_reason: NilReason | null;
   allocation_truck_id: string | null;
 };
 
@@ -134,7 +139,7 @@ export type TripSaveResult =
   | { ok: false; errors: TripSaveError[] };
 
 export const TRIP_LINE_COLUMNS =
-  "id, truck_id, trips, units, unit_type, container_no, dn_or_gate_pass, weight_t, remarks, allocation_truck_id, created_at";
+  "id, truck_id, trips, units, unit_type, container_no, dn_or_gate_pass, weight_t, remarks, nil_reason, allocation_truck_id, created_at";
 
 let seq = 0;
 export const newLineKey = () => `n${Date.now().toString(36)}${(seq++).toString(36)}`;
@@ -155,6 +160,7 @@ export function draftFromSaved(l: SavedTripLine): TripLineDraft {
     dn_or_gate_pass: l.dn_or_gate_pass ?? "",
     weight_t: l.weight_t == null ? "" : String(l.weight_t),
     remarks: l.remarks ?? "",
+    nil_reason: l.nil_reason ?? "",
   };
 }
 
@@ -181,7 +187,15 @@ export function linePayload(d: TripLineDraft): TripLinePayload {
       return Number.isNaN(w) ? -1 : w;
     })(),
     remarks: d.remarks.trim(),
+    nil_reason: d.nil_reason || null,
   };
+}
+
+/** A line with no trips and no units: the truck didn't work (needs a NIL reason). */
+export function isNilLine(d: TripLineDraft): boolean {
+  const p = linePayload(d);
+  const t = tripsAndUnits(d.unit_type, p.trips != null && p.trips >= 0 ? p.trips : null, p.units != null && p.units >= 0 ? p.units : null);
+  return t.trips === 0 && !t.units && (p.trips === 0 || p.units === 0);
 }
 
 /** Totals for a truck's lines while typing (rule 8). */

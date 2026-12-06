@@ -7,6 +7,7 @@ import {
   SHIFTS,
   draftFromSaved,
   emptyTripLine,
+  isNilLine,
   linePayload,
   bagsPerLoadWarning,
   loadsForBags,
@@ -22,8 +23,10 @@ import {
   type UnitType,
 } from "@/lib/shift";
 import { ReportPanel } from "@/components/report-panel";
-import { addMaster } from "../allocation/actions";
-import { saveTripLines } from "./actions";
+import { ReasonPicker } from "@/components/reason-picker";
+import { NIL_REASONS, nilReasonLabel } from "@/lib/allocation-changes";
+import { addMaster, addTruckToJob } from "../allocation/actions";
+import { closeShift, reopenShift, saveTripLines } from "./actions";
 
 export type ShiftTruck = {
   truck_id: string;
@@ -38,6 +41,17 @@ export type ShiftTruck = {
   unit_type: UnitType | null;
 };
 
+export type ShiftStatus = {
+  closed_at: string | null;
+  closed_by_name: string | null;
+  reopened_at: string | null;
+  reopened_by_name: string | null;
+  reopen_reason: string | null;
+};
+
+const TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Nairobi", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const when = (iso: string) => `${formatDate(iso.slice(0, 10))} ${TIME.format(new Date(iso))}`;
+
 type Props = {
   date: string;
   today: string;
@@ -51,6 +65,12 @@ type Props = {
   trucks: ShiftTruck[];
   saved: Record<string, SavedTripLine[]>;
   fleet: { id: string; label: string; base: string | null }[];
+  /** the shift report's open / closed state (null = nothing saved yet) */
+  status: ShiftStatus | null;
+  /** dispatcher or admin: may reopen a closed report */
+  canReopen: boolean;
+  /** the day's jobs, for "Add to allocation" (empty for clerks) */
+  jobs: { id: string; label: string }[];
 };
 
 type CardErrors = {
@@ -84,6 +104,12 @@ export function ShiftForm(props: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ text: string; warning: string | null; suggestions: { id: string; label: string }[] } | null>(null);
   const [fleetList, setFleetList] = useState(fleet);
+  const [closing, setClosing] = useState(false);
+  const [closeError, setCloseError] = useState<{ error: string; missing: string[] } | null>(null);
+  const [reopen, setReopen] = useState<{ reason: string; error?: string; busy?: boolean } | null>(null);
+  const [addJob, setAddJob] = useState<Record<string, string>>({});
+  const [adding, setAdding] = useState<string | null>(null);
+  const closed = !!props.status?.closed_at;
   const loaded = useRef(false);
 
   // ---- draft on the phone ------------------------------------------------------
@@ -284,6 +310,58 @@ export function ShiftForm(props: Props) {
     }
   }
 
+  // ---- close / reopen / add to allocation -------------------------------------------
+  async function close() {
+    if (dirty) {
+      setCloseError({ error: "Save or cancel the unsaved trucks first.", missing: [] });
+      return;
+    }
+    setClosing(true);
+    setCloseError(null);
+    try {
+      const r = await closeShift(date, base, shift);
+      if (r.ok) {
+        setFlash(`${shift} shift closed ✓ Now make the PDF report and share it.`);
+        router.refresh();
+      } else setCloseError({ error: r.error, missing: r.missing ?? [] });
+    } catch {
+      setCloseError({ error: "No connection. Try again when you have signal.", missing: [] });
+    } finally {
+      setClosing(false);
+    }
+  }
+
+  async function doReopen() {
+    if (!reopen) return;
+    if (!reopen.reason.trim()) return setReopen({ ...reopen, error: "Say why it is being reopened." });
+    setReopen({ ...reopen, busy: true, error: undefined });
+    try {
+      const r = await reopenShift(date, base, shift, reopen.reason.trim());
+      if (r.ok) {
+        setReopen(null);
+        setFlash(`${shift} shift reopened. Close it again when the changes are saved.`);
+        router.refresh();
+      } else setReopen({ ...reopen, busy: false, error: r.error });
+    } catch {
+      setReopen({ ...reopen, busy: false, error: "No connection. Try again." });
+    }
+  }
+
+  async function addToAllocation(t: ShiftTruck) {
+    const job = addJob[t.truck_id] ?? props.jobs[0]?.id;
+    if (!job) return;
+    setAdding(t.truck_id);
+    try {
+      const r = await addTruckToJob(job, t.truck_id);
+      if (r.ok) {
+        setFlash(`${t.plate} added to the allocation ✓ ${props.jobs.find((j) => j.id === job)?.label.replace(/^\d+\. /, "") ?? ""}`);
+        router.refresh();
+      } else setErrors((x) => ({ ...x, [t.truck_id]: { fields: {}, general: r.error ?? "Could not add it." } }));
+    } finally {
+      setAdding(null);
+    }
+  }
+
   // ---- render ----------------------------------------------------------------------
   const nightNotStarted = isOvernight(shift) && !nightShiftStarted(date);
 
@@ -354,12 +432,47 @@ export function ShiftForm(props: Props) {
         </p>
       )}
 
-      <p className="mt-3 text-sm text-slate-700">
-        <strong>
-          {reportedAllocated} of {allocatedCount}
-        </strong>{" "}
-        allocated trucks reported · <strong>{totalTrips}</strong> trips this shift
-      </p>
+      <div className="mt-3">
+        <p className="text-sm text-slate-700">
+          <strong>
+            {reportedAllocated} of {allocatedCount}
+          </strong>{" "}
+          allocated trucks reported · <strong>{totalTrips}</strong> trips this shift
+        </p>
+        {allocatedCount > 0 && (
+          <div
+            className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200"
+            role="progressbar"
+            aria-label="Allocated trucks reported"
+            aria-valuemin={0}
+            aria-valuemax={allocatedCount}
+            aria-valuenow={reportedAllocated}
+          >
+            <div
+              className={`h-full rounded-full ${reportedAllocated === allocatedCount ? "bg-green-600" : "bg-brand-600"}`}
+              style={{ width: `${(100 * reportedAllocated) / allocatedCount}%` }}
+            />
+          </div>
+        )}
+      </div>
+
+      {closed && (
+        <div role="status" aria-label="Shift closed" className="mt-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900">
+          <p className="font-semibold">🔒 Closed {when(props.status!.closed_at!)}{props.status!.closed_by_name ? ` by ${props.status!.closed_by_name}` : ""}</p>
+          <p>The report is locked.{props.canReopen ? "" : " Ask the dispatcher to reopen it if something must change."}</p>
+          {props.canReopen && (
+            <button type="button" className="mt-1 font-semibold underline" onClick={() => setReopen({ reason: "" })}>
+              Reopen to make changes
+            </button>
+          )}
+        </div>
+      )}
+      {!closed && props.status?.reopened_at && (
+        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Reopened {when(props.status.reopened_at)}
+          {props.status.reopened_by_name ? ` by ${props.status.reopened_by_name}` : ""}: {props.status.reopen_reason}
+        </p>
+      )}
 
       {flash && (
         <p role="status" className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm font-medium text-green-800">
@@ -393,17 +506,23 @@ export function ShiftForm(props: Props) {
           const sum = isDirty ? totals(lines) : null;
           const savedTrips = savedLines.reduce((s, l) => s + l.trips, 0);
           const savedUnits = savedLines.reduce((s, l) => s + (l.units ?? 0), 0);
+          const nilWhy = savedTrips === 0 && !savedUnits ? nilReasonLabel(savedLines.find((l) => l.nil_reason)?.nil_reason) : "";
+          const missing = closeError?.missing.includes(t.plate);
           const status = isDirty
             ? { text: "Unsaved", cls: "bg-amber-100 text-amber-900" }
             : savedLines.length
-              ? { text: `✓ ${summaryText(savedTrips, savedUnits, savedLines[0]?.unit_type ?? null)}`, cls: "bg-green-100 text-green-800" }
-              : { text: "Not reported", cls: "bg-slate-100 text-slate-600" };
+              ? {
+                  text: `✓ ${summaryText(savedTrips, savedUnits, savedLines[0]?.unit_type ?? null)}${nilWhy ? ` · ${nilWhy}` : ""}`,
+                  cls: "bg-green-100 text-green-800",
+                }
+              : { text: "Not reported", cls: missing ? "bg-red-100 text-red-800" : "bg-slate-100 text-slate-600" };
           return (
             <li key={t.truck_id}>
-              <section aria-label={t.plate} className={`card p-0 ${isOpen ? "border-brand-600" : ""}`}>
+              <section aria-label={t.plate} className={`card p-0 ${isOpen ? "border-brand-600" : missing ? "border-red-400" : ""}`}>
                 <button
                   type="button"
-                  aria-expanded={isOpen}
+                  aria-expanded={closed ? undefined : isOpen}
+                  disabled={closed}
                   className="flex w-full items-start justify-between gap-3 p-4 text-left"
                   onClick={() => setOpen(isOpen ? null : t.truck_id)}
                 >
@@ -430,7 +549,33 @@ export function ShiftForm(props: Props) {
                   <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${status.cls}`}>{status.text}</span>
                 </button>
 
-                {isOpen && (
+                {!t.allocation_truck_id && savedLines.length > 0 && props.jobs.length > 0 && (
+                  <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 px-4 py-3">
+                    <div className="min-w-40 flex-1">
+                      <label className="label" htmlFor={`job-${t.truck_id}`}>
+                        Add {t.plate} to the allocation
+                      </label>
+                      <select
+                        id={`job-${t.truck_id}`}
+                        className="input py-2"
+                        value={addJob[t.truck_id] ?? props.jobs[0].id}
+                        onChange={(e) => setAddJob((m) => ({ ...m, [t.truck_id]: e.target.value }))}
+                      >
+                        {props.jobs.map((j) => (
+                          <option key={j.id} value={j.id}>
+                            {j.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button type="button" className="btn-secondary" disabled={adding === t.truck_id} onClick={() => addToAllocation(t)}>
+                      {adding === t.truck_id ? "Adding…" : "Add to allocation"}
+                    </button>
+                    {!isOpen && err?.general && <p className="w-full text-sm text-red-700">{err.general}</p>}
+                  </div>
+                )}
+
+                {isOpen && !closed && (
                   <div className="space-y-3 border-t border-slate-100 p-4">
                     <div>
                       <label className="label" htmlFor={`unit-${t.truck_id}`}>
@@ -530,9 +675,9 @@ export function ShiftForm(props: Props) {
                         type="button"
                         className="btn-secondary"
                         disabled={saving === t.truck_id}
-                        onClick={() => save(t, [{ ...emptyTripLine(ut, "0"), tripsTyped: true, id: savedLines[0]?.id }])}
+                        onClick={() => setLines(t, [{ ...emptyTripLine(ut, "0"), units: ut === "containers" ? "0" : "", tripsTyped: true, id: savedLines[0]?.id }])}
                       >
-                        NIL
+                        NIL – didn&apos;t work
                       </button>
                     </div>
                     <div className="flex justify-between text-sm">
@@ -564,6 +709,7 @@ export function ShiftForm(props: Props) {
         })}
       </ul>
 
+      {!closed && (
       <section className="card mt-6">
         <h2 className="font-semibold">Add other truck</h2>
         <p className="mb-2 text-sm text-slate-600">A truck that worked this shift but isn&apos;t on the allocation. It will be flagged.</p>
@@ -577,8 +723,77 @@ export function ShiftForm(props: Props) {
           placeholder="Type the plate…"
         />
       </section>
+      )}
 
-      <ReportPanel kind="shift" date={date} base={base} shift={shift} dirty={dirty} />
+      {closed ? (
+        <ReportPanel kind="shift" date={date} base={base} shift={shift} dirty={dirty} />
+      ) : (
+        <section className="card mt-6" aria-label="Close the shift">
+          <h2 className="font-semibold">Close the shift</h2>
+          <p className="text-sm text-slate-600">
+            When every allocated truck has its trips or a NIL reason, close the shift. The report is then locked and you can make the PDF to share.
+          </p>
+          {closeError && (
+            <div role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+              {closeError.missing.length ? (
+                <>
+                  <p className="font-semibold">Not reported yet:</p>
+                  <ul className="mt-1 flex flex-wrap gap-2">
+                    {closeError.missing.map((plate) => {
+                      const tr = trucks.find((x) => x.plate === plate);
+                      return (
+                        <li key={plate}>
+                          <button
+                            type="button"
+                            className="rounded-full border border-red-300 bg-white px-3 py-1 font-semibold"
+                            onClick={() => tr && setOpen(tr.truck_id)}
+                          >
+                            {plate}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="mt-1">Enter their trips, or tap NIL and say why.</p>
+                </>
+              ) : (
+                closeError.error
+              )}
+            </div>
+          )}
+          <button type="button" className="btn-primary mt-3 w-full" disabled={closing} onClick={close}>
+            {closing ? "Closing…" : `Close the ${shift} shift`}
+          </button>
+        </section>
+      )}
+
+      {reopen && (
+        <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Reopen the shift report">
+          <div className="w-full max-w-md rounded-xl bg-white p-4 shadow-xl">
+            <h2 className="font-semibold">Reopen the {shift} shift report?</h2>
+            <p className="mt-1 text-sm text-slate-600">It can then be changed. Close it again afterwards and share the new PDF.</p>
+            <label className="label mt-3" htmlFor="reopen-reason">
+              Why?
+            </label>
+            <input
+              id="reopen-reason"
+              className="input"
+              value={reopen.reason}
+              placeholder="e.g. KDX563S trips were missed"
+              onChange={(e) => setReopen({ reason: e.target.value })}
+            />
+            {reopen.error && <p className="mt-1 text-sm text-red-700">{reopen.error}</p>}
+            <div className="mt-3 flex gap-2">
+              <button type="button" className="btn-primary flex-1" disabled={reopen.busy} onClick={doReopen}>
+                {reopen.busy ? "Reopening…" : "Reopen"}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setReopen(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {dialog && (
         <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-4 sm:items-center" role="dialog" aria-modal="true">
@@ -714,7 +929,21 @@ function LineEditor({
         {text("dn_or_gate_pass", "DN / gate pass")}
         {ut === "containers" && text("container_no", "Container no.")}
       </div>
-      <div className="mt-3">{text("remarks", "Remarks")}</div>
+      {isNilLine(line) ? (
+        <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+          <ReasonPicker
+            label="NIL: why didn't the truck work?"
+            options={NIL_REASONS}
+            value={line.nil_reason ?? ""}
+            note={line.remarks}
+            noteLabel="Remarks (optional)"
+            onChange={(v) => onChange({ nil_reason: v.reason as TripLineDraft["nil_reason"], remarks: v.note })}
+            error={err("nil_reason") ?? err("remarks")}
+          />
+        </div>
+      ) : (
+        <div className="mt-3">{text("remarks", "Remarks")}</div>
+      )}
     </fieldset>
   );
 }

@@ -12,6 +12,10 @@ update public.trucks set usual_driver_id = (select id from public.drivers where 
  where plate = 'KDX563S';
 -- start each run with an empty allocation (and shift reports) for today
 delete from public.trip_lines where date = (now() at time zone 'Africa/Nairobi')::date;
+delete from public.shift_reports where date = (now() at time zone 'Africa/Nairobi')::date;
+-- no PDF shared yet today (for the 'changed after sharing' box)
+delete from public.reports where kind = 'allocation' and date = (now() at time zone 'Africa/Nairobi')::date;
+delete from public.allocation_saves where date = (now() at time zone 'Africa/Nairobi')::date;
 delete from public.allocation_jobs where date = (now() at time zone 'Africa/Nairobi')::date;
 -- KDX566S is already on Nairobi's list today (for the cross-base "change of plan" check)
 with j as (

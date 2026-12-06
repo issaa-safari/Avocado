@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { AppHeader } from "@/components/app-header";
 import { requireRole } from "@/lib/auth";
-import { addDays, todayISO } from "@/lib/dates";
-import type { BusyEntry, JobDraft, MasterData } from "@/lib/allocation";
+import { addDays, formatDate, todayISO } from "@/lib/dates";
+import { newKey, type BusyEntry, type JobDraft, type MasterData } from "@/lib/allocation";
 import { createClient } from "@/lib/supabase/server";
-import { AllocationForm } from "./allocation-form";
+import type { LoggedChange } from "@/lib/allocation-changes";
+import { AllocationScreen } from "./allocation-screen";
 
 export const metadata: Metadata = { title: "Allocation" };
 
@@ -36,7 +37,8 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
       ? (bases ?? []).find((b) => b.id === requested)?.id ?? bases?.[0]?.id ?? "mombasa"
       : profile.base_id!;
 
-  const [trucks, trailers, drivers, clients, places, jobTypes, cargoTypes, statuses, jobs, busyRows] = await Promise.all([
+  const prevDate = addDays(date, -1);
+  const [trucks, trailers, drivers, clients, places, jobTypes, cargoTypes, statuses, jobs, busyRows, changeRows, saveRow, lastReport, prevJobs] = await Promise.all([
     supabase.from("trucks").select("id, plate, base_id, usual_driver_id, usual_trailer_id").eq("active", true).is("merged_into_id", null).order("plate"),
     supabase.from("trailers").select("id, plate").eq("active", true).is("merged_into_id", null).order("plate"),
     supabase.from("drivers").select("id, full_name, first_name_only").eq("active", true).is("merged_into_id", null).order("full_name"),
@@ -59,6 +61,29 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
       .eq("date", date)
       .eq("status", "active")
       .neq("base_id", base),
+    supabase
+      .from("allocation_changes")
+      .select("id, job_id, kind, detail, reason, note, by_name, created_at")
+      .eq("date", date)
+      .eq("base_id", base)
+      .order("created_at"),
+    supabase.from("allocation_saves").select("saved_at, saved_by_name").eq("date", date).eq("base_id", base).maybeSingle(),
+    supabase
+      .from("reports")
+      .select("created_at")
+      .eq("kind", "allocation")
+      .eq("date", date)
+      .eq("base_id", base)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    // the day before, to copy (staff only see yesterday onwards; RLS decides)
+    supabase
+      .from("allocation_jobs")
+      .select("job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, allocation_trucks(truck_id, trailer_id, driver_id, remarks, status, created_at)")
+      .eq("date", prevDate)
+      .eq("base_id", base)
+      .order("created_at"),
   ]);
 
   const master: MasterData = {
@@ -126,13 +151,32 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
   });
 
   const currentBase = (bases ?? []).find((b) => b.id === base);
+  const allocatedId = master.statuses.find((s) => s.label === "Allocated")?.id ?? null;
+  const copyJobs: JobDraft[] = (prevJobs.data ?? [])
+    .filter((j) => j.status_id !== cancelled)
+    .map((j) => ({
+      key: newKey(),
+      job_type_id: j.job_type_id,
+      status_id: allocatedId,
+      client_id: j.client_id,
+      vessel: j.vessel ?? "",
+      cargo_type_id: j.cargo_type_id,
+      from_place_id: j.from_place_id,
+      to_place_id: j.to_place_id,
+      note: j.note ?? "",
+      trucks: (j.allocation_trucks ?? [])
+        .filter((t) => t.status === "active")
+        .sort((a, b) => a.created_at.localeCompare(b.created_at))
+        .map((t) => ({ key: newKey(), truck_id: t.truck_id, trailer_id: t.trailer_id, driver_id: t.driver_id, remarks: t.remarks ?? "" })),
+    }))
+    .filter((j) => j.trucks.length);
 
   return (
     <>
       <AppHeader profile={profile} baseName={profile.role === "admin" ? undefined : currentBase?.name} />
-      <AllocationForm
+      <AllocationScreen
         // remount with fresh data after every save / reload
-        key={`${date}|${base}|${hash(JSON.stringify(initialJobs))}`}
+        key={`${date}|${base}|${hash(JSON.stringify(initialJobs))}|${changeRows.data?.length ?? 0}`}
         date={date}
         today={today}
         minDate={minDate}
@@ -143,7 +187,12 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
         master={master}
         initialJobs={initialJobs}
         busy={busy}
-        defaultStatusId={master.statuses.find((s) => s.label === "Allocated")?.id ?? null}
+        defaultStatusId={allocatedId}
+        cancelledId={cancelled ?? null}
+        changes={(changeRows.data ?? []) as LoggedChange[]}
+        saved={saveRow.data ? { at: saveRow.data.saved_at, by: saveRow.data.saved_by_name } : null}
+        lastSharedAt={lastReport.data?.created_at ?? null}
+        copyFrom={copyJobs.length ? { label: `${formatDate(prevDate)}'s allocation`, jobs: copyJobs } : undefined}
       />
     </>
   );

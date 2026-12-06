@@ -91,19 +91,23 @@ try {
     assert.equal(await truck2.inputValue(), "KDX572R");
   });
 
-  await step("save → confirmation", async () => {
+  await step("save → the allocation is locked: a read-only summary with who saved it", async () => {
     await page.getByRole("button", { name: "Save allocation" }).click();
-    await page.getByText("Saved ✓ 1 job(s), 2 truck(s)").waitFor();
+    await page.getByText("Saved ✓ 1 job, 2 trucks").waitFor();
+    await page.getByText(/Last saved .* by E2E Majohn/).waitFor();
+    await page.getByRole("listitem", { name: "KDX563S" }).getByText("ZJ3202 – Peter Otieno").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Save allocation" }).count(), 0);
     await shot("alloc-02-saved");
   });
 
-  await step("same list: picking a truck already on job 1 asks 'Change of plan? … Move it?'", async () => {
+  await step("edit: picking a truck already on job 1 asks 'Change of plan? … Move it?' (no reason needed for a move)", async () => {
+    await page.getByRole("button", { name: /Edit the allocation/ }).click();
     await page.getByRole("button", { name: "+ Add new job" }).click();
     const job2 = page.getByRole("region", { name: "Job 2" });
     await choose(job2, "Job type", "contain", "Container Shunting");
     await choose(job2, "Client", "msc", "MSC");
     await choose(job2, "To", "berth 11", "BERTH 11");
-    await choose(job2, "Truck", "kdx563", "KDX563S"); // the option is hinted "On HANANN … (this list)"
+    await choose(job2, "Truck", "kdx563", "KDX563S");
     const prompt = job2.getByRole("alert");
     assert.equal(
       await prompt.locator("p").innerText(),
@@ -113,11 +117,12 @@ try {
     await prompt.getByRole("button", { name: "Yes, move it here" }).click();
     assert.equal(await job2.getByLabel("Driver", { exact: true }).inputValue(), "Peter Otieno"); // driver moved with it
     assert.equal(await job1.getByLabel("Truck", { exact: true }).count(), 1); // job 1 keeps only KDX572R
-    await page.getByRole("button", { name: "Save allocation" }).click();
-    await page.getByText("Saved ✓ 2 job(s), 2 truck(s) · 1 change(s) of plan recorded").waitFor();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.getByText("Saved ✓ 2 jobs, 2 trucks · 1 change of plan recorded").waitFor();
   });
 
   await step("other base: a truck on Nairobi's list is refused by the server until the move is confirmed", async () => {
+    await page.getByRole("button", { name: /Edit the allocation/ }).click();
     const job2 = page.getByRole("region", { name: "Job 2" });
     await job2.getByRole("button", { name: "+ Add truck to this job" }).click();
     const truck = job2.getByLabel("Truck", { exact: true }).nth(1);
@@ -126,36 +131,97 @@ try {
     const opt = job2.getByRole("option", { name: /^KDX566S/ });
     assert.match(await opt.innerText(), /On Nairobi: NFT → MAVUNO/);
     await opt.click();
-    await page.getByRole("button", { name: "Save allocation" }).click();
+    await job2.getByText("No driver or trailer yet. You can still save and add them later.").waitFor();
+    await page.getByRole("button", { name: "Save changes" }).click();
     const alert = job2.getByRole("alert").filter({ hasText: "Change of plan?" });
     await alert.waitFor();
-    assert.equal(
-      await alert.locator("p").innerText(),
-      "Change of plan? KDX566S is already on NFT → MAVUNO (Nairobi). Move it?",
-    );
+    assert.equal(await alert.locator("p").innerText(), "Change of plan? KDX566S is already on NFT → MAVUNO (Nairobi). Move it?");
     await shot("alloc-04-other-base");
     await alert.getByRole("button", { name: "Yes, move it here" }).click();
-    await page.getByText(/Saved ✓ 2 job\(s\), 3 truck\(s\) · 1 change\(s\) of plan recorded/).waitFor();
+    await page.getByText("Saved ✓ 2 jobs, 3 trucks · 1 change of plan recorded").waitFor();
+  });
+
+  await step("Change a truck: asks why, then shows it in the job's change log", async () => {
+    const line = page.getByRole("listitem", { name: "KDX572R" });
+    await line.getByRole("button", { name: "Change" }).click();
+    const dialog = page.getByRole("dialog", { name: "Change KDX572R" });
+    await choose(dialog, "Truck", "kdv655", "KDV655V");
+    await dialog.getByText("KDX572R replaced by KDV655V").waitFor();
+    await dialog.getByRole("button", { name: "Save change" }).click();
+    await dialog.getByText("Choose a reason.").waitFor();
+    await dialog.getByText("Breakdown", { exact: true }).click();
+    await dialog.getByPlaceholder("Note (optional)").fill("gearbox");
+    await shot("alloc-05-change");
+    await dialog.getByRole("button", { name: "Save change" }).click();
+    await page.getByText("Saved ✓ KDX572R replaced by KDV655V").waitFor();
+    await page.getByRole("region", { name: "Job 1" }).getByText(/^Changes \(\d\)$/).click();
+    await page.getByText(/KDX572R replaced by KDV655V · Breakdown – gearbox · E2E Majohn/).waitFor();
+  });
+
+  await step("one tap moves a job to its next status", async () => {
+    const job1v = page.getByRole("region", { name: "Job 1" });
+    await job1v.getByRole("button", { name: "→ Loading" }).click();
+    await job1v.getByText("Loading", { exact: true }).first().waitFor();
+    await job1v.getByRole("button", { name: /→ On Way/i }).waitFor();
+  });
+
+  await step("after the PDF is shared, a change offers a WhatsApp update with only the changes", async () => {
+    await page.getByRole("button", { name: "Make PDF report" }).click();
+    await page.getByText(/Mombasa allocation .* is ready/).waitFor();
+    const line = page.getByRole("listitem", { name: "KDX566S" });
+    await line.getByRole("button", { name: "Take off" }).click();
+    const dialog = page.getByRole("dialog", { name: "Take KDX566S off the job" });
+    await dialog.getByText("Client changed plan", { exact: true }).click();
+    await dialog.getByRole("button", { name: "Take it off" }).click();
+    const banner = page.getByRole("region", { name: "Changed after sharing" });
+    await banner.waitFor();
+    const text = await banner.locator("pre").innerText();
+    assert.ok(text.startsWith("*UPDATE – MOMBASA ALLOCATION*"), text);
+    assert.ok(text.includes("*2. MSC*\n• KDX566S taken off the job (Client changed plan)"), text);
+    const wa = await banner.getByRole("link", { name: "Send update on WhatsApp" }).getAttribute("href");
+    assert.equal(wa, `https://wa.me/?text=${encodeURIComponent(text)}`);
+    await shot("alloc-06-update");
+  });
+
+  await step("edit mode: changing a driver asks 'Why the change?' before saving", async () => {
+    await page.getByRole("button", { name: /Edit the allocation/ }).click();
+    const job2 = page.getByRole("region", { name: "Job 2" });
+    await choose(job2.locator("li").first(), "Driver", "john", "John Kamau");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const dialog = page.getByRole("dialog", { name: "Why the change?" });
+    await dialog.getByText("KDX563S: driver Peter Otieno → John Kamau").waitFor();
+    await shot("alloc-06b-why");
+    await dialog.getByRole("button", { name: "Save with these reasons" }).click(); // "Driver absent" is suggested
+    await page.getByText(/^Saved ✓/).waitFor();
+    await job2.getByText(/^Changes/).click();
+    await page.getByText(/driver Peter Otieno → John Kamau · Driver absent/).waitFor();
   });
 
   await step("a driver already on another truck today is refused (rule 3)", async () => {
+    await page.getByRole("button", { name: /Edit the allocation/ }).click();
     const job2 = page.getByRole("region", { name: "Job 2" });
-    // give KDX566S the driver who is on KDX563S
-    await choose(job2.locator("li").nth(1), "Driver", "peter", "Peter Otieno");
-    await page.getByRole("button", { name: "Save allocation" }).click();
-    await job2.getByText(/Peter Otieno is on two trucks in this allocation/).waitFor();
-    await shot("alloc-05-driver");
+    await job2.getByRole("button", { name: "+ Add truck to this job" }).click();
+    await choose(job2.locator("li").nth(1), "Truck", "kdx566", "KDX566S");
+    await choose(job2.locator("li").nth(1), "Driver", "john", "John Kamau");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await job2.getByText(/John Kamau is on two trucks in this allocation/).waitFor();
   });
 
   await step("unsaved changes survive a reload (draft on the phone)", async () => {
-    // the page warns "Leave site?" because of unsaved changes; leave anyway
     page.once("dialog", (d) => d.accept());
     await page.reload();
+    await page.getByRole("button", { name: "Continue editing" }).click();
     await page.getByText(/You have unsaved changes from/).waitFor();
-    await shot("alloc-06-draft");
     await page.getByRole("button", { name: "Restore them" }).click();
     const job2 = page.getByRole("region", { name: "Job 2" });
-    assert.equal(await job2.locator("li").nth(1).getByLabel("Driver", { exact: true }).inputValue(), "Peter Otieno");
+    assert.equal(await job2.locator("li").nth(1).getByLabel("Driver", { exact: true }).inputValue(), "John Kamau");
+    await shot("alloc-07-draft");
+  });
+
+  await step("Cancel changes goes back to the saved allocation", async () => {
+    await page.getByRole("button", { name: "Cancel changes" }).click();
+    await page.getByRole("button", { name: /Edit the allocation/ }).waitFor();
+    assert.equal(await page.getByRole("listitem", { name: "KDX566S" }).count(), 0);
   });
 
   console.log(`\n${passed} allocation e2e checks passed`);
