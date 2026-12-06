@@ -21,3 +21,5 @@ All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 - `npm run create-admin` to create the first admin.
 - Installable web app (manifest, icons, service worker with offline page).
 - Tests: 39 database/RLS tests, 23 unit tests, 8 end-to-end browser checks.
+- Live at https://ops.autotrucks.co.ke (Cloudflare Worker `autotrucks-ops`, Supabase project "Auto").
+  Every push to `main` (and the current development branch) deploys via `.github/workflows/deploy.yml`.

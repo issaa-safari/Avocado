@@ -69,7 +69,7 @@ Everything uses **Nairobi time**. Dates are shown as **dd/mm/yyyy**.
 
 | Phase | What | Status |
 |---|---|---|
-| 1 | Foundation: database, security rules, login, users, deploy | ✅ built and tested |
+| 1 | Foundation: database, security rules, login, users, deploy | ✅ live |
 | 2 | Allocation screen + business rules | next |
 | 3 | Shift report screen + DN/gate pass and container checks | |
 | 4 | PDF report + WhatsApp share | |
