@@ -22,7 +22,13 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
       - name: Check secrets
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
+          # Prints only whether each secret is visible, never its value.
+          for n in CLOUDFLARE_API_TOKEN SUPABASE_SERVICE_ROLE_KEY; do
+            if [ -n "${!n}" ]; then echo "$n: present"; else echo "$n: MISSING"; fi
+          done
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::error::Add the CLOUDFLARE_API_TOKEN repository secret (see the top of deploy.yml)."
             exit 1
