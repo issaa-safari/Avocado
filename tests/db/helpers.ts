@@ -77,7 +77,8 @@ export async function idOf(table: string, name: string): Promise<string> {
 
 export async function addTruck(plate: string, base = "mombasa"): Promise<string> {
   const { rows } = await pool.query(
-    `insert into public.trucks (plate, base_id) values ($1, $2) returning id`,
+    `insert into public.trucks (plate, base_id) values ($1, $2)
+       on conflict (plate) do update set base_id = excluded.base_id returning id`,
     [plate, base],
   );
   return rows[0].id;

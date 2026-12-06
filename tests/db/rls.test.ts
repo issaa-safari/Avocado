@@ -289,9 +289,9 @@ describe("master data", () => {
 });
 
 describe("database-level business rules", () => {
-  it("plates are normalised: 'kdx 572 r' -> KDX572R", async () => {
-    const { rows } = await pool.query(`insert into public.trucks (plate) values ('kdx 572 r') returning plate`);
-    expect(rows[0].plate).toBe("KDX572R");
+  it("plates are normalised: 'kdx 972 r' -> KDX972R", async () => {
+    const { rows } = await pool.query(`insert into public.trucks (plate) values ('kdx 972 r') returning plate`);
+    expect(rows[0].plate).toBe("KDX972R");
   });
   it("one active allocation per truck per day, across bases (rules 1 & 2)", async () => {
     // truck is already active on jobs.today (Mombasa); Nairobi can't also take it

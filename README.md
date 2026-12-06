@@ -50,9 +50,24 @@ There is no "forgot password" email: staff ask the admin.
 **Users** → tap the person → untick **Active** → **Save**. They can't log in any more, but everything they
 entered stays in the history. Tick it again to let them back in.
 
+### How to do the day's allocation (dispatcher)
+
+1. Tap **Allocation** on the home screen. It opens today's list for your base.
+2. For each job fill in **Job type**, **Client**, **From** and **To** (vessel, cargo and note if needed) — once per job.
+3. Under the job tap the **Truck** box and type part of the plate (`563` is enough). The usual trailer and
+   driver fill in by themselves; change them if needed. **+ Add truck to this job** for more trucks.
+4. **+ Add new job** for the next job. Tap **Save allocation** at the bottom.
+5. If a truck is already on another list today the app asks **"Change of plan? … Move it?"**. Tap
+   **Yes, move it here** to move it (the old line is kept in the history), or pick another truck.
+6. A driver or trailer can't be on two trucks the same day — the app shows which truck has them.
+7. Lost signal or closed the page before saving? Open Allocation again and tap **Restore them**.
+
+To change the plan later in the day just edit the list and save again. **Remove** on a truck or job takes it off
+(a removed job becomes *Cancelled*; nothing is deleted).
+
 ### How to add a truck
 
-- **While allocating** (from phase 2): type the plate; if it isn't in the fleet, the app suggests the closest
+- **While allocating**: type the plate; if it isn't in the fleet, the app suggests the closest
   plate (for example KDX672R → KDX572R?) and lets you add it as a new truck. New trucks added by staff are
   marked **added by staff** for the admin to check.
 - **Admin, before the master data screen arrives (phase 5):** open the Supabase dashboard → **Table Editor** →
@@ -70,8 +85,8 @@ Everything uses **Nairobi time**. Dates are shown as **dd/mm/yyyy**.
 | Phase | What | Status |
 |---|---|---|
 | 1 | Foundation: database, security rules, login, users, deploy | ✅ live |
-| 2 | Allocation screen + business rules | next |
-| 3 | Shift report screen + DN/gate pass and container checks | |
+| 2 | Allocation screen + business rules | ✅ live |
+| 3 | Shift report screen + DN/gate pass and container checks | next |
 | 4 | PDF report + WhatsApp share | |
 | 5 | Dashboard, history, exports, master data editor | |
 | 6 | Import from the Google Sheet | |

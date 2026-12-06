@@ -1,0 +1,150 @@
+import type { Metadata } from "next";
+import { AppHeader } from "@/components/app-header";
+import { requireRole } from "@/lib/auth";
+import { addDays, todayISO } from "@/lib/dates";
+import type { BusyEntry, JobDraft, MasterData } from "@/lib/allocation";
+import { createClient } from "@/lib/supabase/server";
+import { AllocationForm } from "./allocation-form";
+
+export const metadata: Metadata = { title: "Allocation" };
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Small string hash so the form remounts when the saved data changes. */
+function hash(s: string): string {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+export default async function AllocationPage({ searchParams }: PageProps<"/allocation">) {
+  const profile = await requireRole("admin", "dispatcher");
+  const sp = await searchParams;
+  const supabase = await createClient();
+
+  const today = todayISO();
+  // Staff may work on yesterday .. tomorrow (the database enforces the same window).
+  const minDate = profile.role === "admin" ? undefined : addDays(today, -1);
+  const maxDate = profile.role === "admin" ? undefined : addDays(today, 1);
+  let date = typeof sp.date === "string" && ISO.test(sp.date) ? sp.date : today;
+  if ((minDate && date < minDate) || (maxDate && date > maxDate)) date = today;
+
+  const { data: bases } = await supabase.from("bases").select("id, name").eq("active", true).order("sort_order");
+  const requested = typeof sp.base === "string" ? sp.base : null;
+  const base =
+    profile.role === "admin"
+      ? (bases ?? []).find((b) => b.id === requested)?.id ?? bases?.[0]?.id ?? "mombasa"
+      : profile.base_id!;
+
+  const [trucks, trailers, drivers, clients, places, jobTypes, cargoTypes, statuses, jobs, busyRows] = await Promise.all([
+    supabase.from("trucks").select("id, plate, base_id, usual_driver_id, usual_trailer_id").eq("active", true).is("merged_into_id", null).order("plate"),
+    supabase.from("trailers").select("id, plate").eq("active", true).is("merged_into_id", null).order("plate"),
+    supabase.from("drivers").select("id, full_name, first_name_only").eq("active", true).is("merged_into_id", null).order("full_name"),
+    supabase.from("clients").select("id, name").eq("active", true).is("merged_into_id", null).order("name"),
+    supabase.from("places").select("id, name").eq("active", true).is("merged_into_id", null).order("name"),
+    supabase.from("job_types").select("id, name").eq("active", true).order("sort_order"),
+    supabase.from("cargo_types").select("id, name").eq("active", true).order("sort_order"),
+    supabase.from("statuses").select("id, name, is_final, system_only").eq("active", true).eq("system_only", false).order("sort_order"),
+    supabase
+        .from("allocation_jobs")
+        .select(
+          "id, job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, allocation_trucks(id, truck_id, trailer_id, driver_id, remarks, status, created_at)",
+        )
+        .eq("date", date)
+        .eq("base_id", base)
+        .order("created_at"),
+    supabase
+      .from("allocation_trucks")
+      .select("truck_id, driver_id, trailer_id, base_id, job_id, allocation_jobs(client_id, job_type_id, to_place_id)")
+      .eq("date", date)
+      .eq("status", "active")
+      .neq("base_id", base),
+  ]);
+
+  const master: MasterData = {
+    trucks: (trucks.data ?? []).map((t) => ({
+      id: t.id,
+      label: t.plate,
+      base_id: t.base_id,
+      usual_driver_id: t.usual_driver_id,
+      usual_trailer_id: t.usual_trailer_id,
+    })),
+    trailers: (trailers.data ?? []).map((t) => ({ id: t.id, label: t.plate })),
+    drivers: (drivers.data ?? []).map((d) => ({ id: d.id, label: d.full_name, first_name_only: d.first_name_only })),
+    clients: (clients.data ?? []).map((c) => ({ id: c.id, label: c.name })),
+    places: (places.data ?? []).map((p) => ({ id: p.id, label: p.name })),
+    jobTypes: (jobTypes.data ?? []).map((j) => ({ id: j.id, label: j.name })),
+    cargoTypes: (cargoTypes.data ?? []).map((c) => ({ id: c.id, label: c.name })),
+    statuses: (statuses.data ?? []).map((s) => ({ id: s.id, label: s.name })),
+  };
+
+  const cancelled = (statuses.data ?? []).find((s) => s.name === "Cancelled")?.id;
+  const initialJobs: JobDraft[] = (jobs.data ?? [])
+    .filter((j) => j.status_id !== cancelled)
+    .map((j) => ({
+      key: j.id,
+      id: j.id,
+      job_type_id: j.job_type_id,
+      status_id: j.status_id,
+      client_id: j.client_id,
+      vessel: j.vessel ?? "",
+      cargo_type_id: j.cargo_type_id,
+      from_place_id: j.from_place_id,
+      to_place_id: j.to_place_id,
+      note: j.note ?? "",
+      trucks: (j.allocation_trucks ?? [])
+        .filter((t) => t.status === "active")
+        .sort((a, b) => a.created_at.localeCompare(b.created_at))
+        .map((t) => ({
+          key: t.id,
+          id: t.id,
+          truck_id: t.truck_id,
+          trailer_id: t.trailer_id,
+          driver_id: t.driver_id,
+          remarks: t.remarks ?? "",
+        })),
+    }));
+
+  const name = (list: { id: string; label: string }[], id: string | null | undefined) =>
+    id ? list.find((x) => x.id === id)?.label : undefined;
+  const baseName = (id: string) => (bases ?? []).find((b) => b.id === id)?.name ?? id;
+  const busy: BusyEntry[] = (busyRows.data ?? []).map((r) => {
+    const j = (Array.isArray(r.allocation_jobs) ? r.allocation_jobs[0] : r.allocation_jobs) as {
+      client_id: string | null;
+      job_type_id: string | null;
+      to_place_id: string | null;
+    } | null;
+    const what = name(master.clients, j?.client_id) ?? name(master.jobTypes, j?.job_type_id) ?? "another job";
+    const to = name(master.places, j?.to_place_id);
+    return {
+      truck_id: r.truck_id,
+      driver_id: r.driver_id,
+      trailer_id: r.trailer_id,
+      job_id: r.job_id,
+      label: `${baseName(r.base_id)}: ${what}${to ? ` → ${to}` : ""}`,
+    };
+  });
+
+  const currentBase = (bases ?? []).find((b) => b.id === base);
+
+  return (
+    <>
+      <AppHeader profile={profile} baseName={profile.role === "admin" ? undefined : currentBase?.name} />
+      <AllocationForm
+        // remount with fresh data after every save / reload
+        key={`${date}|${base}|${hash(JSON.stringify(initialJobs))}`}
+        date={date}
+        today={today}
+        minDate={minDate}
+        maxDate={maxDate}
+        base={base}
+        bases={(bases ?? []).map((b) => ({ id: b.id, label: b.name }))}
+        canPickBase={profile.role === "admin"}
+        master={master}
+        initialJobs={initialJobs}
+        busy={busy}
+        defaultStatusId={master.statuses.find((s) => s.label === "Allocated")?.id ?? null}
+      />
+    </>
+  );
+}

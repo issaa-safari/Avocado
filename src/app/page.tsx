@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 type Tile = { title: string; text: string; href?: string; roles: Role[]; phase?: number };
 
 const TILES: Tile[] = [
-  { title: "Allocation", text: "Today's trucks, jobs and drivers", roles: ["admin", "dispatcher"], phase: 2 },
+  { title: "Allocation", text: "Today's trucks, jobs and drivers", href: "/allocation", roles: ["admin", "dispatcher"] },
   { title: "Shift report", text: "Trips per truck for a shift", roles: ["admin", "dispatcher", "clerk"], phase: 3 },
   { title: "Reports", text: "PDF and WhatsApp share", roles: ["admin", "manager", "dispatcher", "clerk"], phase: 4 },
   { title: "Dashboard", text: "Fleet status, trends, history", roles: ["admin", "manager"], phase: 5 },
