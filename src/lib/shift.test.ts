@@ -3,6 +3,7 @@ import {
   defaultShift,
   emptyTripLine,
   linePayload,
+  bagsPerLoadWarning,
   loadsForBags,
   nightShiftStarted,
   parseNum,
@@ -45,6 +46,17 @@ describe("rule 8: units", () => {
     expect(loadsForBags(0)).toBe(0);
     expect(tripsAndUnits("bags", null, 1280)).toEqual({ trips: 2, units: 1280 });
     expect(tripsAndUnits("bags", 3, 1280)).toEqual({ trips: 3, units: 1280 });
+  });
+});
+
+describe("fertilizer: other bag counts", () => {
+  it("asks to check the loads when bags per load are unusual", () => {
+    expect(bagsPerLoadWarning(1280, 2)).toBeNull();
+    expect(bagsPerLoadWarning(1120, 2)).toBeNull();
+    expect(bagsPerLoadWarning(800, 1)).toBe("That is 800 bags per load. Check the loads with the gate passes.");
+    expect(bagsPerLoadWarning(900, 2)).toBe("That is 450 bags per load. Check the loads with the gate passes.");
+    expect(bagsPerLoadWarning(800, 2)).toBe("That is 400 bags per load. Check the loads with the gate passes.");
+    expect(bagsPerLoadWarning(null, 2)).toBeNull();
   });
 });
 

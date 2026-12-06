@@ -18,7 +18,8 @@ All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 - Rule 7: night shift reports belong to the day the shift started. Before 12:00 the screen opens on last night's
   report; the server refuses a "Night" report for today before 12:00.
 - Rule 8: containers → trips = containers; coils → trips as typed, units = coils; fertilizer → bags, loads worked
-  out (1120 / 1280 bags = 2) unless the clerk changes them.
+  out (1120 / 1280 bags = 2) unless the clerk changes them. Bag counts vary, so an unusual number of bags per load
+  (under 500 or over 700) asks the clerk to check the loads against the gate passes.
 - "Add other truck" for a truck that isn't on the allocation; it is saved and flagged **Not on allocation**.
 - Unsaved typing is kept on the phone and restored after a reload.
 - Tests: 25 new database tests (84 in total), 10 new unit tests (38), 11 new end-to-end checks (28 in total).

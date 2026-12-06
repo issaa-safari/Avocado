@@ -8,6 +8,7 @@ import {
   draftFromSaved,
   emptyTripLine,
   linePayload,
+  bagsPerLoadWarning,
   loadsForBags,
   nightShiftStarted,
   parseNum,
@@ -629,8 +630,14 @@ function LineEditor({
   const err = (f: string) => errors[`${index}:${f}`] ?? (ut === "containers" && f === "units" ? errors[`${index}:trips`] : undefined);
   const ut = line.unit_type;
   const autoLoads = ut === "bags" && !line.tripsTyped ? loadsForBags(parseNum(line.units) ?? 0) : null;
+  const bagsWarn =
+    ut === "bags" ? bagsPerLoadWarning(parseNum(line.units), autoLoads ?? parseNum(line.trips)) : null;
 
-  const num = (field: "trips" | "units" | "weight_t", label: string, opts: { hint?: string; value?: string; decimal?: boolean } = {}) => (
+  const num = (
+    field: "trips" | "units" | "weight_t",
+    label: string,
+    opts: { hint?: string; warn?: string | null; value?: string; decimal?: boolean } = {},
+  ) => (
     <div>
       <label htmlFor={`${id}-${field}`} className="label">
         {label}
@@ -643,7 +650,8 @@ function LineEditor({
         value={opts.value ?? line[field]}
         onChange={(e) => onChange(field === "trips" ? { trips: e.target.value, tripsTyped: true } : { [field]: e.target.value })}
       />
-      {opts.hint && !err(field) && <p className="mt-1 text-xs text-slate-500">{opts.hint}</p>}
+      {opts.warn && !err(field) && <p className="mt-1 text-xs font-medium text-amber-700">{opts.warn}</p>}
+      {opts.hint && !opts.warn && !err(field) && <p className="mt-1 text-xs text-slate-500">{opts.hint}</p>}
       {err(field) && <p className="mt-1 text-sm text-red-700">{err(field)}</p>}
     </div>
   );
@@ -691,6 +699,7 @@ function LineEditor({
             {num("trips", "Loads (trips)", {
               value: autoLoads != null ? (line.units ? String(autoLoads) : "") : line.trips,
               hint: autoLoads != null ? "Worked out from bags; change it if the gate passes say otherwise" : undefined,
+              warn: bagsWarn,
             })}
           </>
         )}

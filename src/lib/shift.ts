@@ -36,6 +36,16 @@ export function loadsForBags(bags: number | null | undefined): number {
   return Math.max(1, Math.round(bags / 600));
 }
 
+/**
+ * Bag counts per load vary, so loads from bags are only a guess. Ask the clerk to
+ * check when the bags per load are far from the usual 560-640.
+ */
+export function bagsPerLoadWarning(bags: number | null, loads: number | null): string | null {
+  if (!bags || !loads || bags <= 0 || loads <= 0) return null;
+  const per = Math.round(bags / loads);
+  return per < 500 || per > 700 ? `That is ${per} bags per load. Check the loads with the gate passes.` : null;
+}
+
 export const UNIT_LABEL: Record<UnitType, string> = { containers: "Containers", coils: "Coils", bags: "Bags" };
 
 /** Rule 8: trips and units as the database will store them. */
