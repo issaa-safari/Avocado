@@ -1,0 +1,707 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Combobox, type ComboOption } from "@/components/combobox";
+import { addDays, formatDate } from "@/lib/dates";
+import {
+  SHIFTS,
+  draftFromSaved,
+  emptyTripLine,
+  linePayload,
+  loadsForBags,
+  nightShiftStarted,
+  parseNum,
+  summaryText,
+  totals,
+  type SavedTripLine,
+  type Shift,
+  type TripLineDraft,
+  type TripSaveError,
+  type UnitType,
+} from "@/lib/shift";
+import { addMaster } from "../allocation/actions";
+import { saveTripLines } from "./actions";
+
+export type ShiftTruck = {
+  truck_id: string;
+  plate: string;
+  allocation_truck_id: string | null;
+  driver: string | null;
+  trailer: string | null;
+  client: string | null;
+  vessel: string | null;
+  route: string | null;
+  cargo: string | null;
+  unit_type: UnitType | null;
+};
+
+type Props = {
+  date: string;
+  today: string;
+  minDate?: string;
+  maxDate: string;
+  shift: Shift;
+  base: string;
+  baseName: string;
+  bases: { id: string; label: string }[];
+  canPickBase: boolean;
+  trucks: ShiftTruck[];
+  saved: Record<string, SavedTripLine[]>;
+  fleet: { id: string; label: string; base: string | null }[];
+};
+
+type CardErrors = {
+  general?: string;
+  fields: Record<string, string>; // `${lineIndex}:${field}`
+  confirm?: { containers: string[]; messages: string[] };
+};
+
+type Draft = { edits: Record<string, TripLineDraft[]>; extra: ShiftTruck[]; unit: Record<string, UnitType | null> };
+
+const UNIT_CHOICES: { value: UnitType | ""; label: string }[] = [
+  { value: "", label: "Trips only" },
+  { value: "containers", label: "Containers" },
+  { value: "coils", label: "Coils" },
+  { value: "bags", label: "Fertilizer bags" },
+];
+
+export function ShiftForm(props: Props) {
+  const { date, today, minDate, maxDate, shift, base, baseName, bases, canPickBase, fleet } = props;
+  const router = useRouter();
+  const draftKey = `shift-draft:${base}:${date}:${shift}`;
+
+  const [saved, setSaved] = useState(props.saved);
+  const [edits, setEdits] = useState<Record<string, TripLineDraft[]>>({});
+  const [extra, setExtra] = useState<ShiftTruck[]>([]);
+  const [unit, setUnit] = useState<Record<string, UnitType | null>>({}); // unit type chosen for "other" trucks
+  const [open, setOpen] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, CardErrors>>({});
+  const [saving, setSaving] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<{ text: string; warning: string | null; suggestions: { id: string; label: string }[] } | null>(null);
+  const [fleetList, setFleetList] = useState(fleet);
+  const loaded = useRef(false);
+
+  // ---- draft on the phone ------------------------------------------------------
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      const flashMsg = sessionStorage.getItem("shift-flash");
+      /* eslint-disable react-hooks/set-state-in-effect -- reading browser storage once after mount */
+      if (raw) {
+        const d = JSON.parse(raw) as Draft;
+        setEdits(d.edits ?? {});
+        setExtra(d.extra ?? []);
+        setUnit(d.unit ?? {});
+        if (Object.keys(d.edits ?? {}).length) setNotice("Unsaved changes from this phone were restored. Tap Save on each truck.");
+      }
+      if (flashMsg) {
+        setFlash(flashMsg);
+        sessionStorage.removeItem("shift-flash");
+      }
+      /* eslint-enable react-hooks/set-state-in-effect */
+    } catch {
+      // storage unavailable: carry on without drafts
+    }
+    loaded.current = true;
+  }, [draftKey]);
+
+  useEffect(() => {
+    if (!loaded.current) return;
+    try {
+      if (Object.keys(edits).length || extra.length) localStorage.setItem(draftKey, JSON.stringify({ edits, extra, unit } satisfies Draft));
+      else localStorage.removeItem(draftKey);
+    } catch {
+      // ignore
+    }
+  }, [draftKey, edits, extra, unit]);
+
+  const dirty = Object.keys(edits).length > 0;
+  useEffect(() => {
+    if (!dirty) return;
+    const h = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", h);
+    return () => window.removeEventListener("beforeunload", h);
+  }, [dirty]);
+
+  // ---- the list ------------------------------------------------------------------
+  const trucks = useMemo(() => {
+    const seen = new Set(props.trucks.map((t) => t.truck_id));
+    return [...props.trucks, ...extra.filter((t) => !seen.has(t.truck_id))];
+  }, [props.trucks, extra]);
+
+  const unitOf = (t: ShiftTruck): UnitType | null =>
+    t.truck_id in unit ? unit[t.truck_id] : (t.unit_type ?? saved[t.truck_id]?.[0]?.unit_type ?? null);
+
+  const linesOf = (t: ShiftTruck): TripLineDraft[] =>
+    edits[t.truck_id] ?? (saved[t.truck_id]?.length
+      ? saved[t.truck_id].map(draftFromSaved)
+      : [{ ...emptyTripLine(unitOf(t)), key: `${t.truck_id}:first` }]); // stable key: typing finds the line
+
+  const allocatedCount = props.trucks.filter((t) => t.allocation_truck_id).length;
+  const reportedAllocated = props.trucks.filter((t) => t.allocation_truck_id && saved[t.truck_id]?.length).length;
+  const totalTrips = Object.values(saved)
+    .flat()
+    .reduce((s, l) => s + l.trips, 0);
+
+  // ---- navigation --------------------------------------------------------------
+  function go(next: { date?: string; shift?: Shift; base?: string }) {
+    const p = new URLSearchParams({ date: next.date ?? date, shift: next.shift ?? shift });
+    if (canPickBase) p.set("base", next.base ?? base);
+    router.push(`/shift?${p}`);
+  }
+
+  function pickShift(s: Shift) {
+    // Rule 7: before noon, "Night" means last night's shift.
+    if (s === "Night" && !nightShiftStarted(date)) {
+      setNotice(`Night shift reports posted in the morning belong to ${formatDate(addDays(date, -1))}.`);
+      go({ shift: s, date: addDays(date, -1) });
+    } else go({ shift: s });
+  }
+
+  // ---- editing -------------------------------------------------------------------
+  function setLines(t: ShiftTruck, lines: TripLineDraft[]) {
+    setEdits((e) => ({ ...e, [t.truck_id]: lines }));
+    setFlash(null);
+  }
+
+  function updateLine(t: ShiftTruck, key: string, patch: Partial<TripLineDraft>) {
+    setLines(
+      t,
+      linesOf(t).map((l) => (l.key === key ? { ...l, ...patch } : l)),
+    );
+    setErrors((e) => {
+      if (!e[t.truck_id]) return e;
+      const { [t.truck_id]: _drop, ...rest } = e; // eslint-disable-line @typescript-eslint/no-unused-vars
+      return rest;
+    });
+  }
+
+  function changeUnit(t: ShiftTruck, u: UnitType | null) {
+    setUnit((m) => ({ ...m, [t.truck_id]: u }));
+    setLines(
+      t,
+      linesOf(t).map((l) => ({ ...l, unit_type: u })),
+    );
+  }
+
+  function discard(t: ShiftTruck) {
+    setEdits(({ [t.truck_id]: _drop, ...rest }) => rest); // eslint-disable-line @typescript-eslint/no-unused-vars
+    setErrors(({ [t.truck_id]: _drop, ...rest }) => rest); // eslint-disable-line @typescript-eslint/no-unused-vars
+    if (!saved[t.truck_id]?.length) setExtra((x) => x.filter((e) => e.truck_id !== t.truck_id));
+    setOpen(null);
+  }
+
+  // ---- saving --------------------------------------------------------------------
+  async function save(t: ShiftTruck, lines: TripLineDraft[], confirm: string[] = []) {
+    setSaving(t.truck_id);
+    setFlash(null);
+    try {
+      const res = await saveTripLines({
+        date,
+        base_id: base,
+        shift,
+        truck_id: t.truck_id,
+        confirm_containers: confirm,
+        lines: lines.map(linePayload),
+      });
+      if (res.ok) {
+        setSaved((s) => ({ ...s, [t.truck_id]: res.lines }));
+        setEdits(({ [t.truck_id]: _drop, ...rest }) => rest); // eslint-disable-line @typescript-eslint/no-unused-vars
+        setErrors(({ [t.truck_id]: _drop, ...rest }) => rest); // eslint-disable-line @typescript-eslint/no-unused-vars
+        setOpen(null);
+        const what = res.lines.length ? summaryText(res.trips, res.units, res.lines[0]?.unit_type ?? null) : "removed";
+        setFlash(`${t.plate} saved ✓ ${what}${res.lines.length && !res.on_allocation ? " · not on allocation" : ""}`);
+        router.refresh();
+        return;
+      }
+      const ce: CardErrors = { fields: {} };
+      const repeats = res.errors.filter((e) => e.code === "container_repeat" && e.can_confirm);
+      if (repeats.length && repeats.length === res.errors.length) {
+        ce.confirm = { containers: [...confirm, ...repeats.map((e) => e.container!)], messages: repeats.map((e) => e.message) };
+      }
+      for (const e of res.errors as TripSaveError[]) {
+        if (ce.confirm) break; // shown once, in the confirm box
+        if (e.line != null && e.field) ce.fields[`${e.line}:${e.field}`] = e.message;
+        else ce.general = e.message;
+      }
+      setErrors((x) => ({ ...x, [t.truck_id]: ce }));
+      setEdits((x) => ({ ...x, [t.truck_id]: lines })); // keep what was typed
+      setOpen(t.truck_id);
+    } catch {
+      setErrors((x) => ({
+        ...x,
+        [t.truck_id]: { fields: {}, general: "No connection. Your entry is kept on this phone; tap Save again when you have signal." },
+      }));
+      setEdits((x) => ({ ...x, [t.truck_id]: lines }));
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  // ---- other trucks ----------------------------------------------------------------
+  const inList = new Set(trucks.map((t) => t.truck_id));
+  const fleetOptions: ComboOption[] = fleetList
+    .filter((t) => !inList.has(t.id))
+    .map((t) => ({ id: t.id, label: t.label, hint: t.base && t.base !== baseName ? `${t.base} truck · not on allocation` : "Not on allocation", warn: true }));
+
+  function addOther(id: string, label?: string) {
+    const t = fleetList.find((x) => x.id === id) ?? (label ? { id, label, base: baseName } : undefined);
+    if (!t) return;
+    const card: ShiftTruck = {
+      truck_id: t.id,
+      plate: t.label,
+      allocation_truck_id: null,
+      driver: null,
+      trailer: null,
+      client: null,
+      vessel: null,
+      route: null,
+      cargo: null,
+      unit_type: null,
+    };
+    setExtra((x) => [...x, card]);
+    setEdits((e) => ({ ...e, [t.id]: [emptyTripLine(null)] }));
+    setOpen(t.id);
+  }
+
+  async function requestAddTruck(text: string, confirmed = false) {
+    const res = await addMaster("truck", text, confirmed);
+    if (res.ok) {
+      setFleetList((f) => (f.some((x) => x.id === res.item.id) ? f : [...f, { id: res.item.id, label: res.item.label, base: baseName }]));
+      setDialog(null);
+      addOther(res.item.id, res.item.label);
+      if (!res.existed) setNotice(`Added ${res.item.label}. The admin will review it.`);
+    } else if ("confirm" in res) {
+      setDialog({ text, warning: res.confirm.warning, suggestions: res.confirm.suggestions });
+    } else {
+      setNotice(res.error);
+      setDialog(null);
+    }
+  }
+
+  // ---- render ----------------------------------------------------------------------
+  const nightNotStarted = shift === "Night" && !nightShiftStarted(date);
+
+  return (
+    <main className="mx-auto w-full max-w-3xl flex-1 px-4 pt-4 pb-10">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold">Shift report</h1>
+          <p className="text-sm text-slate-600">
+            {formatDate(date)}
+            {date === today ? " (today)" : date === addDays(today, -1) ? " (yesterday)" : ""} · {shift} shift · {baseName}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <div>
+            <label htmlFor="shift-date" className="label">
+              Date
+            </label>
+            <input
+              id="shift-date"
+              type="date"
+              className="input"
+              value={date}
+              min={minDate}
+              max={maxDate}
+              onChange={(e) => e.target.value && go({ date: e.target.value })}
+            />
+          </div>
+          {canPickBase && (
+            <div>
+              <label htmlFor="shift-base" className="label">
+                Base
+              </label>
+              <select id="shift-base" className="input" value={base} onChange={(e) => go({ base: e.target.value })}>
+                {bases.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-3 flex gap-1 overflow-x-auto" role="group" aria-label="Shift">
+        {SHIFTS.map((s) => (
+          <button
+            key={s}
+            type="button"
+            aria-pressed={s === shift}
+            className={`min-w-14 flex-1 rounded-lg border px-3 py-2 text-sm font-semibold ${
+              s === shift ? "border-brand-700 bg-brand-700 text-white" : "border-slate-300 bg-white text-slate-700"
+            }`}
+            onClick={() => s !== shift && pickShift(s)}
+          >
+            {s}
+          </button>
+        ))}
+      </div>
+
+      {nightNotStarted && (
+        <p role="alert" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Tonight&apos;s night shift hasn&apos;t started yet. Last night&apos;s report belongs to {formatDate(addDays(date, -1))}.{" "}
+          <button type="button" className="font-semibold underline" onClick={() => go({ date: addDays(date, -1) })}>
+            Go to {formatDate(addDays(date, -1))}
+          </button>
+        </p>
+      )}
+
+      <p className="mt-3 text-sm text-slate-700">
+        <strong>
+          {reportedAllocated} of {allocatedCount}
+        </strong>{" "}
+        allocated trucks reported · <strong>{totalTrips}</strong> trips this shift
+      </p>
+
+      {flash && (
+        <p role="status" className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm font-medium text-green-800">
+          {flash}
+        </p>
+      )}
+      {notice && (
+        <p className="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900">
+          {notice}{" "}
+          <button type="button" className="underline" onClick={() => setNotice(null)}>
+            OK
+          </button>
+        </p>
+      )}
+
+      {allocatedCount === 0 && (
+        <p className="mt-4 rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-600">
+          No trucks are allocated for {baseName} on {formatDate(date)}. Use “Add other truck” below, or ask the dispatcher to save the
+          allocation first.
+        </p>
+      )}
+
+      <ul className="mt-4 space-y-3">
+        {trucks.map((t) => {
+          const isOpen = open === t.truck_id;
+          const lines = linesOf(t);
+          const ut = unitOf(t);
+          const savedLines = saved[t.truck_id] ?? [];
+          const isDirty = !!edits[t.truck_id];
+          const err = errors[t.truck_id];
+          const sum = isDirty ? totals(lines) : null;
+          const savedTrips = savedLines.reduce((s, l) => s + l.trips, 0);
+          const savedUnits = savedLines.reduce((s, l) => s + (l.units ?? 0), 0);
+          const status = isDirty
+            ? { text: "Unsaved", cls: "bg-amber-100 text-amber-900" }
+            : savedLines.length
+              ? { text: `✓ ${summaryText(savedTrips, savedUnits, savedLines[0]?.unit_type ?? null)}`, cls: "bg-green-100 text-green-800" }
+              : { text: "Not reported", cls: "bg-slate-100 text-slate-600" };
+          return (
+            <li key={t.truck_id}>
+              <section aria-label={t.plate} className={`card p-0 ${isOpen ? "border-brand-600" : ""}`}>
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  className="flex w-full items-start justify-between gap-3 p-4 text-left"
+                  onClick={() => setOpen(isOpen ? null : t.truck_id)}
+                >
+                  <span className="min-w-0">
+                    <span className="block text-lg font-bold tracking-wide">{t.plate}</span>
+                    {t.allocation_truck_id ? (
+                      <span className="block text-sm text-slate-600">
+                        {[t.driver, t.trailer].filter(Boolean).join(" · ") || "No driver entered"}
+                        <br />
+                        {[t.client, t.vessel].filter(Boolean).join(" · ")}
+                        {t.route ? (
+                          <>
+                            <br />
+                            {t.route}
+                          </>
+                        ) : null}
+                      </span>
+                    ) : (
+                      <span className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+                        Not on allocation
+                      </span>
+                    )}
+                  </span>
+                  <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${status.cls}`}>{status.text}</span>
+                </button>
+
+                {isOpen && (
+                  <div className="space-y-3 border-t border-slate-100 p-4">
+                    <div>
+                      <label className="label" htmlFor={`unit-${t.truck_id}`}>
+                        Counting
+                      </label>
+                      <select
+                        id={`unit-${t.truck_id}`}
+                        className="input"
+                        value={ut ?? ""}
+                        onChange={(e) => changeUnit(t, (e.target.value || null) as UnitType | null)}
+                      >
+                        {UNIT_CHOICES.map((c) => (
+                          <option key={c.value} value={c.value}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                      {t.cargo && <p className="mt-1 text-xs text-slate-500">Cargo on the allocation: {t.cargo}</p>}
+                    </div>
+
+                    {lines.map((l, i) => (
+                      <LineEditor
+                        key={l.key}
+                        index={i}
+                        count={lines.length}
+                        line={{ ...l, unit_type: ut }}
+                        errors={err?.fields ?? {}}
+                        onChange={(patch) => updateLine(t, l.key, patch)}
+                        onRemove={() => setLines(t, lines.filter((x) => x.key !== l.key))}
+                      />
+                    ))}
+
+                    <button
+                      type="button"
+                      className="btn-secondary w-full"
+                      onClick={() => setLines(t, [...lines, emptyTripLine(ut, "1")])}
+                    >
+                      + Another {ut === "containers" ? "container / gate pass" : "gate pass / DN"}
+                    </button>
+
+                    {sum && (
+                      <p className="text-sm text-slate-700">
+                        Total: <strong>{summaryText(sum.trips, sum.units, ut)}</strong>
+                      </p>
+                    )}
+
+                    {err?.confirm && (
+                      <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                        {err.confirm.messages.map((m) => (
+                          <p key={m}>{m}</p>
+                        ))}
+                        <div className="mt-2 flex gap-2">
+                          <button
+                            type="button"
+                            className="btn-primary"
+                            onClick={() =>
+                              save(
+                                t,
+                                lines.map((x) => ({ ...x, unit_type: ut })),
+                                err.confirm!.containers,
+                              )
+                            }
+                          >
+                            Yes, count it again
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => setErrors(({ [t.truck_id]: _drop, ...rest }) => rest)} // eslint-disable-line @typescript-eslint/no-unused-vars
+                          >
+                            No, let me fix it
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {err?.general && !err.confirm && (
+                      <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+                        {err.general}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className="btn-primary flex-1"
+                        disabled={saving === t.truck_id}
+                        onClick={() =>
+                          save(
+                            t,
+                            lines.map((x) => ({ ...x, unit_type: ut })),
+                          )
+                        }
+                      >
+                        {saving === t.truck_id ? "Saving…" : `Save ${t.plate}`}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={saving === t.truck_id}
+                        onClick={() => save(t, [{ ...emptyTripLine(ut, "0"), tripsTyped: true, id: savedLines[0]?.id }])}
+                      >
+                        NIL
+                      </button>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      {isDirty || (!savedLines.length && !t.allocation_truck_id) ? (
+                        <button type="button" className="text-slate-500 underline" onClick={() => discard(t)}>
+                          Cancel changes
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+                      {savedLines.length > 0 && (
+                        <button
+                          type="button"
+                          className="text-red-700 underline"
+                          disabled={saving === t.truck_id}
+                          onClick={() => {
+                            if (confirm(`Remove ${t.plate} from the ${shift} shift report?`)) save(t, []);
+                          }}
+                        >
+                          Remove from this report
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </section>
+            </li>
+          );
+        })}
+      </ul>
+
+      <section className="card mt-6">
+        <h2 className="font-semibold">Add other truck</h2>
+        <p className="mb-2 text-sm text-slate-600">A truck that worked this shift but isn&apos;t on the allocation. It will be flagged.</p>
+        <Combobox
+          label="Truck not on the allocation"
+          options={fleetOptions}
+          value={null}
+          compact
+          onChange={(id) => id && addOther(id)}
+          onAdd={(text) => requestAddTruck(text)}
+          placeholder="Type the plate…"
+        />
+      </section>
+
+      {dialog && (
+        <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-4 sm:items-center" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md rounded-xl bg-white p-4 shadow-xl">
+            <h2 className="font-semibold">{dialog.text.toUpperCase().replace(/[^A-Z0-9]/g, "")} isn&apos;t in the fleet</h2>
+            {dialog.warning && <p className="mt-2 text-sm text-amber-800">{dialog.warning}</p>}
+            {dialog.suggestions.length > 0 && <p className="mt-3 text-sm text-slate-600">Did you mean:</p>}
+            <div className="mt-2 flex flex-col gap-2">
+              {dialog.suggestions.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    setDialog(null);
+                    addOther(s.id);
+                  }}
+                >
+                  Use {s.label}
+                </button>
+              ))}
+              <button type="button" className="btn-secondary" onClick={() => requestAddTruck(dialog.text, true)}>
+                Add {dialog.text.toUpperCase().replace(/[^A-Z0-9]/g, "")} as a new truck
+              </button>
+              <button type="button" className="py-2 text-sm text-slate-500" onClick={() => setDialog(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
+
+function LineEditor({
+  index,
+  count,
+  line,
+  errors,
+  onChange,
+  onRemove,
+}: {
+  index: number;
+  count: number;
+  line: TripLineDraft;
+  errors: Record<string, string>;
+  onChange: (patch: Partial<TripLineDraft>) => void;
+  onRemove: () => void;
+}) {
+  const id = `${line.key}`;
+  // containers are typed in one box: show a "trips" error there too
+  const err = (f: string) => errors[`${index}:${f}`] ?? (ut === "containers" && f === "units" ? errors[`${index}:trips`] : undefined);
+  const ut = line.unit_type;
+  const autoLoads = ut === "bags" && !line.tripsTyped ? loadsForBags(parseNum(line.units) ?? 0) : null;
+
+  const num = (field: "trips" | "units" | "weight_t", label: string, opts: { hint?: string; value?: string; decimal?: boolean } = {}) => (
+    <div>
+      <label htmlFor={`${id}-${field}`} className="label">
+        {label}
+      </label>
+      <input
+        id={`${id}-${field}`}
+        className={`input text-lg ${err(field) ? "border-red-500" : ""}`}
+        inputMode={opts.decimal ? "decimal" : "numeric"}
+        autoComplete="off"
+        value={opts.value ?? line[field]}
+        onChange={(e) => onChange(field === "trips" ? { trips: e.target.value, tripsTyped: true } : { [field]: e.target.value })}
+      />
+      {opts.hint && !err(field) && <p className="mt-1 text-xs text-slate-500">{opts.hint}</p>}
+      {err(field) && <p className="mt-1 text-sm text-red-700">{err(field)}</p>}
+    </div>
+  );
+
+  const text = (field: "container_no" | "dn_or_gate_pass" | "remarks", label: string) => (
+    <div>
+      <label htmlFor={`${id}-${field}`} className="label">
+        {label}
+      </label>
+      <input
+        id={`${id}-${field}`}
+        className={`input ${err(field) ? "border-red-500" : ""}`}
+        autoComplete="off"
+        autoCapitalize={field === "remarks" ? "sentences" : "characters"}
+        value={line[field]}
+        onChange={(e) => onChange({ [field]: e.target.value })}
+      />
+      {err(field) && <p className="mt-1 text-sm text-red-700">{err(field)}</p>}
+    </div>
+  );
+
+  return (
+    <fieldset className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <legend className="flex w-full items-center justify-between px-1 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+        {count > 1 ? `Line ${index + 1}` : "Trips"}
+      </legend>
+      {count > 1 && (
+        <div className="-mt-1 mb-2 text-right">
+          <button type="button" className="text-sm text-red-700" onClick={onRemove}>
+            Remove line
+          </button>
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-3">
+        {ut === "containers" && num("units", "Containers (= trips)", { value: line.units || line.trips, hint: "0 = NIL" })}
+        {ut === "coils" && (
+          <>
+            {num("trips", "Trips", { hint: "0 = NIL" })}
+            {num("units", "Coils")}
+          </>
+        )}
+        {ut === "bags" && (
+          <>
+            {num("units", "Bags")}
+            {num("trips", "Loads (trips)", {
+              value: autoLoads != null ? (line.units ? String(autoLoads) : "") : line.trips,
+              hint: autoLoads != null ? "Worked out from bags; change it if the gate passes say otherwise" : undefined,
+            })}
+          </>
+        )}
+        {!ut && num("trips", "Trips", { hint: "0 = NIL" })}
+        {num("weight_t", "Weight (t)", { decimal: true })}
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {text("dn_or_gate_pass", "DN / gate pass")}
+        {ut === "containers" && text("container_no", "Container no.")}
+      </div>
+      <div className="mt-3">{text("remarks", "Remarks")}</div>
+    </fieldset>
+  );
+}

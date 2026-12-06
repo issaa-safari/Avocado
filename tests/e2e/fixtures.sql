@@ -10,7 +10,8 @@ on conflict do nothing;
 update public.trucks set usual_driver_id = (select id from public.drivers where full_name = 'Peter Otieno' limit 1),
                          usual_trailer_id = (select id from public.trailers where plate = 'ZJ3202')
  where plate = 'KDX563S';
--- start each run with an empty allocation for today
+-- start each run with an empty allocation (and shift reports) for today
+delete from public.trip_lines where date = (now() at time zone 'Africa/Nairobi')::date;
 delete from public.allocation_jobs where date = (now() at time zone 'Africa/Nairobi')::date;
 -- KDX566S is already on Nairobi's list today (for the cross-base "change of plan" check)
 with j as (

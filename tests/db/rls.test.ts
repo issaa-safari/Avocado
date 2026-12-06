@@ -37,7 +37,8 @@ beforeAll(async () => {
   // shift reports + a trip line for last week and today
   for (const date of [d.lastWeek, d.today]) {
     const { rows } = await pool.query(
-      `insert into public.shift_reports (date, shift, base_id) values ($1, 'Day', 'mombasa') returning id`,
+      `insert into public.shift_reports (date, shift, base_id) values ($1, 'Day', 'mombasa')
+         on conflict (date, shift, base_id) do update set shift = excluded.shift returning id`,
       [date],
     );
     await pool.query(`insert into public.trip_lines (shift_report_id, truck_id, trips) values ($1, $2, 3)`, [
@@ -77,8 +78,8 @@ describe("staff can only see today and yesterday", () => {
 
   it("a clerk cannot read last week's shift reports or trip lines", async () => {
     const res = await as(mbsClerk, async (c) => ({
-      reports: (await c.query(`select date::text as d from public.shift_reports`)).rows.map((r) => r.d),
-      lines: (await c.query(`select date::text as d from public.trip_lines`)).rows.map((r) => r.d),
+      reports: (await c.query(`select date::text as d from public.shift_reports where base_id = 'mombasa'`)).rows.map((r) => r.d),
+      lines: (await c.query(`select date::text as d from public.trip_lines where base_id = 'mombasa'`)).rows.map((r) => r.d),
     }));
     expect(res.reports).toEqual([d.today]);
     expect(res.lines).toEqual([d.today]);
@@ -336,8 +337,8 @@ describe("database-level business rules", () => {
   });
   it("DN / gate pass numbers are unique forever, ignoring spaces and case (rule 4)", async () => {
     // last week's line used 7276; a clerk today (who can't even see it) must still be refused
-    await pool.query(`update public.trip_lines set dn_or_gate_pass = '7276' where date = $1`, [d.lastWeek]);
-    const { rows } = await pool.query(`select id from public.shift_reports where date = $1`, [d.today]);
+    await pool.query(`update public.trip_lines set dn_or_gate_pass = '7276' where date = $1 and base_id = 'mombasa'`, [d.lastWeek]);
+    const { rows } = await pool.query(`select id from public.shift_reports where date = $1 and base_id = 'mombasa' and shift = 'Day'`, [d.today]);
     const msg = await asFails(
       mbsClerk,
       `insert into public.trip_lines (shift_report_id, truck_id, trips, dn_or_gate_pass) values ($1, $2, 1, ' 72 76 ')`,

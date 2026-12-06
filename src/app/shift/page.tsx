@@ -1,0 +1,145 @@
+import type { Metadata } from "next";
+import { AppHeader } from "@/components/app-header";
+import { requireRole } from "@/lib/auth";
+import { addDays, todayISO } from "@/lib/dates";
+import { TRIP_LINE_COLUMNS, defaultShift, isShift, type SavedTripLine, type Shift, type UnitType } from "@/lib/shift";
+import { createClient } from "@/lib/supabase/server";
+import { ShiftForm, type ShiftTruck } from "./shift-form";
+
+export const metadata: Metadata = { title: "Shift report" };
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
+  const profile = await requireRole("admin", "dispatcher", "clerk");
+  const sp = await searchParams;
+  const supabase = await createClient();
+
+  const today = todayISO();
+  // Staff report today and yesterday (the database enforces the same); nobody reports the future.
+  const minDate = profile.role === "admin" ? undefined : addDays(today, -1);
+  const maxDate = today;
+  const fallback = defaultShift();
+  let date = typeof sp.date === "string" && ISO.test(sp.date) ? sp.date : fallback.date;
+  if ((minDate && date < minDate) || date > maxDate) date = fallback.date;
+  const shift: Shift = isShift(sp.shift) ? sp.shift : typeof sp.date === "string" ? "Day" : fallback.shift;
+
+  const { data: bases } = await supabase.from("bases").select("id, name").eq("active", true).order("sort_order");
+  const requested = typeof sp.base === "string" ? sp.base : null;
+  const base =
+    profile.role === "admin"
+      ? ((bases ?? []).find((b) => b.id === requested)?.id ?? bases?.[0]?.id ?? "mombasa")
+      : profile.base_id!;
+
+  const [allocRows, jobs, lines, trucks, drivers, trailers, clients, places, jobTypes, cargoTypes, cancelled] = await Promise.all([
+    supabase
+      .from("allocation_trucks")
+      .select("id, job_id, truck_id, driver_id, trailer_id, remarks, created_at")
+      .eq("date", date)
+      .eq("base_id", base)
+      .eq("status", "active")
+      .order("created_at"),
+    supabase
+      .from("allocation_jobs")
+      .select("id, client_id, vessel, job_type_id, cargo_type_id, from_place_id, to_place_id, status_id, created_at")
+      .eq("date", date)
+      .eq("base_id", base),
+    supabase.from("trip_lines").select(TRIP_LINE_COLUMNS).eq("date", date).eq("base_id", base).eq("shift", shift).order("created_at"),
+    supabase.from("trucks").select("id, plate, base_id").eq("active", true).is("merged_into_id", null).order("plate"),
+    supabase.from("drivers").select("id, full_name"),
+    supabase.from("trailers").select("id, plate"),
+    supabase.from("clients").select("id, name"),
+    supabase.from("places").select("id, name"),
+    supabase.from("job_types").select("id, name"),
+    supabase.from("cargo_types").select("id, name, default_unit_type"),
+    supabase.from("statuses").select("id").eq("name", "Cancelled").maybeSingle<{ id: string }>(),
+  ]);
+
+  const byId = <T extends { id: string }>(rows: T[] | null) => new Map((rows ?? []).map((r) => [r.id, r]));
+  const J = byId(jobs.data);
+  const K = byId(trucks.data);
+  const allTrucks = new Map((trucks.data ?? []).map((t) => [t.id, t]));
+  const D = byId(drivers.data);
+  const R = byId(trailers.data);
+  const C = byId(clients.data);
+  const P = byId(places.data);
+  const JT = byId(jobTypes.data);
+  const CT = byId(cargoTypes.data);
+
+  // Rule 9: the list starts with the trucks allocated that day for this base, in job order.
+  const allocated: ShiftTruck[] = (allocRows.data ?? [])
+    .filter((a) => J.get(a.job_id)?.status_id !== cancelled.data?.id)
+    .sort((a, b) => {
+      const ja = J.get(a.job_id)?.created_at ?? "";
+      const jb = J.get(b.job_id)?.created_at ?? "";
+      return ja.localeCompare(jb) || a.created_at.localeCompare(b.created_at);
+    })
+    .map((a) => {
+      const j = J.get(a.job_id);
+      const from = j?.from_place_id ? P.get(j.from_place_id)?.name : undefined;
+      const to = j?.to_place_id ? P.get(j.to_place_id)?.name : undefined;
+      const cargo = j?.cargo_type_id ? CT.get(j.cargo_type_id) : undefined;
+      return {
+        truck_id: a.truck_id,
+        plate: K.get(a.truck_id)?.plate ?? allTrucks.get(a.truck_id)?.plate ?? "?",
+        allocation_truck_id: a.id,
+        driver: a.driver_id ? (D.get(a.driver_id)?.full_name ?? null) : null,
+        trailer: a.trailer_id ? (R.get(a.trailer_id)?.plate ?? null) : null,
+        client: (j?.client_id && C.get(j.client_id)?.name) || (j?.job_type_id && JT.get(j.job_type_id)?.name) || null,
+        vessel: j?.vessel ?? null,
+        route: from || to ? `${from ?? "?"} → ${to ?? "?"}` : null,
+        cargo: cargo?.name ?? null,
+        unit_type: (cargo?.default_unit_type as UnitType | null) ?? null,
+      };
+    });
+
+  const saved: Record<string, SavedTripLine[]> = {};
+  for (const l of lines.data ?? []) {
+    (saved[l.truck_id] ??= []).push({
+      ...l,
+      units: l.units == null ? null : Number(l.units),
+      weight_t: l.weight_t == null ? null : Number(l.weight_t),
+    } as SavedTripLine);
+  }
+
+  // Trucks reported in this shift that aren't on the allocation (flagged).
+  const onList = new Set(allocated.map((t) => t.truck_id));
+  const others: ShiftTruck[] = Object.keys(saved)
+    .filter((id) => !onList.has(id))
+    .map((id) => ({
+      truck_id: id,
+      plate: K.get(id)?.plate ?? "?",
+      allocation_truck_id: null,
+      driver: null,
+      trailer: null,
+      client: null,
+      vessel: null,
+      route: null,
+      cargo: null,
+      unit_type: saved[id][0]?.unit_type ?? null,
+    }))
+    .sort((a, b) => a.plate.localeCompare(b.plate));
+
+  const baseName = (id: string | null) => (bases ?? []).find((b) => b.id === id)?.name;
+
+  return (
+    <>
+      <AppHeader profile={profile} baseName={profile.role === "admin" ? undefined : baseName(base)} />
+      <ShiftForm
+        key={`${date}|${shift}|${base}`}
+        date={date}
+        today={today}
+        minDate={minDate}
+        maxDate={maxDate}
+        shift={shift}
+        base={base}
+        baseName={baseName(base) ?? base}
+        bases={(bases ?? []).map((b) => ({ id: b.id, label: b.name }))}
+        canPickBase={profile.role === "admin"}
+        trucks={[...allocated, ...others]}
+        saved={saved}
+        fleet={(trucks.data ?? []).map((t) => ({ id: t.id, label: t.plate, base: baseName(t.base_id) ?? null }))}
+      />
+    </>
+  );
+}

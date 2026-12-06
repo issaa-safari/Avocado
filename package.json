@@ -17,7 +17,8 @@
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "create-admin": "tsx scripts/create-admin.ts",
     "test:e2e": "node tests/e2e/login.e2e.mjs",
-    "test:e2e:allocation": "node tests/e2e/allocation.e2e.mjs"
+    "test:e2e:allocation": "node tests/e2e/allocation.e2e.mjs",
+    "test:e2e:shift": "node tests/e2e/shift.e2e.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

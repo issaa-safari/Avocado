@@ -50,8 +50,15 @@ End-to-end (local only — it creates a test user):
 
 ```bash
 npm run preview &
-BASE_URL=http://localhost:8787 E2E_ADMIN_EMAIL=... E2E_ADMIN_PASSWORD=... npm run test:e2e
+export BASE_URL=http://localhost:8787 E2E_ADMIN_EMAIL=... E2E_ADMIN_PASSWORD=...
+npm run test:e2e                                   # login, users
+psql "$LOCAL_DB" -f tests/e2e/fixtures.sql         # small test fleet + today's allocation reset
+npm run test:e2e:allocation
+psql "$LOCAL_DB" -f tests/e2e/fixtures.sql -f tests/e2e/shift-fixtures.sql
+npm run test:e2e:shift
 ```
+
+The fixture files delete today's work — never run them against production.
 
 CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit + database tests and a build on every push.
 

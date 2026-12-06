@@ -65,6 +65,21 @@ entered stays in the history. Tick it again to let them back in.
 To change the plan later in the day just edit the list and save again. **Remove** on a truck or job takes it off
 (a removed job becomes *Cancelled*; nothing is deleted).
 
+### How to enter a shift report (clerk or dispatcher)
+
+1. Tap **Shift report** on the home screen.
+2. Check the **date** and tap the **shift** (1st, 2nd, 3rd, Day or Night). In the morning the app opens on
+   **last night's** Night shift, which belongs to yesterday's date.
+3. The list shows the trucks allocated for your base. Tap a truck:
+   - type the **trips** (containers, coils or bags depending on the cargo); **0 = NIL** or tap **NIL**;
+   - add the **DN / gate pass**, **container no.** and **weight** if you have them;
+   - another gate pass or container for the same truck? Tap **+ Another gate pass**.
+4. Tap **Save** for that truck. It turns green ✓. Do the next truck.
+5. A truck that worked but isn't on the allocation: **Add other truck** at the bottom. It is marked *Not on allocation*.
+
+The app refuses a DN / gate pass number that was already used and tells you when and on which truck. If the same
+container was already reported on that truck in the last 2 days it asks before counting it again.
+
 ### How to add a truck
 
 - **While allocating**: type the plate; if it isn't in the fleet, the app suggests the closest
@@ -86,8 +101,8 @@ Everything uses **Nairobi time**. Dates are shown as **dd/mm/yyyy**.
 |---|---|---|
 | 1 | Foundation: database, security rules, login, users, deploy | ✅ live |
 | 2 | Allocation screen + business rules | ✅ live |
-| 3 | Shift report screen + DN/gate pass and container checks | next |
-| 4 | PDF report + WhatsApp share | |
+| 3 | Shift report screen + DN/gate pass and container checks | ✅ live |
+| 4 | PDF report + WhatsApp share | next |
 | 5 | Dashboard, history, exports, master data editor | |
 | 6 | Import from the Google Sheet | |
 | 7 | Offline drafts, hardening, backups | |

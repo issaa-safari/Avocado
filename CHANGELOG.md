@@ -2,9 +2,29 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
-## Fixes (06/12/2026)
-- Login: "Log in with email instead" link, because phones show a number-only keypad for the phone box.
-- Home: admins see a clear **Admin** section (Users, allocations for all bases) and an ADMIN badge.
+## Phase 3 – Shift report (06/12/2026)
+
+### Added
+- **Shift report** screen (`/shift`) for clerks, dispatchers and admins, built for phones. Pick the date and shift
+  (1st / 2nd / 3rd / Day / Night); the list starts with the trucks allocated that day for the base, showing driver,
+  trailer, client / vessel and route (rule 9). Each truck is saved on its own, so a weak signal loses at most one
+  truck and two clerks can fill the same shift.
+- Per truck: trips (0 = NIL, or the **NIL** button), DN / gate pass, container no., weight, remarks, and
+  "+ Another gate pass" for more lines. Trucks already reported show as ✓ done with their totals.
+- Rule 4 on the server: a DN / gate pass number can only ever be used once — "7276 was used on 16/11 for KDV655V
+  (Day shift)." — even for days the clerk can't see. Spaces, dashes and capitals are ignored.
+- Rule 5 on the server: the same container on the same truck for the same client in the last 2 days asks
+  "Container … was already reported for KDX563S on 05/12 (Night shift). Count it again?"
+- Rule 7: night shift reports belong to the day the shift started. Before 12:00 the screen opens on last night's
+  report; the server refuses a "Night" report for today before 12:00.
+- Rule 8: containers → trips = containers; coils → trips as typed, units = coils; fertilizer → bags, loads worked
+  out (1120 / 1280 bags = 2) unless the clerk changes them.
+- "Add other truck" for a truck that isn't on the allocation; it is saved and flagged **Not on allocation**.
+- Unsaved typing is kept on the phone and restored after a reload.
+- Tests: 25 new database tests (84 in total), 10 new unit tests (38), 11 new end-to-end checks (28 in total).
+
+### Fixed
+- Admin home: clear **Admin** section; login: "Log in with email instead" (phones showed a number-only keypad).
 
 ## Phase 2 – Allocation screen (06/12/2026)
 

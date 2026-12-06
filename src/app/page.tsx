@@ -8,7 +8,7 @@ type Tile = { title: string; text: string; href?: string; roles: Role[]; phase?:
 
 const TILES: Tile[] = [
   { title: "Allocation", text: "Today's trucks, jobs and drivers", href: "/allocation", roles: ["admin", "dispatcher"] },
-  { title: "Shift report", text: "Trips per truck for a shift", roles: ["admin", "dispatcher", "clerk"], phase: 3 },
+  { title: "Shift report", text: "Trips per truck for a shift", href: "/shift", roles: ["admin", "dispatcher", "clerk"] },
   { title: "Reports", text: "PDF and WhatsApp share", roles: ["admin", "manager", "dispatcher", "clerk"], phase: 4 },
   { title: "Dashboard", text: "Fleet status, trends, history", roles: ["admin", "manager"], phase: 5 },
 ];

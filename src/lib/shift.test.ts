@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import {
+  defaultShift,
+  emptyTripLine,
+  linePayload,
+  loadsForBags,
+  nightShiftStarted,
+  parseNum,
+  summaryText,
+  totals,
+  tripsAndUnits,
+} from "./shift";
+
+// 06/12/2026 in Nairobi (UTC+3)
+const at = (hhmm: string, day = "2026-12-06") => new Date(`${day}T${hhmm}:00+03:00`);
+
+describe("rule 7: night shift date", () => {
+  it("before noon the default is last night's report", () => {
+    expect(defaultShift(at("07:30"))).toEqual({ date: "2026-12-05", shift: "Night" });
+    expect(defaultShift(at("00:30"))).toEqual({ date: "2026-12-05", shift: "Night" });
+  });
+  it("after noon the default is today's day shift", () => {
+    expect(defaultShift(at("12:00"))).toEqual({ date: "2026-12-06", shift: "Day" });
+    expect(defaultShift(at("19:45"))).toEqual({ date: "2026-12-06", shift: "Day" });
+  });
+  it("tonight's night shift starts at 12:00", () => {
+    expect(nightShiftStarted("2026-12-06", at("11:59"))).toBe(false);
+    expect(nightShiftStarted("2026-12-06", at("12:00"))).toBe(true);
+    expect(nightShiftStarted("2026-12-05", at("07:00"))).toBe(true);
+  });
+});
+
+describe("rule 8: units", () => {
+  it("containers: trips = containers", () => {
+    expect(tripsAndUnits("containers", 1, 3)).toEqual({ trips: 3, units: 3 });
+    expect(tripsAndUnits("containers", 2, null)).toEqual({ trips: 2, units: 2 });
+  });
+  it("coils: trips as typed, units = coils", () => {
+    expect(tripsAndUnits("coils", 1, 4)).toEqual({ trips: 1, units: 4 });
+  });
+  it("bags: loads from bags unless trips are typed", () => {
+    expect(loadsForBags(1120)).toBe(2);
+    expect(loadsForBags(1280)).toBe(2);
+    expect(loadsForBags(560)).toBe(1);
+    expect(loadsForBags(0)).toBe(0);
+    expect(tripsAndUnits("bags", null, 1280)).toEqual({ trips: 2, units: 1280 });
+    expect(tripsAndUnits("bags", 3, 1280)).toEqual({ trips: 3, units: 1280 });
+  });
+});
+
+describe("payload and totals", () => {
+  it("parses numbers typed on a phone", () => {
+    expect(parseNum(" 3 ")).toBe(3);
+    expect(parseNum("28,5")).toBe(28.5);
+    expect(parseNum("")).toBeNull();
+    expect(parseNum("3x")).toBeNaN();
+  });
+  it("sends junk as -1 so the server refuses it with a message", () => {
+    expect(linePayload({ ...emptyTripLine(null), trips: "abc" }).trips).toBe(-1);
+  });
+  it("bags: trips are left to the database until typed", () => {
+    const l = { ...emptyTripLine("bags"), trips: "2", units: "1280" };
+    expect(linePayload(l).trips).toBeNull();
+    expect(linePayload({ ...l, tripsTyped: true }).trips).toBe(2);
+  });
+  it("adds up a truck's lines", () => {
+    const lines = [
+      { ...emptyTripLine("containers"), trips: "1", container_no: "MSCU1" },
+      { ...emptyTripLine("containers"), trips: "1", container_no: "MSCU2" },
+    ];
+    expect(totals(lines)).toEqual({ trips: 2, units: 2, unitType: "containers" });
+    expect(summaryText(2, 2, "containers")).toBe("2 trips · 2 containers");
+    expect(summaryText(0, null, null)).toBe("NIL");
+    expect(summaryText(1, 4, "coils")).toBe("1 trip · 4 coils");
+    expect(summaryText(2, 1280, "bags")).toBe("2 trips · 1280 bags");
+  });
+});
