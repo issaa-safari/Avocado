@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
 import { requireProfile, ROLE_LABELS, type Role } from "@/lib/auth";
 import { formatDate, todayISO } from "@/lib/dates";
+import { LISTS } from "@/lib/master";
 import { createClient } from "@/lib/supabase/server";
 
 type Tile = { title: string; text: string; href?: string; roles: Role[]; phase?: number };
@@ -10,8 +11,19 @@ const TILES: Tile[] = [
   { title: "Allocation", text: "Today's trucks, jobs and drivers", href: "/allocation", roles: ["admin", "dispatcher"] },
   { title: "Shift report", text: "Trips per truck for a shift", href: "/shift", roles: ["admin", "dispatcher", "clerk"] },
   { title: "Reports", text: "PDF and WhatsApp share", href: "/reports", roles: ["admin", "manager", "dispatcher", "clerk"] },
-  { title: "Dashboard", text: "Fleet status, trends, history", roles: ["admin", "manager"], phase: 5 },
+  { title: "Dashboard", text: "Fleet status, flags and trends", href: "/dashboard", roles: ["admin", "manager"] },
+  { title: "History", text: "Search past trips and allocations, download Excel / CSV", href: "/history", roles: ["admin", "manager"] },
 ];
+
+/** Values staff added that an admin hasn't checked yet, across all lists. */
+async function reviewCount(supabase: Awaited<ReturnType<typeof createClient>>): Promise<number> {
+  const counts = await Promise.all(
+    LISTS.map((l) =>
+      supabase.from(l.table).select("id", { count: "exact", head: true }).eq("added_by_staff", true).is("merged_into_id", null),
+    ),
+  );
+  return counts.reduce((s, c) => s + (c.count ?? 0), 0);
+}
 
 export default async function Home({ searchParams }: PageProps<"/">) {
   const profile = await requireProfile();
@@ -22,6 +34,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
     : { data: null };
 
   const tiles = TILES.filter((t) => t.roles.includes(profile.role));
+  const toCheck = profile.role === "admin" ? await reviewCount(supabase) : 0;
 
   return (
     <>
@@ -46,6 +59,15 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               <Link href="/admin/users" className="card block hover:border-brand-600">
                 <h3 className="font-semibold text-brand-700">Users →</h3>
                 <p className="text-sm text-slate-600">Add staff, change roles, reset passwords</p>
+              </Link>
+              <Link href="/admin/master" className="card block hover:border-brand-600">
+                <h3 className="font-semibold text-brand-700">
+                  Master data →
+                  {toCheck > 0 && (
+                    <span className="ml-2 rounded-full bg-accent-500 px-2 py-0.5 text-xs text-brand-900">{toCheck} to check</span>
+                  )}
+                </h3>
+                <p className="text-sm text-slate-600">Trucks, drivers, clients, places: check new values and merge duplicates</p>
               </Link>
               <Link href="/allocation" className="card block hover:border-brand-600">
                 <h3 className="font-semibold text-brand-700">Allocations, all bases →</h3>

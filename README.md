@@ -97,9 +97,46 @@ Changed the plan after sending? Save, then tap **Make it again** and share the n
 - **While allocating**: type the plate; if it isn't in the fleet, the app suggests the closest
   plate (for example KDX672R → KDX572R?) and lets you add it as a new truck. New trucks added by staff are
   marked **added by staff** for the admin to check.
-- **Admin, before the master data screen arrives (phase 5):** open the Supabase dashboard → **Table Editor** →
-  `trucks` → **Insert row**. Type the plate in any format (`kdx 566 s` is saved as `KDX566S`), choose the base,
-  type (flatbed / coil_carrier / other) and ownership (own / hired).
+- **Admin**: home → **Master data** → **Trucks** → **+ Add a truck**. Type the plate in any format
+  (`kdx 566 s` is saved as `KDX566S`), choose the base, type, own or hired, and the usual driver and trailer.
+  Drivers, trailers, clients, places and cargo types are added the same way on their own tabs.
+
+### How to check what staff added, and merge duplicates (admin)
+
+When staff add a new truck, driver, client or place while working, it is marked **Added by staff**. The home
+screen shows **Master data – N to check**.
+
+1. Home → **Master data**. Each tab shows how many values wait to be checked.
+2. For each value:
+   - Spelled right? Tap **✓ Correct**.
+   - Spelling wrong but no other copy exists? Tap **Edit**, fix it, **Save**.
+   - A duplicate of an existing value? The app shows **Looks like: …** (for example *Charles Lenjo* looks like
+     *Charles Lejo*). Tap **Merge…**, check who to keep, then **Merge into …**. Every allocation and trip of the
+     duplicate moves to the kept name, and the duplicate is hidden. History stays complete.
+3. A truck sold or a driver who left: tap **Hide**. They no longer appear in the pickers, but stay in history.
+   Tick **Show hidden** to bring one back.
+
+The app won't merge two drivers (or trucks, or trailers) that are both on the allocation on the same day: fix that
+day first.
+
+### Dashboard (admins and managers)
+
+Home → **Dashboard**. Pick a day and a base (or all bases).
+
+- **Fleet**: every truck that day, with its job, route, driver, trailer and what the shift report says.
+  The chips at the top count and filter the trucks that need a look:
+  - **No shift report**: on a shunting job, but nobody reported it.
+  - **Allocated, 0 trips**: on the allocation, reported NIL.
+  - **Trips but not allocated**: trips reported, but the truck wasn't on the allocation.
+  - **Idle 2+ days**: no allocation and no trips for 2 days or more.
+- **Trends** for the last 7, 14, 30 or 90 days: trips per day, idle trucks, trucks allocated, changes of plan,
+  trips per truck and per client. Point at (or tap) a bar for its number; **Show as table** lists them all.
+
+### History and Excel / CSV downloads (admins and managers)
+
+Home → **History**. Choose **Trips** (shift reports) or **Allocations**, the dates, and any of base, truck, driver,
+client or a DN / gate pass / container number. The newest 200 rows show on screen; **Download Excel** or
+**Download CSV** gets every matching row (up to a year at a time). Dates are dd/mm/yyyy in both.
 
 ### Dates and times
 
@@ -115,8 +152,8 @@ Everything uses **Nairobi time**. Dates are shown as **dd/mm/yyyy**.
 | 2 | Allocation screen + business rules | ✅ live |
 | 3 | Shift report screen + DN/gate pass and container checks | ✅ live |
 | 4 | PDF report + WhatsApp share | ✅ live |
-| 5 | Dashboard, history, exports, master data editor | next |
-| 6 | Import from the Google Sheet | |
+| 5 | Dashboard, history, exports, master data editor | ✅ live |
+| 6 | Import from the Google Sheet | next |
 | 7 | Offline drafts, hardening, backups | |
 
 See [CHANGELOG.md](CHANGELOG.md) for details.

@@ -2,10 +2,10 @@ import Link from "next/link";
 import { logout } from "@/app/actions";
 import { ROLE_LABELS, type Profile } from "@/lib/auth";
 
-export function AppHeader({ profile, baseName }: { profile: Profile; baseName?: string | null }) {
+export function AppHeader({ profile, baseName, wide }: { profile: Profile; baseName?: string | null; wide?: boolean }) {
   return (
     <header className="bg-brand-700 text-white">
-      <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
+      <div className={`mx-auto flex ${wide ? "max-w-6xl" : "max-w-3xl"} items-center justify-between gap-3 px-4 py-3`}>
         <Link href="/" className="font-bold tracking-tight">
           Auto Trucks <span className="text-accent-500">Ops</span>
         </Link>

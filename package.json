@@ -19,11 +19,13 @@
     "test:e2e": "node tests/e2e/login.e2e.mjs",
     "test:e2e:allocation": "node tests/e2e/allocation.e2e.mjs",
     "test:e2e:shift": "node tests/e2e/shift.e2e.mjs",
-    "test:e2e:reports": "node tests/e2e/reports.e2e.mjs"
+    "test:e2e:reports": "node tests/e2e/reports.e2e.mjs",
+    "test:e2e:dashboard": "node tests/e2e/dashboard.e2e.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
+    "fflate": "^0.8.3",
     "next": "16.5.0",
     "pdf-lib": "^1.17.1",
     "react": "19.3.1",

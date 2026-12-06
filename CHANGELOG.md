@@ -2,6 +2,26 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Phase 5 – Dashboard, history, exports, master data (06/12/2026)
+
+### Added
+- **Dashboard** (`/dashboard`, admins and managers): fleet status for any day and base with the four flags
+  *No shift report* (shunting jobs only), *Allocated, 0 trips*, *Trips but not allocated* and *Idle 2+ days*,
+  summary tiles, and trends for 7–90 days: trips per day, idle trucks per day, trucks allocated per day,
+  changes of plan per day, trips per truck and per client. Every chart has a hover tooltip and a table view.
+- **History** (`/history`, admins and managers): search trips or allocations by dates, base, truck, driver,
+  client and DN / gate pass / container / remarks. **Excel (.xlsx)** and **CSV** downloads of every matching row
+  (dd/mm/yyyy dates, frozen bold header; text that looks like a spreadsheet formula is never run).
+- **Master data** (`/admin/master`, admins): trucks, trailers, drivers, clients, places and cargo types. Add, edit,
+  hide / show, mark *Added by staff* values as checked, and **merge duplicates** (e.g. *Charles Lenjo* → *Charles
+  Lejo*). Likely duplicates are suggested. A merge moves every allocation, trip and usual driver / trailer to the
+  kept value; the duplicate is kept hidden so history and the audit log stay complete.
+- Home screen: Dashboard and History tiles; admins see **Master data – N to check**.
+- Database: `fleet_status`, `dashboard_trends`, `merge_master`, views `history_trips` / `history_allocations`
+  (they follow each user's access rules) and date indexes.
+- Tests: 11 database tests (each flag, trends, merges, who may use them), 16 unit tests (charts scale,
+  CSV/Excel, filters, duplicate spotting), 8 end-to-end checks.
+
 ## Change (06/12/2026)
 - Rule 7 now also covers the **3rd shift** (Mombasa shifts: 1st 06:00–15:00, 2nd 15:30–23:00, 3rd 23:00–05:30).
   A 3rd shift report posted in the morning belongs to the day the shift started, like Night.

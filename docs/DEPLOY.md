@@ -58,6 +58,8 @@ psql "$LOCAL_DB" -f tests/e2e/fixtures.sql -f tests/e2e/shift-fixtures.sql
 npm run test:e2e:shift
 psql "$LOCAL_DB" -f tests/e2e/fixtures.sql -f tests/e2e/shift-fixtures.sql
 E2E_DB_URL="$LOCAL_DB" npm run test:e2e:reports    # needs local Storage running (supabase start)
+psql "$LOCAL_DB" -f tests/e2e/fixtures.sql -f tests/e2e/shift-fixtures.sql
+E2E_DB_URL="$LOCAL_DB" npm run test:e2e:dashboard
 ```
 
 The fixture files delete today's work — never run them against production.
