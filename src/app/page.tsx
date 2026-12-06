@@ -1,0 +1,62 @@
+import Link from "next/link";
+import { AppHeader } from "@/components/app-header";
+import { requireProfile, ROLE_LABELS, type Role } from "@/lib/auth";
+import { formatDate, todayISO } from "@/lib/dates";
+import { createClient } from "@/lib/supabase/server";
+
+type Tile = { title: string; text: string; href?: string; roles: Role[]; phase?: number };
+
+const TILES: Tile[] = [
+  { title: "Allocation", text: "Today's trucks, jobs and drivers", roles: ["admin", "dispatcher"], phase: 2 },
+  { title: "Shift report", text: "Trips per truck for a shift", roles: ["admin", "dispatcher", "clerk"], phase: 3 },
+  { title: "Reports", text: "PDF and WhatsApp share", roles: ["admin", "manager", "dispatcher", "clerk"], phase: 4 },
+  { title: "Dashboard", text: "Fleet status, trends, history", roles: ["admin", "manager"], phase: 5 },
+  { title: "Users", text: "Add staff, reset passwords", href: "/admin/users", roles: ["admin"] },
+];
+
+export default async function Home({ searchParams }: PageProps<"/">) {
+  const profile = await requireProfile();
+  const { denied } = await searchParams;
+  const supabase = await createClient();
+  const { data: base } = profile.base_id
+    ? await supabase.from("bases").select("name").eq("id", profile.base_id).maybeSingle<{ name: string }>()
+    : { data: null };
+
+  const tiles = TILES.filter((t) => t.roles.includes(profile.role));
+
+  return (
+    <>
+      <AppHeader profile={profile} baseName={base?.name} />
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6">
+        <h1 className="text-xl font-bold">Hello, {profile.full_name.split(" ")[0]} 👋</h1>
+        <p className="text-slate-600">
+          {formatDate(todayISO())} · {ROLE_LABELS[profile.role]}
+          {base?.name ? ` · ${base.name}` : ""}
+        </p>
+
+        {denied && (
+          <p role="alert" className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            You don&apos;t have access to that page.
+          </p>
+        )}
+
+        <div className="mt-6 grid gap-3 sm:grid-cols-2">
+          {tiles.map((t) =>
+            t.href ? (
+              <Link key={t.title} href={t.href} className="card block hover:border-brand-600">
+                <h2 className="font-semibold text-brand-700">{t.title} →</h2>
+                <p className="text-sm text-slate-600">{t.text}</p>
+              </Link>
+            ) : (
+              <div key={t.title} className="card opacity-70">
+                <h2 className="font-semibold">{t.title}</h2>
+                <p className="text-sm text-slate-600">{t.text}</p>
+                <p className="mt-2 text-xs font-medium text-slate-400">Coming in phase {t.phase}</p>
+              </div>
+            ),
+          )}
+        </div>
+      </main>
+    </>
+  );
+}
