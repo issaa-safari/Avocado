@@ -10,6 +10,7 @@ import {
   linePayload,
   bagsPerLoadWarning,
   loadsForBags,
+  isOvernight,
   nightShiftStarted,
   parseNum,
   summaryText,
@@ -155,9 +156,9 @@ export function ShiftForm(props: Props) {
   }
 
   function pickShift(s: Shift) {
-    // Rule 7: before noon, "Night" means last night's shift.
-    if (s === "Night" && !nightShiftStarted(date)) {
-      setNotice(`Night shift reports posted in the morning belong to ${formatDate(addDays(date, -1))}.`);
+    // Rule 7: before noon, "Night" / "3rd" means last night's shift.
+    if (isOvernight(s) && !nightShiftStarted(date)) {
+      setNotice(`${s} shift reports posted in the morning belong to ${formatDate(addDays(date, -1))}, the day the shift started.`);
       go({ shift: s, date: addDays(date, -1) });
     } else go({ shift: s });
   }
@@ -284,7 +285,7 @@ export function ShiftForm(props: Props) {
   }
 
   // ---- render ----------------------------------------------------------------------
-  const nightNotStarted = shift === "Night" && !nightShiftStarted(date);
+  const nightNotStarted = isOvernight(shift) && !nightShiftStarted(date);
 
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-4 pt-4 pb-10">
@@ -346,7 +347,7 @@ export function ShiftForm(props: Props) {
 
       {nightNotStarted && (
         <p role="alert" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          Tonight&apos;s night shift hasn&apos;t started yet. Last night&apos;s report belongs to {formatDate(addDays(date, -1))}.{" "}
+          Tonight&apos;s {shift} shift hasn&apos;t started yet. Last night&apos;s report belongs to {formatDate(addDays(date, -1))}.{" "}
           <button type="button" className="font-semibold underline" onClick={() => go({ date: addDays(date, -1) })}>
             Go to {formatDate(addDays(date, -1))}
           </button>

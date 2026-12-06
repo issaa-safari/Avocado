@@ -24,7 +24,14 @@ export function defaultShift(now: Date = new Date()): { date: string; shift: Shi
   return nairobiHour(now) < 12 ? { date: addDays(today, -1), shift: "Night" } : { date: today, shift: "Day" };
 }
 
-/** Has the night shift of `date` started? (Same as app.night_shift_started.) */
+/**
+ * Shifts that run past midnight: Night, and the 3rd shift (23:00 - 05:30).
+ * Their report belongs to the day the shift started (rule 7).
+ */
+export const OVERNIGHT_SHIFTS: readonly Shift[] = ["3rd", "Night"];
+export const isOvernight = (s: Shift) => OVERNIGHT_SHIFTS.includes(s);
+
+/** Has the overnight shift of `date` started? (Same as app.night_shift_started: from 12:00 that day.) */
 export function nightShiftStarted(date: string, now: Date = new Date()): boolean {
   const today = todayISO(now);
   return date < today || (date === today && nairobiHour(now) >= 12);

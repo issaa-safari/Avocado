@@ -2,6 +2,10 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Change (06/12/2026)
+- Rule 7 now also covers the **3rd shift** (Mombasa shifts: 1st 06:00–15:00, 2nd 15:30–23:00, 3rd 23:00–05:30).
+  A 3rd shift report posted in the morning belongs to the day the shift started, like Night.
+
 ## Phase 4 – PDF report + WhatsApp share (06/12/2026)
 
 ### Added

@@ -69,7 +69,8 @@ To change the plan later in the day just edit the list and save again. **Remove*
 
 1. Tap **Shift report** on the home screen.
 2. Check the **date** and tap the **shift** (1st, 2nd, 3rd, Day or Night). In the morning the app opens on
-   **last night's** Night shift, which belongs to yesterday's date.
+   **last night's** Night shift, which belongs to yesterday's date. The same goes for the **3rd shift**
+   (23:00–05:30): its report belongs to the day it started.
 3. The list shows the trucks allocated for your base. Tap a truck:
    - type the **trips** (containers, coils or bags depending on the cargo); **0 = NIL** or tap **NIL**;
    - add the **DN / gate pass**, **container no.** and **weight** if you have them;

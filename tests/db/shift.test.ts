@@ -368,6 +368,22 @@ describe("rule 7: night shift date", () => {
     });
   });
 
+  it("the 3rd shift (23:00-05:30) follows the same rule; 1st and 2nd don't", async () => {
+    const { rows } = await pool.query(`select app.night_shift_started(app.today(), now()) started`);
+    await as(clerk, async (c) => {
+      expect((await save(c, "KDS106F", [{ trips: 1 }], { date: yesterday, shift: "3rd" })).ok).toBe(true);
+      const r = await save(c, "KDS106F", [{ trips: 1 }], { shift: "3rd" });
+      if (rows[0].started) expect(r.ok).toBe(true);
+      else
+        expect(r.errors?.[0]).toMatchObject({
+          code: "night_shift_date",
+          message: `Tonight's 3rd shift hasn't started yet. A 3rd shift report posted in the morning belongs to ${ddmm(yesterday)}/${yesterday.slice(0, 4)}.`,
+        });
+      expect((await save(c, "KDS106F", [{ trips: 1 }], { shift: "1st" })).ok).toBe(true);
+      expect((await save(c, "KDS106F", [{ trips: 1 }], { shift: "2nd" })).ok).toBe(true);
+    });
+  });
+
   it("future shifts are refused", async () => {
     await as(clerk, async (c) => {
       expect((await save(c, "KDS101A", [{ trips: 1 }], { date: await day(1) })).errors?.[0].code).toBe("future");

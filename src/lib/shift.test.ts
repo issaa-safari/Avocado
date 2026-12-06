@@ -5,6 +5,7 @@ import {
   linePayload,
   bagsPerLoadWarning,
   loadsForBags,
+  isOvernight,
   nightShiftStarted,
   parseNum,
   summaryText,
@@ -23,6 +24,9 @@ describe("rule 7: night shift date", () => {
   it("after noon the default is today's day shift", () => {
     expect(defaultShift(at("12:00"))).toEqual({ date: "2026-12-06", shift: "Day" });
     expect(defaultShift(at("19:45"))).toEqual({ date: "2026-12-06", shift: "Day" });
+  });
+  it("the 3rd shift (23:00-05:30) and Night run past midnight; 1st, 2nd and Day don't", () => {
+    expect(["1st", "2nd", "3rd", "Day", "Night"].filter((s) => isOvernight(s as never))).toEqual(["3rd", "Night"]);
   });
   it("tonight's night shift starts at 12:00", () => {
     expect(nightShiftStarted("2026-12-06", at("11:59"))).toBe(false);
