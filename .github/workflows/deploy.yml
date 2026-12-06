@@ -1,0 +1,57 @@
+name: Deploy to Cloudflare (ops.autotrucks.co.ke)
+
+# Needs two GitHub repository secrets (Settings -> Secrets and variables -> Actions):
+#   CLOUDFLARE_API_TOKEN       token from the Cloudflare account that holds autotrucks.co.ke
+#                              ("Edit Cloudflare Workers" template, zone autotrucks.co.ke)
+#   SUPABASE_SERVICE_ROLE_KEY  Supabase -> Project "Auto" -> Project Settings -> API Keys -> secret key
+# Public Supabase settings come from .env.production.
+on:
+  push:
+    branches: [main, claude/new-session-jwbjkc]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 26a8559e4c63a2376f0281de7aa87dc7
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Check secrets
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Add the CLOUDFLARE_API_TOKEN repository secret (see the top of deploy.yml)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:unit
+      - name: Build for Cloudflare
+        run: npx opennextjs-cloudflare build
+      - name: Deploy
+        run: npx opennextjs-cloudflare deploy
+      - name: Set Supabase secret key on the Worker
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -n "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            printf '%s' "$SUPABASE_SERVICE_ROLE_KEY" | npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+          else
+            echo "::warning::SUPABASE_SERVICE_ROLE_KEY secret not set: adding users and phone login won't work yet."
+          fi
+      - name: Smoke test
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" https://ops.autotrucks.co.ke/login) && [ "$code" = "200" ] && break
+            sleep 10
+          done
+          echo "GET https://ops.autotrucks.co.ke/login -> $code"
+          test "$code" = "200"
