@@ -1,5 +1,6 @@
 "use server";
-import { requireRole } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 import { reportPdf } from "@/lib/report-pdf";
 import { loadAllocationReport, loadShiftReport } from "@/lib/report-data";
 import { reportFileName, reportText, reportTitle, type ReportKind } from "@/lib/reports";
@@ -19,7 +20,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/;
  * and return a link that works for 7 days plus the WhatsApp text.
  */
 export async function createReport(input: { kind: ReportKind; date: string; base?: string; shift?: string }): Promise<CreatedReport> {
-  const profile = await requireRole("admin", "manager", "dispatcher", "clerk");
+  const profile = await requirePerm("reports");
   const sb = await createClient();
   if (input.kind !== "allocation" && input.kind !== "shift") return { ok: false, error: "Unknown report." };
   if (!ISO.test(input.date)) return { ok: false, error: "Choose a date." };
@@ -27,9 +28,12 @@ export async function createReport(input: { kind: ReportKind; date: string; base
   // An allocation report may be one shift's allocation (Mombasa); no shift = the whole day's.
   if (input.kind === "allocation" && input.shift && !isShift(input.shift)) return { ok: false, error: "Choose the shift." };
 
-  // Staff make reports for their own base; admins and managers for any base.
-  const baseId = profile.role === "admin" || profile.role === "manager" ? (input.base ?? profile.base_id) : profile.base_id;
+  // Reports for the person's own bases only (the database checks the same).
+  const baseId = input.base ?? profile.base_id;
   if (!baseId) return { ok: false, error: "Choose the base." };
+  if (!profile.all_bases && !profile.bases.includes(baseId)) return { ok: false, error: "That base isn't one of yours." };
+  if (input.kind === "allocation" && !can(profile, "allocation.view", "allocation.edit"))
+    return { ok: false, error: "You don't have the allocation permission." };
   const { data: row } = await sb
     .from("bases")
     .select("id, name, has_shifts")

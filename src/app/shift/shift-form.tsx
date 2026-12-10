@@ -67,9 +67,13 @@ type Props = {
   fleet: { id: string; label: string; base: string | null }[];
   /** the shift report's open / closed state (null = nothing saved yet) */
   status: ShiftStatus | null;
-  /** dispatcher or admin: may reopen a closed report */
+  /** permission "Enter trips" (else the report is read-only here) */
+  canEnter: boolean;
+  /** permission "Close the shift" */
+  canClose: boolean;
+  /** permission "Reopen a closed shift" */
   canReopen: boolean;
-  /** the day's jobs, for "Add to allocation" (empty for clerks) */
+  /** the day's jobs, for "Add to allocation" (empty without the allocation permission) */
   jobs: { id: string; label: string }[];
   /** which allocation this shift works to ("1st shift allocation"); null = nothing allocated */
   allocationLabel?: string | null;
@@ -112,6 +116,8 @@ export function ShiftForm(props: Props) {
   const [addJob, setAddJob] = useState<Record<string, string>>({});
   const [adding, setAdding] = useState<string | null>(null);
   const closed = !!props.status?.closed_at;
+  // closed, or this person can't enter trips: nothing to edit
+  const locked = closed || !props.canEnter;
   const loaded = useRef(false);
 
   // ---- draft on the phone ------------------------------------------------------
@@ -462,7 +468,7 @@ export function ShiftForm(props: Props) {
       {closed && (
         <div role="status" aria-label="Shift closed" className="mt-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900">
           <p className="font-semibold">🔒 Closed {when(props.status!.closed_at!)}{props.status!.closed_by_name ? ` by ${props.status!.closed_by_name}` : ""}</p>
-          <p>The report is locked.{props.canReopen ? "" : " Ask the dispatcher to reopen it if something must change."}</p>
+          <p>The report is locked.{props.canReopen ? "" : " Ask someone who can reopen shift reports if something must change."}</p>
           {props.canReopen && (
             <button type="button" className="mt-1 font-semibold underline" onClick={() => setReopen({ reason: "" })}>
               Reopen to make changes
@@ -524,8 +530,8 @@ export function ShiftForm(props: Props) {
               <section aria-label={t.plate} className={`card p-0 ${isOpen ? "border-brand-600" : missing ? "border-red-400" : ""}`}>
                 <button
                   type="button"
-                  aria-expanded={closed ? undefined : isOpen}
-                  disabled={closed}
+                  aria-expanded={locked ? undefined : isOpen}
+                  disabled={locked}
                   className="flex w-full items-start justify-between gap-3 p-4 text-left"
                   onClick={() => setOpen(isOpen ? null : t.truck_id)}
                 >
@@ -578,7 +584,7 @@ export function ShiftForm(props: Props) {
                   </div>
                 )}
 
-                {isOpen && !closed && (
+                {isOpen && !locked && (
                   <div className="space-y-3 border-t border-slate-100 p-4">
                     <div>
                       <label className="label" htmlFor={`unit-${t.truck_id}`}>
@@ -712,7 +718,7 @@ export function ShiftForm(props: Props) {
         })}
       </ul>
 
-      {!closed && (
+      {!locked && (
       <section className="card mt-6">
         <h2 className="font-semibold">Add other truck</h2>
         <p className="mb-2 text-sm text-slate-600">A truck that worked this shift but isn&apos;t on the allocation. It will be flagged.</p>
@@ -730,6 +736,8 @@ export function ShiftForm(props: Props) {
 
       {closed ? (
         <ReportPanel kind="shift" date={date} base={base} shift={shift} dirty={dirty} />
+      ) : !props.canClose ? (
+        <p className="card mt-6 text-sm text-slate-600">Someone with the &ldquo;Close the shift&rdquo; permission closes this report.</p>
       ) : (
         <section className="card mt-6" aria-label="Close the shift">
           <h2 className="font-semibold">Close the shift</h2>

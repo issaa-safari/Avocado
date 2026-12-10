@@ -1,4 +1,4 @@
-import { requireRole } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
 import { todayISO } from "@/lib/dates";
 import { columnsFor, exportFileName, parseFilters, toCsv } from "@/lib/history";
 import { exportHistory } from "@/lib/history-data";
@@ -7,7 +7,7 @@ import { toXlsx } from "@/lib/xlsx";
 
 /** /history/export?format=csv|xlsx&kind=trips&from=...&to=... (admins and managers) */
 export async function GET(request: Request) {
-  await requireRole("admin", "manager");
+  await requirePerm("history");
   const url = new URL(request.url);
   const sp = Object.fromEntries(url.searchParams);
   const f = parseFilters(sp, todayISO());

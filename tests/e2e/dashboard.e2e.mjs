@@ -143,8 +143,8 @@ try {
     const form = page.locator("section.card form").first();
     await form.locator("[name=full_name]").fill("E2E Dash Clerk");
     await form.locator("[name=phone]").fill(phone);
-    await form.locator("[name=role]").selectOption("clerk");
-    await form.locator("[name=base_id]").selectOption("mombasa");
+    await form.getByLabel("Start from").selectOption("clerk");
+    await form.locator("[name=base][value=mombasa]").check();
     await form.locator("[name=password]").fill(pw);
     await form.locator("button").click();
     await page.getByText("E2E Dash Clerk added").waitFor();

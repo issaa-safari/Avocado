@@ -20,6 +20,10 @@ export type ScreenProps = {
   base: string;
   bases: Option[];
   canPickBase: boolean;
+  /** permission "Enter and change allocations" (else view only) */
+  canEdit: boolean;
+  /** permission "Reports" (make the PDF) */
+  canReport: boolean;
   master: MasterData;
   initialJobs: JobDraft[];
   busy: BusyEntry[];
@@ -38,7 +42,7 @@ const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "
 export function AllocationScreen(props: ScreenProps) {
   const router = useRouter();
   const hasSaved = props.initialJobs.length > 0;
-  const [editing, setEditing] = useState(!hasSaved);
+  const [editing, setEditing] = useState(!hasSaved && props.canEdit);
   const baseName = props.bases.find((b) => b.id === props.base)?.label ?? props.base;
   const weekday = WEEKDAY.format(new Date(`${props.date}T00:00:00Z`));
   const go = (q: { date?: string; base?: string; slot?: Slot }) => {
@@ -113,7 +117,9 @@ export function AllocationScreen(props: ScreenProps) {
         {props.date === props.today ? " · today" : ""}
       </p>
 
-      {hasSaved && !editing ? (
+      {!props.canEdit && !hasSaved ? (
+        <p className="card mt-4 text-slate-600">No allocation saved for this day yet.</p>
+      ) : hasSaved && !editing ? (
         <SavedView {...props} baseName={baseName} dayLabel={`${weekday} ${formatDate(props.date)}`} onAmend={() => setEditing(true)} />
       ) : (
         <AllocationForm

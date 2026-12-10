@@ -1,18 +1,20 @@
 import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
-import { requireProfile, ROLE_LABELS, type Role } from "@/lib/auth";
+import { accessLabel, requireProfile } from "@/lib/auth";
 import { formatDate, todayISO } from "@/lib/dates";
 import { LISTS } from "@/lib/master";
+import { can, myBases, type Permission } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 
-type Tile = { title: string; text: string; href?: string; roles: Role[]; phase?: number };
+/** A tile shows when the person has any one of its permissions. */
+type Tile = { title: string; text: string; href?: string; perms: Permission[]; phase?: number };
 
 const TILES: Tile[] = [
-  { title: "Allocation", text: "Today's trucks, jobs and drivers", href: "/allocation", roles: ["admin", "dispatcher"] },
-  { title: "Shift report", text: "Trips per truck for a shift", href: "/shift", roles: ["admin", "dispatcher", "clerk"] },
-  { title: "Reports", text: "PDF and WhatsApp share", href: "/reports", roles: ["admin", "manager", "dispatcher", "clerk"] },
-  { title: "Dashboard", text: "Fleet status, flags and trends", href: "/dashboard", roles: ["admin", "manager"] },
-  { title: "History", text: "Search past trips and allocations, download Excel / CSV", href: "/history", roles: ["admin", "manager"] },
+  { title: "Allocation", text: "Today's trucks, jobs and drivers", href: "/allocation", perms: ["allocation.view", "allocation.edit"] },
+  { title: "Shift report", text: "Trips per truck for a shift", href: "/shift", perms: ["shift.enter", "shift.close", "shift.reopen"] },
+  { title: "Reports", text: "PDF and WhatsApp share", href: "/reports", perms: ["reports"] },
+  { title: "Dashboard", text: "Fleet status, flags and trends", href: "/dashboard", perms: ["dashboard"] },
+  { title: "History", text: "Search past trips and allocations, download Excel / CSV", href: "/history", perms: ["history"] },
 ];
 
 /** Values staff added that an admin hasn't checked yet, across all lists. */
@@ -29,23 +31,24 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const profile = await requireProfile();
   const { denied } = await searchParams;
   const supabase = await createClient();
-  const { data: base } = profile.base_id
-    ? await supabase.from("bases").select("name, has_shifts").eq("id", profile.base_id).maybeSingle<{ name: string; has_shifts: boolean }>()
-    : { data: null };
+  const { data: allBases } = await supabase.from("bases").select("id, name, has_shifts").eq("active", true).order("sort_order");
+  const bases = myBases(profile, allBases ?? []);
+  const where = profile.all_bases ? "All bases" : bases.map((b) => b.name).join(", ");
 
-  // Shift reports are only for Mombasa shunting: staff at other bases don't see the tile.
-  const noShifts = profile.role !== "admin" && !base?.has_shifts;
-  const tiles = TILES.filter((t) => t.roles.includes(profile.role) && !(noShifts && t.href === "/shift"));
-  const toCheck = profile.role === "admin" ? await reviewCount(supabase) : 0;
+  // Shift reports are only for Mombasa shunting: people with no shift base don't see the tile.
+  const noShifts = !bases.some((b) => b.has_shifts);
+  const tiles = TILES.filter((t) => can(profile, ...t.perms) && !(noShifts && t.href === "/shift"));
+  const isAdmin = can(profile, "users", "master_data");
+  const toCheck = can(profile, "master_data") ? await reviewCount(supabase) : 0;
 
   return (
     <>
-      <AppHeader profile={profile} baseName={base?.name} />
+      <AppHeader profile={profile} baseName={bases.length === 1 ? bases[0].name : undefined} />
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6">
         <h1 className="text-xl font-bold">Hello, {profile.full_name.split(" ")[0]} 👋</h1>
         <p className="text-slate-600">
-          {formatDate(todayISO())} · {ROLE_LABELS[profile.role]}
-          {base?.name ? ` · ${base.name}` : ""}
+          {formatDate(todayISO())} · {accessLabel(profile)}
+          {where ? ` · ${where}` : ""}
         </p>
 
         {denied && (
@@ -54,14 +57,17 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           </p>
         )}
 
-        {profile.role === "admin" && (
+        {isAdmin && (
           <section className="mt-6 rounded-xl border-2 border-accent-500 bg-amber-50 p-4">
             <h2 className="text-sm font-bold uppercase tracking-wide text-amber-800">Admin</h2>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {can(profile, "users") && (
               <Link href="/admin/users" className="card block hover:border-brand-600">
                 <h3 className="font-semibold text-brand-700">Users →</h3>
-                <p className="text-sm text-slate-600">Add staff, change roles, reset passwords</p>
+                <p className="text-sm text-slate-600">Add staff, set their permissions and bases, reset passwords</p>
               </Link>
+              )}
+              {can(profile, "master_data") && (
               <Link href="/admin/master" className="card block hover:border-brand-600">
                 <h3 className="font-semibold text-brand-700">
                   Master data →
@@ -71,10 +77,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
                 </h3>
                 <p className="text-sm text-slate-600">Trucks, drivers, clients, places: check new values and merge duplicates</p>
               </Link>
-              <Link href="/allocation" className="card block hover:border-brand-600">
-                <h3 className="font-semibold text-brand-700">Allocations, all bases →</h3>
-                <p className="text-sm text-slate-600">Switch between Mombasa, Nairobi and Naivasha, any date</p>
-              </Link>
+              )}
             </div>
           </section>
         )}

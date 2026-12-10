@@ -2,6 +2,20 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Permissions per person (10/12/2026)
+
+### Changed
+- **Users get permissions, not a fixed role.** The Users screen has tick boxes: view allocations, enter and change
+  allocations, enter trips, close the shift, reopen a closed shift, reports, dashboard, history and downloads, master
+  data, users, and **Any date**. The old roles (Admin, Manager, Dispatcher, Shift clerk) are presets that tick the boxes.
+- **Bases per person:** one or more bases, or All bases. People with several bases get a base picker on the
+  allocation, shift and reports screens.
+- Someone with **View allocations** only sees the saved allocation without the change buttons.
+- Existing users keep exactly what they could do: admins and managers get All bases, others their own base.
+- The users list shows each person's preset (or number of permissions) and bases.
+- Database: `profiles.permissions`, `profiles.bases`, `profiles.all_bases`; helpers `app.has_perm`, `app.base_ok`;
+  every rule (row security, close / reopen shift, merge, reports) now checks permissions.
+
 ## Allocations per shift (Mombasa) (10/12/2026)
 
 ### Added

@@ -1,12 +1,12 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
 import { TRIP_LINE_COLUMNS, type SavedTripLine, type TripSavePayload, type TripSaveResult } from "@/lib/shift";
 import { createClient } from "@/lib/supabase/server";
 
 /** Save one truck's lines for a shift; the database enforces the rules. */
 export async function saveTripLines(payload: TripSavePayload): Promise<TripSaveResult> {
-  await requireRole("admin", "dispatcher", "clerk");
+  await requirePerm("shift.enter");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("save_trip_lines", { p: payload });
   if (error) return { ok: false, errors: [{ code: "server", message: `Could not save: ${error.message}` }] };
@@ -31,7 +31,7 @@ export type CloseResult = { ok: true } | { ok: false; error: string; missing?: s
 
 /** Close the shift report: every allocated truck must have trips or a NIL reason. */
 export async function closeShift(date: string, base: string, shift: string): Promise<CloseResult> {
-  await requireRole("admin", "dispatcher", "clerk");
+  await requirePerm("shift.close");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("close_shift", { p_date: date, p_base: base, p_shift: shift });
   if (error) return { ok: false, error: `Could not close: ${error.message}` };
@@ -41,9 +41,9 @@ export async function closeShift(date: string, base: string, shift: string): Pro
   return { ok: true };
 }
 
-/** Reopen a closed shift report (dispatcher of the base or admin), with a reason. */
+/** Reopen a closed shift report (needs the Reopen permission for the base), with a reason. */
 export async function reopenShift(date: string, base: string, shift: string, reason: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  await requireRole("admin", "dispatcher");
+  await requirePerm("shift.reopen");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("reopen_shift", { p_date: date, p_base: base, p_shift: shift, p_reason: reason });
   if (error) return { ok: false, error: `Could not reopen: ${error.message}` };

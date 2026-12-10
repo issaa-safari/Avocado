@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AppHeader } from "@/components/app-header";
-import { requireRole } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
+import { can, myBases } from "@/lib/permissions";
 import { addDays, todayISO } from "@/lib/dates";
 import {
   TRIP_LINE_COLUMNS,
@@ -21,13 +22,14 @@ export const metadata: Metadata = { title: "Shift report" };
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
-  const profile = await requireRole("admin", "dispatcher", "clerk");
+  const profile = await requirePerm("shift.enter", "shift.close", "shift.reopen");
+  const anyDate = can(profile, "any_date");
   const sp = await searchParams;
   const supabase = await createClient();
 
   const today = todayISO();
-  // Staff report today and yesterday (the database enforces the same); nobody reports the future.
-  const minDate = profile.role === "admin" ? undefined : addDays(today, -1);
+  // Without "Any date", people report today and yesterday (the database enforces the same); nobody reports the future.
+  const minDate = anyDate ? undefined : addDays(today, -1);
   const maxDate = today;
   const fallback = defaultShift();
   let date = typeof sp.date === "string" && ISO.test(sp.date) ? sp.date : fallback.date;
@@ -36,9 +38,10 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
 
   const { data: allBases } = await supabase.from("bases").select("id, name, has_shifts").eq("active", true).order("sort_order");
   // Shift reports are only for Mombasa shunting (bases.has_shifts; the database enforces the same).
-  const bases = (allBases ?? []).filter((b) => b.has_shifts);
+  // Only the person's own bases.
+  const bases = myBases(profile, allBases ?? []).filter((b) => b.has_shifts);
   const requested = typeof sp.base === "string" ? sp.base : null;
-  const base = profile.role === "admin" ? (bases.find((b) => b.id === requested)?.id ?? bases[0]?.id ?? "mombasa") : profile.base_id!;
+  const base = bases.find((b) => b.id === requested)?.id ?? bases[0]?.id ?? profile.base_id ?? "mombasa";
 
   if (!bases.some((b) => b.id === base)) {
     const name = (allBases ?? []).find((b) => b.id === base)?.name;
@@ -165,7 +168,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
     }))
     .sort((a, b) => a.plate.localeCompare(b.plate));
 
-  // Shunting jobs of the day, for "Add to allocation" (dispatcher / admin); numbered as on the allocation.
+  // Shunting jobs of the day, for "Add to allocation" (needs the allocation permission); numbered as on the allocation.
   const dayJobs = liveJobs
     .filter((j) => j.slot === slot)
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -181,7 +184,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
 
   return (
     <>
-      <AppHeader profile={profile} baseName={profile.role === "admin" ? undefined : baseName(base)} />
+      <AppHeader profile={profile} baseName={bases.length > 1 ? undefined : baseName(base)} />
       <ShiftForm
         key={`${date}|${shift}|${base}`}
         date={date}
@@ -192,12 +195,14 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
         base={base}
         baseName={baseName(base) ?? base}
         bases={bases.map((b) => ({ id: b.id, label: b.name }))}
-        canPickBase={profile.role === "admin"}
+        canPickBase={bases.length > 1}
         trucks={[...allocated, ...others]}
         saved={saved}
         status={report.data ?? null}
-        canReopen={profile.role !== "clerk"}
-        jobs={profile.role === "clerk" ? [] : dayJobs}
+        canEnter={can(profile, "shift.enter")}
+        canClose={can(profile, "shift.close")}
+        canReopen={can(profile, "shift.reopen")}
+        jobs={can(profile, "allocation.edit") && can(profile, "shift.enter") ? dayJobs : []}
         allocationLabel={
           liveJobs.length
             ? ownAllocation

@@ -2,7 +2,9 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { PRESETS, can, matchingPreset, type Permission } from "@/lib/permissions";
 
+/** The preset a user was set up from (null = custom). Permissions decide what they may do. */
 export type Role = "admin" | "manager" | "dispatcher" | "clerk";
 
 export type Profile = {
@@ -10,17 +12,20 @@ export type Profile = {
   full_name: string;
   phone: string | null;
   email: string | null;
-  role: Role;
+  role: Role | null;
+  /** home base (the first of their bases) */
   base_id: string | null;
   active: boolean;
+  permissions: Permission[];
+  bases: string[];
+  all_bases: boolean;
 };
 
-export const ROLE_LABELS: Record<Role, string> = {
-  admin: "Admin",
-  manager: "Manager",
-  dispatcher: "Dispatcher",
-  clerk: "Shift clerk",
-};
+/** "Dispatcher" when the permissions match a preset, else "Custom access". */
+export function accessLabel(p: Pick<Profile, "permissions" | "all_bases">): string {
+  const preset = matchingPreset(p.permissions, p.all_bases);
+  return preset ? PRESETS[preset].label : "Custom access";
+}
 
 /** The logged-in user's profile, or null. Verified server-side (JWT signature via getClaims). Cached per request. */
 export const getProfile = cache(async (): Promise<Profile | null> => {
@@ -30,7 +35,7 @@ export const getProfile = cache(async (): Promise<Profile | null> => {
   if (!userId) return null;
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, full_name, phone, email, role, base_id, active")
+    .select("id, full_name, phone, email, role, base_id, active, permissions, bases, all_bases")
     .eq("id", userId)
     .maybeSingle<Profile>();
   return profile && profile.active ? profile : null;
@@ -43,8 +48,9 @@ export async function requireProfile(): Promise<Profile> {
   return profile;
 }
 
-export async function requireRole(...roles: Role[]): Promise<Profile> {
+/** Needs at least one of these permissions. */
+export async function requirePerm(...perms: Permission[]): Promise<Profile> {
   const profile = await requireProfile();
-  if (!roles.includes(profile.role)) redirect("/?denied=1");
+  if (!can(profile, ...perms)) redirect("/?denied=1");
   return profile;
 }

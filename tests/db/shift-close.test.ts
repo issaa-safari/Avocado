@@ -81,7 +81,7 @@ describe("reopening", () => {
   it("only the base's dispatcher or an admin, with a reason", async () => {
     await as(clerk, async (c) => {
       await rpc(c, `public.close_shift($1, 'naivasha', '2nd')`, [today]);
-      expect((await rpc(c, `public.reopen_shift($1, 'naivasha', '2nd', 'typo')`, [today])).error).toMatch(/Only the dispatcher/);
+      expect((await rpc(c, `public.reopen_shift($1, 'naivasha', '2nd', 'typo')`, [today])).error).toMatch(/permission to reopen/);
       await claims(c, otherDisp);
       expect((await rpc(c, `public.reopen_shift($1, 'naivasha', '2nd', 'typo')`, [today])).ok).toBe(false);
       await claims(c, disp);

@@ -11,14 +11,35 @@ It replaces the WhatsApp allocation and trip-report messages.
 
 ### Who can do what
 
-| Role | Who | Can do |
-|---|---|---|
-| **Admin** | IT, CEO | Everything: users, master data, all history |
-| **Manager** | Operations managers | See all history and dashboards |
-| **Dispatcher** | Mombasa port, Nairobi/NFT, Naivasha | Enter allocations (and shift reports) for their base; sees **today and yesterday only** |
-| **Shift clerk** | Shift clerks | Enter shift reports for their base; sees **today and yesterday only** |
+Each person gets their own **permissions** (tick boxes) and **bases**. Set them under **Users** (admin).
 
-Staff can never see older days. This is locked in the database, not just hidden on screen.
+| Permission | Lets them |
+|---|---|
+| View allocations | Open the allocation screen, read only |
+| Enter and change allocations | Make and change allocations; add a truck to a job from the shift report |
+| Enter trips | Enter the shift report |
+| Close the shift | Close a shift report |
+| Reopen a closed shift | Reopen a closed shift report (with a reason) |
+| Reports | Make the PDF and share it on WhatsApp |
+| Dashboard | Fleet status, flags and trends |
+| History and downloads | Search the past, download Excel / CSV |
+| Master data | Check and merge trucks, drivers, clients, places |
+| Users | Add people and set their permissions |
+| Any date | Work on and see any day. Without it: work on yesterday to tomorrow, see from yesterday on |
+
+**Bases:** tick one or more bases, or **All bases**. People enter work only for their bases. Everyone sees the
+whole fleet for the days they can see (so a dispatcher can spot a truck busy at another base).
+
+**Presets** (the old roles) tick the boxes in one go, then you can change any box:
+
+| Preset | Permissions |
+|---|---|
+| **Admin** | Everything, all bases |
+| **Manager** | View allocations, reports, dashboard, history; all bases |
+| **Dispatcher** | Allocations, shift report (enter, close, reopen), reports |
+| **Shift clerk** | Shift report (enter, close), reports |
+
+All of this is locked in the database, not just hidden on screen.
 
 ### Logging in
 
@@ -34,7 +55,8 @@ Open **https://ops.autotrucks.co.ke** on the phone and log in with your **phone 
    - **Full name**: first and last name.
    - **Phone**: the number they will log in with.
    - **Email**: only if they want to log in with email instead (optional).
-   - **Role** and **Base**: dispatchers and clerks must have a base. Admins and managers don't need one.
+   - **What they can do**: pick a preset under **Start from** (Shift clerk, Dispatcher, Manager, Admin), then tick or
+     untick any box. **Bases**: tick their base(s), or **All bases**.
    - **First password**: at least 8 characters. Tell the person their password in person or by phone.
 3. Tap **Add user**.
 
@@ -186,6 +208,7 @@ Everything uses **Nairobi time**. Dates are shown as **dd/mm/yyyy**.
 | 5 | Dashboard, history, exports, master data editor | ✅ live |
 | 5b | Locked allocation with change reasons, change log, WhatsApp updates; shift close / reopen, NIL reasons | ✅ live |
 | 5c | Shift reports for Mombasa shunting only; allocations per shift (Mombasa) | ✅ live |
+| 5d | Permissions per person (tick boxes and bases) instead of fixed roles | ✅ live |
 | 6 | Import from the Google Sheet | next |
 | 7 | Offline drafts, hardening, backups | |
 

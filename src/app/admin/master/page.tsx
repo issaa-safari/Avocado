@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
-import { requireRole } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
 import { LISTS, SELECT, listFor, type MasterRow } from "@/lib/master";
 import { createClient } from "@/lib/supabase/server";
 import { MasterEditor } from "./master-editor";
@@ -9,7 +9,7 @@ import { MasterEditor } from "./master-editor";
 export const metadata: Metadata = { title: "Master data" };
 
 export default async function MasterPage({ searchParams }: PageProps<"/admin/master">) {
-  const profile = await requireRole("admin");
+  const profile = await requirePerm("master_data");
   const sp = await searchParams;
   const list = listFor(sp.list);
   const supabase = await createClient();

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AppHeader } from "@/components/app-header";
-import { requireRole, ROLE_LABELS, type Role } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
+import { accessSummary } from "@/lib/permissions";
 import { formatPhone, isPhoneLoginEmail } from "@/lib/phone";
 import { createClient } from "@/lib/supabase/server";
 import { CreateUserForm, EditUserForm, type Base, type UserRow } from "./forms";
@@ -8,11 +9,11 @@ import { CreateUserForm, EditUserForm, type Base, type UserRow } from "./forms";
 export const metadata: Metadata = { title: "Users" };
 
 export default async function UsersPage() {
-  const profile = await requireRole("admin");
+  const profile = await requirePerm("users");
   const supabase = await createClient();
   const [{ data: bases }, { data: users }] = await Promise.all([
     supabase.from("bases").select("id, name").order("sort_order"),
-    supabase.from("profiles").select("id, full_name, phone, email, role, base_id, active").order("full_name"),
+    supabase.from("profiles").select("id, full_name, phone, email, base_id, active, permissions, bases, all_bases").order("full_name"),
   ]);
   const baseName = new Map((bases ?? []).map((b) => [b.id, b.name]));
   const rows: UserRow[] = (users ?? []).map((u) => ({ ...u, email: isPhoneLoginEmail(u.email) ? null : u.email }));
@@ -38,8 +39,7 @@ export default async function UsersPage() {
                     {u.full_name}
                   </span>
                   <span className="block text-sm text-slate-500">
-                    {ROLE_LABELS[u.role as Role]}
-                    {u.base_id ? ` · ${baseName.get(u.base_id)}` : ""}
+                    {accessSummary({ ...u, bases: (bases ?? []).filter((b) => u.bases.includes(b.id)).map((b) => b.id) }, (id) => baseName.get(id) ?? id)}
                     {u.phone ? ` · ${formatPhone(u.phone)}` : ""}
                     {u.email ? ` · ${u.email}` : ""}
                   </span>

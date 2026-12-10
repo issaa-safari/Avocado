@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { logout } from "@/app/actions";
-import { ROLE_LABELS, type Profile } from "@/lib/auth";
+import { accessLabel, type Profile } from "@/lib/auth";
+import { can } from "@/lib/permissions";
 
 export function AppHeader({ profile, baseName, wide }: { profile: Profile; baseName?: string | null; wide?: boolean }) {
   return (
@@ -10,14 +11,14 @@ export function AppHeader({ profile, baseName, wide }: { profile: Profile; baseN
           Auto Trucks <span className="text-accent-500">Ops</span>
         </Link>
         <div className="flex items-center gap-3 text-sm">
-          {profile.role === "admin" && (
+          {can(profile, "users") && (
             <span className="rounded-full bg-accent-500 px-2 py-0.5 text-xs font-bold text-brand-900 sm:hidden">ADMIN</span>
           )}
           <span className="hidden text-right leading-tight sm:block">
             {profile.full_name}
             <br />
             <span className="text-brand-100">
-              {ROLE_LABELS[profile.role]}
+              {accessLabel(profile)}
               {baseName ? ` · ${baseName}` : ""}
             </span>
           </span>

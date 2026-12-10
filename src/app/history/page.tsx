@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
-import { requireRole } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
 import { todayISO } from "@/lib/dates";
 import { cellText, columnsFor, filtersToQuery, parseFilters, type HistoryKind } from "@/lib/history";
 import { PAGE_ROWS, searchHistory } from "@/lib/history-data";
@@ -16,7 +16,7 @@ const SCREEN: Record<HistoryKind, string[]> = {
 };
 
 export default async function HistoryPage({ searchParams }: PageProps<"/history">) {
-  const profile = await requireRole("admin", "manager");
+  const profile = await requirePerm("history");
   const sp = await searchParams;
   const today = todayISO();
   const f = parseFilters(sp, today);

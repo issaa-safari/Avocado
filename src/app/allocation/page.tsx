@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AppHeader } from "@/components/app-header";
-import { requireRole } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
+import { can, myBases } from "@/lib/permissions";
 import { addDays, formatDate, todayISO } from "@/lib/dates";
 import { newKey, type BusyEntry, type JobDraft, type MasterData } from "@/lib/allocation";
 import { createClient } from "@/lib/supabase/server";
@@ -20,23 +21,22 @@ function hash(s: string): string {
 }
 
 export default async function AllocationPage({ searchParams }: PageProps<"/allocation">) {
-  const profile = await requireRole("admin", "dispatcher");
+  const profile = await requirePerm("allocation.view", "allocation.edit");
+  const anyDate = can(profile, "any_date");
   const sp = await searchParams;
   const supabase = await createClient();
 
   const today = todayISO();
-  // Staff may work on yesterday .. tomorrow (the database enforces the same window).
-  const minDate = profile.role === "admin" ? undefined : addDays(today, -1);
-  const maxDate = profile.role === "admin" ? undefined : addDays(today, 1);
+  // Without "Any date": yesterday .. tomorrow (the database enforces the same window).
+  const minDate = anyDate ? undefined : addDays(today, -1);
+  const maxDate = anyDate ? undefined : addDays(today, 1);
   let date = typeof sp.date === "string" && ISO.test(sp.date) ? sp.date : today;
   if ((minDate && date < minDate) || (maxDate && date > maxDate)) date = today;
 
-  const { data: bases } = await supabase.from("bases").select("id, name, has_shifts").eq("active", true).order("sort_order");
+  const { data: allBases } = await supabase.from("bases").select("id, name, has_shifts").eq("active", true).order("sort_order");
+  const bases = myBases(profile, allBases ?? []);
   const requested = typeof sp.base === "string" ? sp.base : null;
-  const base =
-    profile.role === "admin"
-      ? (bases ?? []).find((b) => b.id === requested)?.id ?? bases?.[0]?.id ?? "mombasa"
-      : profile.base_id!;
+  const base = bases.find((b) => b.id === requested)?.id ?? bases[0]?.id ?? profile.base_id ?? "mombasa";
 
   // Mombasa may allocate for the whole day or per shift. Which allocations does the day have?
   const hasShifts = !!(bases ?? []).find((b) => b.id === base)?.has_shifts;
@@ -149,7 +149,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
 
   const name = (list: { id: string; label: string }[], id: string | null | undefined) =>
     id ? list.find((x) => x.id === id)?.label : undefined;
-  const baseName = (id: string) => (bases ?? []).find((b) => b.id === id)?.name ?? id;
+  const baseName = (id: string) => (allBases ?? []).find((b) => b.id === id)?.name ?? id;
   const busy: BusyEntry[] = (busyRows.data ?? []).map((r) => {
     const j = (Array.isArray(r.allocation_jobs) ? r.allocation_jobs[0] : r.allocation_jobs) as {
       client_id: string | null;
@@ -194,7 +194,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
 
   return (
     <>
-      <AppHeader profile={profile} baseName={profile.role === "admin" ? undefined : currentBase?.name} />
+      <AppHeader profile={profile} baseName={bases.length > 1 ? undefined : currentBase?.name} />
       <AllocationScreen
         // remount with fresh data after every save / reload
         key={`${date}|${base}|${slot}|${hash(JSON.stringify(initialJobs))}|${changes.length}`}
@@ -206,7 +206,9 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
         maxDate={maxDate}
         base={base}
         bases={(bases ?? []).map((b) => ({ id: b.id, label: b.name }))}
-        canPickBase={profile.role === "admin"}
+        canPickBase={bases.length > 1}
+        canEdit={can(profile, "allocation.edit")}
+        canReport={can(profile, "reports")}
         master={master}
         initialJobs={initialJobs}
         busy={busy}

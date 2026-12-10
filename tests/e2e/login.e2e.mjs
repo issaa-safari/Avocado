@@ -54,8 +54,8 @@ try {
     const form = page.locator("section.card form").first();
     await form.locator("[name=full_name]").fill("E2E Test Clerk");
     await form.locator("[name=phone]").fill(phoneLocal);
-    await form.locator("[name=role]").selectOption("clerk");
-    await form.locator("[name=base_id]").selectOption("mombasa");
+    await form.getByLabel("Start from").selectOption("clerk");
+    await form.locator("[name=base][value=mombasa]").check();
     await form.locator("[name=password]").fill(clerkPw);
     await form.locator("button").click();
     await page.getByText("E2E Test Clerk added").waitFor();
@@ -82,6 +82,50 @@ try {
     await page.goto(`${BASE}/admin/users`);
     await page.waitForURL(/\/\?denied=1/);
     await page.getByText("You don't have access to that page.").waitFor();
+  });
+
+  const viewerEmail = `viewer-${Math.random().toString(36).slice(2, 8)}@example.com`;
+  await step("admin gives someone their own permissions: view allocations at two bases", async () => {
+    await page.getByRole("button", { name: "Log out" }).click();
+    await page.waitForURL(/\/login/);
+    await page.goto(`${BASE}/login?next=%2Fadmin%2Fusers`);
+    await page.fill("#identifier", ADMIN);
+    await page.fill("#password", ADMIN_PW);
+    await page.click("button[type=submit]");
+    await page.waitForURL(`${BASE}/admin/users`);
+    const form = page.locator("section.card form").first();
+    await form.locator("[name=full_name]").fill("E2E Viewer");
+    await form.locator("[name=email]").fill(viewerEmail);
+    for (const p of ["shift.enter", "shift.close", "reports"]) await form.locator(`[name=perm][value="${p}"]`).uncheck();
+    await form.locator('[name=perm][value="allocation.view"]').check();
+    assert.equal(await form.getByLabel("Start from").inputValue(), "", "no preset matches: Custom");
+    await form.locator("[name=base][value=mombasa]").check();
+    await form.locator("[name=base][value=nairobi]").check();
+    await form.locator("[name=password]").fill(clerkPw);
+    await form.locator("button").click();
+    await page.getByText("E2E Viewer added").waitFor();
+    await page.getByText("1 permission · Mombasa, Nairobi").first().waitFor();
+    await shot("04-custom-user");
+    await page.getByRole("button", { name: "Log out" }).click();
+    await page.waitForURL(/\/login/);
+  });
+
+  await step("the viewer sees only allocations, for their two bases, without changing them", async () => {
+    await page.fill("#identifier", viewerEmail);
+    await page.fill("#password", clerkPw);
+    await page.click("button[type=submit]");
+    await page.waitForURL(`${BASE}/`);
+    await page.getByText("Custom access · Mombasa, Nairobi").waitFor();
+    assert.equal(await page.getByRole("link", { name: /Shift report/ }).count(), 0);
+    assert.equal(await page.getByRole("link", { name: /Reports/ }).count(), 0);
+    await page.getByRole("link", { name: /Allocation/ }).click();
+    await page.waitForURL(/\/allocation/);
+    const opts = await page.locator("#alloc-base option").allInnerTexts();
+    assert.deepEqual(opts, ["Mombasa", "Nairobi"]);
+    assert.equal(await page.getByRole("button", { name: /Edit the allocation|Save allocation/ }).count(), 0);
+    await shot("05-viewer-allocation");
+    await page.goto(`${BASE}/shift`);
+    await page.waitForURL(/\/\?denied=1/);
   });
 
   await step("web app manifest and service worker are served", async () => {

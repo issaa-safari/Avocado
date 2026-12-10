@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
 import { ColumnChart, RankChart } from "@/components/charts";
-import { requireRole } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
 import {
   FLAGS,
   FLAG_HELP,
@@ -36,7 +36,7 @@ const FLAG_STYLE: Record<string, string> = {
 };
 
 export default async function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
-  const profile = await requireRole("admin", "manager");
+  const profile = await requirePerm("dashboard");
   const sp = await searchParams;
   const supabase = await createClient();
   const today = todayISO();

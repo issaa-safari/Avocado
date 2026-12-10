@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
 import { isPhoneLoginEmail } from "@/lib/phone";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -21,7 +21,7 @@ function friendly(msg: string): string {
 }
 
 export async function createUser(_prev: FormState, form: FormData): Promise<FormState> {
-  await requireRole("admin");
+  await requirePerm("users");
   const input = parseUserInput(form, await baseIds());
   if (!input.ok) return { error: input.error };
   const pw = parsePassword(form);
@@ -34,7 +34,6 @@ export async function createUser(_prev: FormState, form: FormData): Promise<Form
     email: loginEmail,
     password: pw.value,
     email_confirm: true,
-    app_metadata: { role: u.role },
     user_metadata: { full_name: u.full_name },
   });
   if (error || !data.user) return { error: friendly(error?.message ?? "Could not create the login.") };
@@ -48,6 +47,9 @@ export async function createUser(_prev: FormState, form: FormData): Promise<Form
     email: loginEmail,
     role: u.role,
     base_id: u.base_id,
+    permissions: u.permissions,
+    bases: u.bases,
+    all_bases: u.all_bases,
   });
   if (pErr) {
     await admin.auth.admin.deleteUser(data.user.id); // don't leave a login without a profile
@@ -58,14 +60,14 @@ export async function createUser(_prev: FormState, form: FormData): Promise<Form
 }
 
 export async function updateUser(_prev: FormState, form: FormData): Promise<FormState> {
-  const me = await requireRole("admin");
+  const me = await requirePerm("users");
   const id = String(form.get("id") ?? "");
   const input = parseUserInput(form, await baseIds());
   if (!input.ok) return { error: input.error };
   const u = input.value;
   const active = form.get("active") === "on";
-  if (id === me.id && (u.role !== "admin" || !active))
-    return { error: "You can't remove your own admin access. Ask another admin." };
+  if (id === me.id && (!u.permissions.includes("users") || !active))
+    return { error: "You can't take away your own Users permission or block yourself. Ask another admin." };
 
   const supabase = await createClient();
   const { data: current } = await supabase.from("profiles").select("email").eq("id", id).maybeSingle();
@@ -74,9 +76,8 @@ export async function updateUser(_prev: FormState, form: FormData): Promise<Form
   // Keep the login address in step with the phone / email the admin typed.
   const admin = createAdminClient();
   const newLogin = loginEmailFor(u);
-  const authUpdate: { email?: string; email_confirm?: boolean; ban_duration: string; app_metadata: object } = {
+  const authUpdate: { email?: string; email_confirm?: boolean; ban_duration: string } = {
     ban_duration: active ? "none" : "876000h", // deactivated users can't log in at all
-    app_metadata: { role: u.role },
   };
   if (newLogin !== current.email && (u.email || isPhoneLoginEmail(current.email))) {
     authUpdate.email = newLogin;
@@ -93,6 +94,9 @@ export async function updateUser(_prev: FormState, form: FormData): Promise<Form
       email: authUpdate.email ?? current.email,
       role: u.role,
       base_id: u.base_id,
+      permissions: u.permissions,
+      bases: u.bases,
+      all_bases: u.all_bases,
       active,
     })
     .eq("id", id);
@@ -102,7 +106,7 @@ export async function updateUser(_prev: FormState, form: FormData): Promise<Form
 }
 
 export async function resetPassword(_prev: FormState, form: FormData): Promise<FormState> {
-  await requireRole("admin");
+  await requirePerm("users");
   const id = String(form.get("id") ?? "");
   const pw = parsePassword(form);
   if (!pw.ok) return { error: pw.error };

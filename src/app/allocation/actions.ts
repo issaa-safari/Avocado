@@ -1,12 +1,12 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
 import type { MasterKind, SavePayload, SaveResult } from "@/lib/allocation";
 import { closestPlates, normalizePlate, plateWarning } from "@/lib/plates";
 import { createClient } from "@/lib/supabase/server";
 
 export async function saveAllocations(payload: SavePayload): Promise<SaveResult> {
-  await requireRole("admin", "dispatcher");
+  await requirePerm("allocation.edit");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("save_allocations", { p: payload });
   if (error) return { ok: false, errors: [{ code: "server", message: `Could not save: ${error.message}` }] };
@@ -17,7 +17,7 @@ export async function saveAllocations(payload: SavePayload): Promise<SaveResult>
 
 /** One tap: move a job to its next status (cancelling goes through the save, with a reason). */
 export async function setJobStatus(jobId: string, statusId: string): Promise<{ ok: boolean; error?: string }> {
-  await requireRole("admin", "dispatcher");
+  await requirePerm("allocation.edit");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("set_job_status", { p_job: jobId, p_status: statusId });
   if (error) return { ok: false, error: error.message };
@@ -27,7 +27,7 @@ export async function setJobStatus(jobId: string, statusId: string): Promise<{ o
 
 /** A truck that reported trips but wasn't allocated: add it to a job of that day. */
 export async function addTruckToJob(jobId: string, truckId: string): Promise<{ ok: boolean; error?: string; linked?: number }> {
-  await requireRole("admin", "dispatcher");
+  await requirePerm("allocation.edit");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("add_truck_to_job", { p_job: jobId, p_truck: truckId });
   if (error) return { ok: false, error: error.message };
@@ -49,7 +49,7 @@ const NAME_TABLE = { client: "clients", place: "places", cargo_type: "cargo_type
  * close to an existing plate, returns `confirm` first (rule 6).
  */
 export async function addMaster(kind: MasterKind, raw: string, confirmed = false): Promise<AddResult> {
-  const profile = await requireRole("admin", "dispatcher", "clerk");
+  const profile = await requirePerm("allocation.edit", "shift.enter", "master_data");
   const supabase = await createClient();
   const text = raw.trim().replace(/\s+/g, " ");
   if (!text) return { ok: false, error: "Type something first." };

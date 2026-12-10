@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { requireRole } from "@/lib/auth";
+import { requirePerm } from "@/lib/auth";
 import { friendlyMasterError, listFor, parseMaster, type MasterKind } from "@/lib/master";
 import { createClient } from "@/lib/supabase/server";
 
@@ -9,7 +9,7 @@ export type MasterState = { ok?: string; error?: string };
 // Every change goes through the admin's own login, so RLS (admins only) and the audit log apply.
 
 export async function saveMaster(_prev: MasterState, form: FormData): Promise<MasterState> {
-  await requireRole("admin");
+  await requirePerm("master_data");
   const list = listFor(form.get("kind"));
   const id = typeof form.get("id") === "string" ? (form.get("id") as string) : "";
   const supabase = await createClient();
@@ -29,7 +29,7 @@ export async function saveMaster(_prev: MasterState, form: FormData): Promise<Ma
 }
 
 export async function setActive(kind: MasterKind, id: string, active: boolean): Promise<MasterState> {
-  await requireRole("admin");
+  await requirePerm("master_data");
   const list = listFor(kind);
   const supabase = await createClient();
   const { error } = await supabase.from(list.table).update({ active }).eq("id", id).is("merged_into_id", null);
@@ -39,7 +39,7 @@ export async function setActive(kind: MasterKind, id: string, active: boolean): 
 }
 
 export async function markReviewed(kind: MasterKind, ids: string[]): Promise<MasterState> {
-  await requireRole("admin");
+  await requirePerm("master_data");
   const list = listFor(kind);
   if (!ids.length) return {};
   const supabase = await createClient();
@@ -51,7 +51,7 @@ export async function markReviewed(kind: MasterKind, ids: string[]): Promise<Mas
 }
 
 export async function mergeMaster(kind: MasterKind, from: string, into: string): Promise<MasterState> {
-  await requireRole("admin");
+  await requirePerm("master_data");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("merge_master", { p_kind: kind, p_from: from, p_into: into });
   if (error) return { error: error.message };

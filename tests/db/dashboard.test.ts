@@ -98,8 +98,8 @@ describe("fleet status", () => {
   });
 
   it("staff can't see the dashboard", async () => {
-    expect(await asFails(clerk, `select * from public.fleet_status($1)`, [D])).toMatch(/Only admins and managers/);
-    expect(await asFails(clerk, `select public.dashboard_trends($1, $1)`, [D])).toMatch(/Only admins and managers/);
+    expect(await asFails(clerk, `select * from public.fleet_status($1)`, [D])).toMatch(/Dashboard permission/);
+    expect(await asFails(clerk, `select public.dashboard_trends($1, $1)`, [D])).toMatch(/Dashboard permission/);
     expect(await asFails(null, `select * from public.fleet_status($1)`, [D])).toMatch(/permission denied/);
   });
 });
@@ -206,8 +206,8 @@ describe("merging duplicates", () => {
   it("only admins merge; nonsense is refused", async () => {
     const a = await driver("Ann One");
     const b = await driver("Ann Onee");
-    expect((await merge(manager, "driver", b, a)).error).toBe("Only admins can merge.");
-    expect((await merge(clerk, "driver", b, a)).error).toBe("Only admins can merge.");
+    expect((await merge(manager, "driver", b, a)).error).toBe("You don't have the Master data permission.");
+    expect((await merge(clerk, "driver", b, a)).error).toBe("You don't have the Master data permission.");
     expect((await merge(admin, "base", b, a)).error).toBe("Unknown list.");
     expect((await merge(admin, "driver", a, a)).error).toBe("Choose two different values.");
     expect(await asFails(null, `select public.merge_master('driver', $1, $2)`, [b, a])).toMatch(/permission denied/);

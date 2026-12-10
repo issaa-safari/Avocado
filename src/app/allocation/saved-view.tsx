@@ -92,7 +92,7 @@ export function SavedView(props: Props) {
         )}
       </div>
 
-      {draftAt && (
+      {draftAt && props.canEdit && (
         <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           You have unsaved changes from {formatDateTime(new Date(draftAt))}.
           <button type="button" className="btn-secondary mt-2 block min-h-10 py-2" onClick={props.onAmend}>
@@ -157,6 +157,7 @@ export function SavedView(props: Props) {
                 <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-900">{status ?? "No status"}</span>
               </div>
 
+              {props.canEdit && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 {next && (
                   <button type="button" className="btn-primary min-h-10 py-2 text-sm" disabled={busyStatus} onClick={() => moveStatus(j.id!, next.id)}>
@@ -180,6 +181,7 @@ export function SavedView(props: Props) {
                   ))}
                 </select>
               </div>
+              )}
 
               <ul className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-200">
                 {j.trucks.map((l) => (
@@ -192,6 +194,7 @@ export function SavedView(props: Props) {
                       {name(master.drivers, l.driver_id) ?? <span className="text-amber-800">no driver</span>}
                       {l.remarks && <span className="block text-xs text-slate-500">{l.remarks}</span>}
                     </div>
+                    {props.canEdit && (
                     <div className="flex gap-2">
                       <button type="button" className="btn-secondary min-h-10 py-1.5 text-sm" onClick={() => setQuick({ mode: "change", jobId: j.id!, line: l })}>
                         Change
@@ -200,6 +203,7 @@ export function SavedView(props: Props) {
                         Take off
                       </button>
                     </div>
+                    )}
                   </li>
                 ))}
                 {!j.trucks.length && <li className="p-3 text-sm text-slate-500">No trucks on this job.</li>}
@@ -222,25 +226,29 @@ export function SavedView(props: Props) {
                 ) : (
                   <span className="text-sm text-slate-400">No changes since it was saved.</span>
                 )}
-                <button type="button" className="text-sm font-medium text-red-700" onClick={() => setQuick({ mode: "cancel", jobId: j.id! })}>
-                  Cancel job
-                </button>
+                {props.canEdit && (
+                  <button type="button" className="text-sm font-medium text-red-700" onClick={() => setQuick({ mode: "cancel", jobId: j.id! })}>
+                    Cancel job
+                  </button>
+                )}
               </div>
             </section>
           );
         })}
       </div>
 
-      <button type="button" className="btn-secondary mt-4 w-full" onClick={props.onAmend}>
-        Edit the allocation (add jobs or trucks, change details)
-      </button>
+      {props.canEdit && (
+        <button type="button" className="btn-secondary mt-4 w-full" onClick={props.onAmend}>
+          Edit the allocation (add jobs or trucks, change details)
+        </button>
+      )}
 
-      <ReportPanel
+      {props.canReport && <ReportPanel
         kind="allocation"
         date={props.date}
         base={props.base}
         shift={props.slot === "day" ? undefined : props.slot}
-        dirty={false} highlight={flash?.startsWith("Saved") ? 1 : 0} />
+        dirty={false} highlight={flash?.startsWith("Saved") ? 1 : 0} />}
 
       {quick && <QuickChange {...props} quick={quick} onClose={() => setQuick(null)} />}
     </div>
