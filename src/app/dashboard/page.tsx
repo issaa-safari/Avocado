@@ -32,6 +32,7 @@ const FLAG_STYLE: Record<string, string> = {
   no_shift_report: "bg-amber-100 text-amber-900",
   allocated_zero_trips: "bg-orange-100 text-orange-900",
   trips_not_allocated: "bg-red-100 text-red-900",
+  on_road: "bg-sky-100 text-sky-900",
   idle: "bg-slate-200 text-slate-800",
 };
 

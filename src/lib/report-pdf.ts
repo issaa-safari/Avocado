@@ -278,7 +278,7 @@ function shiftRows(trucks: ShiftTruckRow[]) {
           li === 0 ? String(k + 1) : "",
           li === 0 ? t.plate : "",
           li === 0 ? (t.driver ?? "") : "",
-          l.trips === 0 ? "NIL" : String(l.trips),
+          l.onRoad ? "On road" : l.trips === 0 ? "NIL" : String(l.trips),
           units,
           l.dn ?? "",
           l.container ?? "",

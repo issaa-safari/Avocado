@@ -7,6 +7,7 @@ describe("dashboard helpers", () => {
       no_shift_report: 1,
       allocated_zero_trips: 0,
       trips_not_allocated: 0,
+      on_road: 0,
       idle: 2,
     });
   });

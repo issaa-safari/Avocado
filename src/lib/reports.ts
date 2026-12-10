@@ -39,6 +39,8 @@ export type TripLineRow = {
   container: string | null;
   weight: number | null;
   remarks: string | null;
+  /** still on the road: counts 0 here (it counts in the shift it arrives) */
+  onRoad?: boolean;
 };
 
 export type ShiftTruckRow = { plate: string; driver: string | null; lines: TripLineRow[] };
@@ -158,6 +160,7 @@ function truckLine(t: ShiftTruckRow): string {
     ", ",
   );
   const remarks = join(t.lines.map((l) => l.remarks), "; ");
+  if (t.lines.every((l) => l.onRoad)) return `• ${t.plate} – on the road${refs ? ` (${refs})` : ""}${remarks ? ` _${remarks}_` : ""}`;
   return `• ${t.plate} – ${summaryText(tot.trips, tot.units || null, tot.unitType)}${refs ? ` (${refs})` : ""}${remarks ? ` _${remarks}_` : ""}`;
 }
 

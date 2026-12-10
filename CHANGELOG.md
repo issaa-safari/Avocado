@@ -2,6 +2,19 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Trips still on the road (10/12/2026)
+
+### Added
+- **Still on the road** tick box on each shift report line, for a trip that hasn't reached its destination when
+  the shift ends. It counts 0 there and the truck shows *🚚 On the road*, which counts as reported for Close shift.
+- Every later shift report at the base shows it (*On the road since 09/12 1st shift*) with an **Arrived** button.
+  Arrived moves the trip into that shift, where its trips, units and weight count; it keeps the allocation (client)
+  it left on and remembers where it left from.
+- Shift PDF / WhatsApp show *On road* instead of NIL; the dashboard has an *On the road* flag instead of
+  *No shift report* / *0 trips* / *Idle*; History and downloads have *On the road*, *Left on* and *Arrived at* columns.
+- Database: `trip_lines.on_road`, `road_trips / road_units / road_weight_t`, `started_date / started_shift`,
+  `arrived_at / arrived_by_name`; `public.road_trips`, `public.mark_trip_arrived`, `app.shift_key`.
+
 ## Permissions per person (10/12/2026)
 
 ### Changed

@@ -227,6 +227,36 @@ try {
     await shot("shift-07-reopened");
   });
 
+  const dmy = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+  await step("a trip still on the road counts 0 and counts as reported", async () => {
+    const c = card("KDX572R");
+    await c.getByRole("button", { expanded: false }).click();
+    await c.getByLabel("Containers (= trips)").fill("1");
+    await c.getByLabel(/Still on the road/).check();
+    await c.getByRole("button", { name: "Save KDX572R" }).click();
+    await flash().getByText("KDX572R saved ✓ 🚚 on the road (counts when it arrives)").waitFor();
+    await card("KDX572R").getByRole("list", { name: "KDX572R on the road" }).getByText("left this shift").waitFor();
+    await page.getByText("4 of 4 allocated trucks reported").waitFor();
+  });
+
+  await step("the next shift shows it on the road until someone taps Arrived; then it counts there", async () => {
+    await page.goto(`${BASE}/shift?date=${today}&shift=2nd&base=mombasa`);
+    const c = card("KDX572R");
+    await c.getByText(`since ${dmy(today)} 1st shift`).waitFor();
+    await page.getByText(/^1 of \d+ allocated trucks reported/).waitFor();
+    await shot("shift-08-on-road");
+    await c.getByRole("button", { name: "Arrived" }).click();
+    await flash().getByText("KDX572R arrived ✓ The trip now counts in the 2nd shift.").waitFor();
+    await card("KDX572R").getByText(/^✓ 1/).waitFor();
+    await card("KDX572R").getByRole("button", { expanded: false }).click();
+    await card("KDX572R").getByText(`🚚 Arrived this shift · left ${dmy(today)} 1st shift`).waitFor();
+    await shot("shift-09-arrived");
+    // the shift it left in still shows it as reported (on the road)
+    await page.goto(`${BASE}/shift?date=${today}&shift=1st&base=mombasa`);
+    await card("KDX572R").getByText(`arrived ${dmy(today)} 2nd shift`).waitFor();
+    await page.getByText("4 of 4 allocated trucks reported").waitFor();
+  });
+
   console.log(`\n${passed} shift e2e checks passed`);
 } catch (e) {
   await shot("shift-failure");

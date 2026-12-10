@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { requirePerm } from "@/lib/auth";
-import { TRIP_LINE_COLUMNS, type SavedTripLine, type TripSavePayload, type TripSaveResult } from "@/lib/shift";
+import { TRIP_LINE_COLUMNS, savedLine, type SavedTripLine, type TripSavePayload, type TripSaveResult } from "@/lib/shift";
 import { createClient } from "@/lib/supabase/server";
 
 /** Save one truck's lines for a shift; the database enforces the rules. */
@@ -22,7 +22,7 @@ export async function saveTripLines(payload: TripSavePayload): Promise<TripSaveR
     lines = r.line_ids
       .map((id) => rows?.find((x) => x.id === id))
       .filter((x): x is NonNullable<typeof x> => !!x)
-      .map((x) => ({ ...x, units: x.units == null ? null : Number(x.units), weight_t: x.weight_t == null ? null : Number(x.weight_t) }) as SavedTripLine);
+      .map((x) => savedLine(x));
   }
   return { ok: true, trips: r.trips, units: r.units == null ? null : Number(r.units), on_allocation: r.on_allocation, lines };
 }
@@ -49,6 +49,18 @@ export async function reopenShift(date: string, base: string, shift: string, rea
   if (error) return { ok: false, error: `Could not reopen: ${error.message}` };
   const r = data as { ok: boolean; error?: string };
   if (!r.ok) return { ok: false, error: r.error ?? "Could not reopen." };
+  revalidatePath("/shift");
+  return { ok: true };
+}
+
+/** A trip that was on the road has arrived: it counts in this shift. */
+export async function markArrived(lineId: string, date: string, base: string, shift: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requirePerm("shift.enter");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("mark_trip_arrived", { p_line: lineId, p_date: date, p_base: base, p_shift: shift });
+  if (error) return { ok: false, error: `Could not save: ${error.message}` };
+  const r = data as { ok: boolean; error?: string };
+  if (!r.ok) return { ok: false, error: r.error ?? "Could not save." };
   revalidatePath("/shift");
   return { ok: true };
 }

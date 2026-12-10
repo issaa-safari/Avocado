@@ -1,7 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AllocationReport, ShiftReport, ShiftTruckRow, TripLineRow } from "./reports";
-import { effectiveSlot, type Shift, type Slot, type UnitType } from "./shift";
+import { effectiveSlot, summaryText, type Shift, type Slot, type UnitType } from "./shift";
+import { roadDuring } from "./road";
+import { formatDate } from "./dates";
 import { nilReasonLabel } from "./allocation-changes";
 
 // Loads report data with the logged-in user's client, so RLS decides what they may see.
@@ -116,16 +118,19 @@ export async function loadAllocationReport(sb: SupabaseClient, meta: Meta & { sl
 }
 
 export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: string }): Promise<ShiftReport> {
-  const [L, day, trips] = await Promise.all([
+  const [L, day, trips, roadRows] = await Promise.all([
     lookups(sb),
     dayAllocation(sb, meta.date, meta.base.id),
     sb
       .from("trip_lines")
-      .select("truck_id, trips, units, unit_type, container_no, dn_or_gate_pass, weight_t, remarks, nil_reason, created_at")
+      .select(
+        "truck_id, trips, units, unit_type, container_no, dn_or_gate_pass, weight_t, remarks, nil_reason, created_at, on_road, road_trips, road_units, started_date, started_shift, arrived_at",
+      )
       .eq("date", meta.date)
       .eq("base_id", meta.base.id)
       .eq("shift", meta.shift)
       .order("created_at"),
+    roadDuring(sb, meta.base.id, meta.date, meta.shift),
   ]);
   if (trips.error) throw new Error(trips.error.message);
   const byTruck = new Map<string, TripLineRow[]>();
@@ -139,9 +144,33 @@ export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: 
       container: t.container_no,
       weight: t.weight_t == null ? null : Number(t.weight_t),
       // NIL: why the truck didn't work comes first ("Breakdown – gearbox")
-      remarks: [nilReasonLabel(t.nil_reason), t.remarks].filter(Boolean).join(" – ") || null,
+      remarks:
+        [
+          t.on_road ? `On the road: ${summaryText(t.road_trips ?? 0, t.road_units == null ? null : Number(t.road_units), t.unit_type as UnitType | null)}, counts when it arrives` : null,
+          t.arrived_at && t.started_date ? `Arrived, left ${formatDate(t.started_date)} ${t.started_shift} shift` : null,
+          nilReasonLabel(t.nil_reason),
+          t.remarks,
+        ]
+          .filter(Boolean)
+          .join(" – ") || null,
+      onRoad: !!t.on_road,
     });
     byTruck.set(t.truck_id, list);
+  }
+  // still on the road from an earlier shift
+  for (const r of roadRows) {
+    const list = byTruck.get(r.truck_id) ?? [];
+    list.push({
+      trips: 0,
+      units: null,
+      unitType: r.unit_type,
+      dn: r.dn_or_gate_pass,
+      container: r.container_no,
+      weight: null,
+      remarks: `On the road since ${formatDate(r.started_date)} ${r.started_shift} shift${r.arrived_in ? `, arrived ${r.arrived_in}` : ""}`,
+      onRoad: true,
+    });
+    byTruck.set(r.truck_id, list);
   }
 
   const cancelled = [...L.statuses].find(([, n]) => n === "Cancelled")?.[0];

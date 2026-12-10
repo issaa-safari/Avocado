@@ -8,12 +8,14 @@ import {
   defaultShift,
   effectiveSlot,
   isShift,
+  savedLine,
   slotLabel,
   type SavedTripLine,
   type Shift,
   type Slot,
   type UnitType,
 } from "@/lib/shift";
+import { roadDuring } from "@/lib/road";
 import { createClient } from "@/lib/supabase/server";
 import { ShiftForm, type ShiftStatus, type ShiftTruck } from "./shift-form";
 
@@ -58,7 +60,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
     );
   }
 
-  const [allocRows, jobs, lines, trucks, drivers, trailers, clients, places, jobTypes, cargoTypes, cancelled, report] = await Promise.all([
+  const [allocRows, jobs, lines, trucks, drivers, trailers, clients, places, jobTypes, cargoTypes, cancelled, report, roadRows] = await Promise.all([
     supabase
       .from("allocation_trucks")
       .select("id, job_id, truck_id, driver_id, trailer_id, remarks, slot, created_at")
@@ -87,7 +89,10 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
       .eq("base_id", base)
       .eq("shift", shift)
       .maybeSingle<ShiftStatus>(),
+    // Trips on the road during this shift that left earlier (shown with Arrived until they arrive).
+    roadDuring(supabase, base, date, shift),
   ]);
+  const road = roadRows;
 
   const byId = <T extends { id: string }>(rows: T[] | null) => new Map((rows ?? []).map((r) => [r.id, r]));
   const J = byId(jobs.data);
@@ -143,20 +148,16 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
 
   const saved: Record<string, SavedTripLine[]> = {};
   for (const l of lines.data ?? []) {
-    (saved[l.truck_id] ??= []).push({
-      ...l,
-      units: l.units == null ? null : Number(l.units),
-      weight_t: l.weight_t == null ? null : Number(l.weight_t),
-    } as SavedTripLine);
+    (saved[l.truck_id] ??= []).push(savedLine(l));
   }
 
   // Trucks reported in this shift that aren't on the allocation (flagged).
   const onList = new Set(allocated.map((t) => t.truck_id));
-  const others: ShiftTruck[] = Object.keys(saved)
+  const others: ShiftTruck[] = [...new Set([...Object.keys(saved), ...road.map((t) => t.truck_id)])]
     .filter((id) => !onList.has(id))
     .map((id) => ({
       truck_id: id,
-      plate: K.get(id)?.plate ?? "?",
+      plate: K.get(id)?.plate ?? road.find((t) => t.truck_id === id)?.plate ?? "?",
       allocation_truck_id: null,
       driver: null,
       trailer: null,
@@ -164,7 +165,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
       vessel: null,
       route: null,
       cargo: null,
-      unit_type: saved[id][0]?.unit_type ?? null,
+      unit_type: saved[id]?.[0]?.unit_type ?? road.find((t) => t.truck_id === id)?.unit_type ?? null,
     }))
     .sort((a, b) => a.plate.localeCompare(b.plate));
 
@@ -198,6 +199,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
         canPickBase={bases.length > 1}
         trucks={[...allocated, ...others]}
         saved={saved}
+        road={road}
         status={report.data ?? null}
         canEnter={can(profile, "shift.enter")}
         canClose={can(profile, "shift.close")}

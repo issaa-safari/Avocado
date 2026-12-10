@@ -122,12 +122,17 @@ shift list; National Cement packages trucks go on a **Packages Shunting** job so
    - another gate pass or container for the same truck? Tap **+ Another gate pass**.
    - the truck didn't work? Tap **NIL – didn't work** and choose why: *Breakdown · No cargo · Waiting at port ·
      Driver absent · Other* (for *Other*, type the reason).
+   - the trip **hasn't reached its destination yet** at the end of the shift? Tick **Still on the road**. It counts
+     0 now and the truck shows 🚚 *On the road* (that counts as reported, no NIL needed).
 4. Tap **Save** for that truck. It turns green ✓. Do the next truck.
 5. A truck that worked but isn't on the allocation: **Add other truck** at the bottom. It is marked *Not on allocation*.
    The dispatcher (or admin) can then pick the job and tap **Add to allocation**.
 6. When every truck is done, tap **Close the … shift**. If a truck is missing the app lists it — enter its trips
    or mark it NIL. Once closed the report is **locked** and **Make PDF report** appears.
-7. Something wrong after closing? The **dispatcher or admin** taps **Reopen to make changes** and says why.
+7. **Trips on the road:** every later shift report shows the truck as *🚚 On the road since 09/12 1st shift*
+   until someone taps **Arrived** in the shift it got there. The trip then counts in that shift (trips, units,
+   weight), and the shifts it was on the road through still count the truck as reported.
+8. Something wrong after closing? Someone with **Reopen a closed shift** taps **Reopen to make changes** and says why.
    Close it again afterwards and share the new PDF.
 
 The app refuses a DN / gate pass number that was already used and tells you when and on which truck. If the same
@@ -208,7 +213,7 @@ Everything uses **Nairobi time**. Dates are shown as **dd/mm/yyyy**.
 | 5 | Dashboard, history, exports, master data editor | ✅ live |
 | 5b | Locked allocation with change reasons, change log, WhatsApp updates; shift close / reopen, NIL reasons | ✅ live |
 | 5c | Shift reports for Mombasa shunting only; allocations per shift (Mombasa) | ✅ live |
-| 5d | Permissions per person (tick boxes and bases) instead of fixed roles | ✅ live |
+| 5d | Permissions per person (tick boxes and bases) instead of fixed roles; trips still on the road | ✅ live |
 | 6 | Import from the Google Sheet | next |
 | 7 | Offline drafts, hardening, backups | |
 

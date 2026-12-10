@@ -1,7 +1,7 @@
 // Shift report helpers shared by the screen and the tests. The database
 // (public.save_trip_lines) applies the same rules; this is only for showing
 // the right numbers while typing.
-import { TIME_ZONE, addDays, todayISO } from "./dates";
+import { TIME_ZONE, addDays, formatDate, todayISO } from "./dates";
 import type { NilReason } from "./allocation-changes";
 
 // Mombasa works three shifts: 1st 06:00-15:00, 2nd 15:30-23:00, 3rd 23:00-05:30.
@@ -116,6 +116,10 @@ export type TripLineDraft = {
   remarks: string;
   /** why the truck didn't work (NIL lines) */
   nil_reason?: NilReason | "";
+  /** still on the road at the end of the shift: counts 0 until it arrives */
+  on_road?: boolean;
+  /** arrived here from an earlier shift ("left 09/12 1st shift") */
+  arrivedFrom?: string | null;
 };
 
 export type TripLinePayload = {
@@ -128,6 +132,7 @@ export type TripLinePayload = {
   weight_t: number | null;
   remarks: string;
   nil_reason: NilReason | null;
+  on_road: boolean;
 };
 
 export type TripSavePayload = {
@@ -159,14 +164,54 @@ export type SavedTripLine = {
   remarks: string | null;
   nil_reason: NilReason | null;
   allocation_truck_id: string | null;
+  /** on the road: trips / units / weight above are 0 / null, the real ones are in road_* */
+  on_road: boolean;
+  road_trips: number | null;
+  road_units: number | null;
+  road_weight_t: number | null;
+  started_date: string | null;
+  started_shift: string | null;
+  arrived_at: string | null;
 };
+
+/** A trip on the road from an earlier shift (public.road_trips). */
+export type RoadTrip = {
+  id: string;
+  truck_id: string;
+  plate: string;
+  started_date: string;
+  started_shift: string;
+  trips: number | null;
+  units: number | null;
+  unit_type: UnitType | null;
+  container_no: string | null;
+  dn_or_gate_pass: string | null;
+  weight_t: number | null;
+  remarks: string | null;
+  client: string | null;
+  /** set when it has since arrived in a later shift ("10/12/2026 2nd shift") */
+  arrived_in?: string | null;
+};
+
+/** Order of shifts: 1st, 2nd, 3rd of a day, then the next day's 1st (same as app.shift_key). */
+export function shiftKey(date: string, shift: string): number {
+  const days = Math.round(Date.parse(`${date}T00:00:00Z`) / 86400_000);
+  const rank: Record<string, number> = { "1st": 1, Day: 1, "2nd": 2, "3rd": 3, Night: 3 };
+  return days * 10 + (rank[shift] ?? 0);
+}
 
 export type TripSaveResult =
   | { ok: true; trips: number; units: number | null; on_allocation: boolean; lines: SavedTripLine[] }
   | { ok: false; errors: TripSaveError[] };
 
 export const TRIP_LINE_COLUMNS =
-  "id, truck_id, trips, units, unit_type, container_no, dn_or_gate_pass, weight_t, remarks, nil_reason, allocation_truck_id, created_at";
+  "id, truck_id, trips, units, unit_type, container_no, dn_or_gate_pass, weight_t, remarks, nil_reason, allocation_truck_id, created_at, on_road, road_trips, road_units, road_weight_t, started_date, started_shift, arrived_at";
+
+/** Numbers from the database come as strings: make them numbers. */
+export function savedLine(x: Record<string, unknown>): SavedTripLine {
+  const n = (v: unknown) => (v == null ? null : Number(v));
+  return { ...x, units: n(x.units), weight_t: n(x.weight_t), road_units: n(x.road_units), road_weight_t: n(x.road_weight_t) } as SavedTripLine;
+}
 
 let seq = 0;
 export const newLineKey = () => `n${Date.now().toString(36)}${(seq++).toString(36)}`;
@@ -176,18 +221,24 @@ export function emptyTripLine(unitType: UnitType | null, trips = ""): TripLineDr
 }
 
 export function draftFromSaved(l: SavedTripLine): TripLineDraft {
+  const road = !!l.on_road;
+  const trips = road ? l.road_trips : l.trips;
+  const units = road ? l.road_units : l.units;
+  const weight = road ? l.road_weight_t : l.weight_t;
   return {
     key: l.id,
     id: l.id,
     unit_type: l.unit_type,
-    trips: String(l.trips),
+    trips: String(trips ?? 0),
     tripsTyped: true,
-    units: l.units == null ? "" : String(l.units),
+    units: units == null ? "" : String(units),
     container_no: l.container_no ?? "",
     dn_or_gate_pass: l.dn_or_gate_pass ?? "",
-    weight_t: l.weight_t == null ? "" : String(l.weight_t),
+    weight_t: weight == null ? "" : String(weight),
     remarks: l.remarks ?? "",
     nil_reason: l.nil_reason ?? "",
+    on_road: road,
+    arrivedFrom: l.arrived_at && l.started_date && l.started_shift ? `${formatDate(l.started_date)} ${l.started_shift} shift` : null,
   };
 }
 
@@ -214,12 +265,14 @@ export function linePayload(d: TripLineDraft): TripLinePayload {
       return Number.isNaN(w) ? -1 : w;
     })(),
     remarks: d.remarks.trim(),
-    nil_reason: d.nil_reason || null,
+    nil_reason: d.on_road ? null : d.nil_reason || null,
+    on_road: !!d.on_road,
   };
 }
 
 /** A line with no trips and no units: the truck didn't work (needs a NIL reason). */
 export function isNilLine(d: TripLineDraft): boolean {
+  if (d.on_road) return false;
   const p = linePayload(d);
   const t = tripsAndUnits(d.unit_type, p.trips != null && p.trips >= 0 ? p.trips : null, p.units != null && p.units >= 0 ? p.units : null);
   return t.trips === 0 && !t.units && (p.trips === 0 || p.units === 0);
@@ -231,6 +284,7 @@ export function totals(lines: TripLineDraft[]): { trips: number; units: number; 
   let units = 0;
   let unitType: UnitType | null = null;
   for (const l of lines) {
+    if (l.on_road) continue; // counts when it arrives
     const p = linePayload(l);
     const t = tripsAndUnits(l.unit_type, p.trips != null && p.trips >= 0 ? p.trips : null, p.units != null && p.units >= 0 ? p.units : null);
     trips += t.trips;

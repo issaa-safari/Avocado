@@ -16,6 +16,7 @@ import {
   parseNum,
   summaryText,
   totals,
+  type RoadTrip,
   type SavedTripLine,
   type Shift,
   type TripLineDraft,
@@ -26,7 +27,7 @@ import { ReportPanel } from "@/components/report-panel";
 import { ReasonPicker } from "@/components/reason-picker";
 import { NIL_REASONS, nilReasonLabel } from "@/lib/allocation-changes";
 import { addMaster, addTruckToJob } from "../allocation/actions";
-import { closeShift, reopenShift, saveTripLines } from "./actions";
+import { closeShift, markArrived, reopenShift, saveTripLines } from "./actions";
 
 export type ShiftTruck = {
   truck_id: string;
@@ -64,6 +65,8 @@ type Props = {
   canPickBase: boolean;
   trucks: ShiftTruck[];
   saved: Record<string, SavedTripLine[]>;
+  /** trips that left in an earlier shift and are still on the road */
+  road: RoadTrip[];
   fleet: { id: string; label: string; base: string | null }[];
   /** the shift report's open / closed state (null = nothing saved yet) */
   status: ShiftStatus | null;
@@ -115,6 +118,7 @@ export function ShiftForm(props: Props) {
   const [reopen, setReopen] = useState<{ reason: string; error?: string; busy?: boolean } | null>(null);
   const [addJob, setAddJob] = useState<Record<string, string>>({});
   const [adding, setAdding] = useState<string | null>(null);
+  const [arriving, setArriving] = useState<string | null>(null);
   const closed = !!props.status?.closed_at;
   // closed, or this person can't enter trips: nothing to edit
   const locked = closed || !props.canEnter;
@@ -176,8 +180,13 @@ export function ShiftForm(props: Props) {
       ? saved[t.truck_id].map(draftFromSaved)
       : [{ ...emptyTripLine(unitOf(t)), key: `${t.truck_id}:first` }]); // stable key: typing finds the line
 
+  // still on the road from an earlier shift: counts as reported
+  const roadOf = (truckId: string) => props.road.filter((r) => r.truck_id === truckId);
+  const openRoad = (truckId: string) => roadOf(truckId).filter((r) => !r.arrived_in);
   const allocatedCount = props.trucks.filter((t) => t.allocation_truck_id).length;
-  const reportedAllocated = props.trucks.filter((t) => t.allocation_truck_id && saved[t.truck_id]?.length).length;
+  const reportedAllocated = props.trucks.filter(
+    (t) => t.allocation_truck_id && (saved[t.truck_id]?.length || roadOf(t.truck_id).length),
+  ).length;
   const totalTrips = Object.values(saved)
     .flat()
     .reduce((s, l) => s + l.trips, 0);
@@ -248,7 +257,12 @@ export function ShiftForm(props: Props) {
         setEdits(({ [t.truck_id]: _drop, ...rest }) => rest); // eslint-disable-line @typescript-eslint/no-unused-vars
         setErrors(({ [t.truck_id]: _drop, ...rest }) => rest); // eslint-disable-line @typescript-eslint/no-unused-vars
         setOpen(null);
-        const what = res.lines.length ? summaryText(res.trips, res.units, res.lines[0]?.unit_type ?? null) : "removed";
+        const road = res.lines.filter((l) => l.on_road).length;
+        const what = !res.lines.length
+          ? "removed"
+          : road === res.lines.length
+            ? "🚚 on the road (counts when it arrives)"
+            : `${summaryText(res.trips, res.units, res.lines[0]?.unit_type ?? null)}${road ? " · 🚚 on the road" : ""}`;
         setFlash(`${t.plate} saved ✓ ${what}${res.lines.length && !res.on_allocation ? " · not on allocation" : ""}`);
         router.refresh();
         return;
@@ -275,6 +289,24 @@ export function ShiftForm(props: Props) {
     } finally {
       setSaving(null);
     }
+  }
+
+  // ---- on the road -----------------------------------------------------------------
+  async function arrived(lineId: string, plate: string) {
+    setArriving(lineId);
+    setFlash(null);
+    const r = await markArrived(lineId, date, base, shift);
+    setArriving(null);
+    if (!r.ok) {
+      setNotice(r.error);
+      return;
+    }
+    try {
+      sessionStorage.setItem("shift-flash", `${plate} arrived ✓ The trip now counts in the ${shift} shift.`);
+    } catch {
+      // ignore
+    }
+    window.location.reload(); // unsaved typing is kept on the phone
   }
 
   // ---- other trucks ----------------------------------------------------------------
@@ -514,14 +546,20 @@ export function ShiftForm(props: Props) {
           const err = errors[t.truck_id];
           const sum = isDirty ? totals(lines) : null;
           const savedTrips = savedLines.reduce((s, l) => s + l.trips, 0);
+          const roadEarlier = roadOf(t.truck_id);
+          const roadHere = savedLines.filter((l) => l.on_road);
+          const onRoad = roadEarlier.length + roadHere.length > 0;
+          const workedLines = savedLines.filter((l) => !l.on_road);
           const savedUnits = savedLines.reduce((s, l) => s + (l.units ?? 0), 0);
           const nilWhy = savedTrips === 0 && !savedUnits ? nilReasonLabel(savedLines.find((l) => l.nil_reason)?.nil_reason) : "";
           const missing = closeError?.missing.includes(t.plate);
           const status = isDirty
             ? { text: "Unsaved", cls: "bg-amber-100 text-amber-900" }
-            : savedLines.length
+            : onRoad && !workedLines.length
+              ? { text: "🚚 On the road", cls: "bg-sky-100 text-sky-900" }
+              : savedLines.length
               ? {
-                  text: `✓ ${summaryText(savedTrips, savedUnits, savedLines[0]?.unit_type ?? null)}${nilWhy ? ` · ${nilWhy}` : ""}`,
+                  text: `✓ ${summaryText(savedTrips, savedUnits, savedLines[0]?.unit_type ?? null)}${nilWhy ? ` · ${nilWhy}` : ""}${onRoad ? " · 🚚 on the road" : ""}`,
                   cls: "bg-green-100 text-green-800",
                 }
               : { text: "Not reported", cls: missing ? "bg-red-100 text-red-800" : "bg-slate-100 text-slate-600" };
@@ -557,6 +595,53 @@ export function ShiftForm(props: Props) {
                   </span>
                   <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${status.cls}`}>{status.text}</span>
                 </button>
+
+                {onRoad && (
+                  <ul aria-label={`${t.plate} on the road`} className="space-y-2 border-t border-slate-100 px-4 py-3">
+                    {[
+                      ...roadEarlier.map((r) => ({
+                        id: r.id,
+                        since: `since ${formatDate(r.started_date)} ${r.started_shift} shift${r.arrived_in ? ` · arrived ${r.arrived_in}` : ""}`,
+                        done: !!r.arrived_in,
+                        trips: r.trips ?? 0,
+                        units: r.units,
+                        unitType: r.unit_type,
+                        dn: r.dn_or_gate_pass,
+                        client: r.client,
+                      })),
+                      ...roadHere.map((l) => ({
+                        id: l.id,
+                        since: "left this shift",
+                        done: false,
+                        trips: l.road_trips ?? 0,
+                        units: l.road_units,
+                        unitType: l.unit_type,
+                        dn: l.dn_or_gate_pass,
+                        client: null,
+                      })),
+                    ].map((r) => (
+                      <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-950">
+                        <span>
+                          <span className="font-semibold">🚚 On the road</span> {r.since}
+                          <span className="block text-xs text-sky-900">
+                            {[summaryText(r.trips, r.units, r.unitType), r.dn ? `DN ${r.dn}` : null, r.client].filter(Boolean).join(" · ")}
+                          </span>
+                        </span>
+                        {!locked && !r.done && (
+                          <button
+                            type="button"
+                            className="btn-primary min-h-10 py-2 text-sm"
+                            disabled={arriving === r.id || isDirty}
+                            onClick={() => arrived(r.id, t.plate)}
+                          >
+                            {arriving === r.id ? "Saving…" : "Arrived"}
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                    {!locked && isDirty && openRoad(t.truck_id).length + roadHere.length > 0 && <li className="text-xs text-slate-500">Save or cancel the changes below first.</li>}
+                  </ul>
+                )}
 
                 {!t.allocation_truck_id && savedLines.length > 0 && props.jobs.length > 0 && (
                   <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 px-4 py-3">
@@ -940,6 +1025,25 @@ function LineEditor({
         {text("dn_or_gate_pass", "DN / gate pass")}
         {ut === "containers" && text("container_no", "Container no.")}
       </div>
+      {line.arrivedFrom ? (
+        <p className="mt-3 rounded-lg bg-sky-50 px-3 py-2 text-sm text-sky-950">🚚 Arrived this shift · left {line.arrivedFrom}</p>
+      ) : (
+        <label className="mt-3 flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-5 w-5 shrink-0"
+            checked={!!line.on_road}
+            onChange={(e) => onChange({ on_road: e.target.checked })}
+          />
+          <span>
+            <span className="font-medium">Still on the road</span> (hasn&apos;t reached the destination yet)
+            <span className="block text-xs text-slate-600">
+              It counts 0 now and shows on the next shifts until someone taps Arrived. It counts in the shift it arrives.
+            </span>
+            {err("on_road") && <span className="block text-sm text-red-700">{err("on_road")}</span>}
+          </span>
+        </label>
+      )}
       {isNilLine(line) ? (
         <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
           <ReasonPicker
