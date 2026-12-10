@@ -25,7 +25,8 @@ export type AllocationReport = Common & {
     from: string | null;
     to: string | null;
     note: string | null;
-    trucks: { plate: string; trailer: string | null; driver: string | null; remarks: string | null }[];
+    /** status: the truck's own, when it isn't the job's (e.g. Arrived while the job is On Way) */
+    trucks: { plate: string; trailer: string | null; driver: string | null; remarks: string | null; status?: string | null }[];
   }[];
   /** Active trucks of the base that are on no allocation that day. */
   notAllocated: string[];
@@ -138,7 +139,7 @@ export function allocationText(r: AllocationReport, link?: string): string {
     if (j.note) out.push(`_${j.note}_`);
     for (const t of j.trucks) {
       const truck = join([t.plate, t.trailer], " / ");
-      out.push(`• ${truck}${t.driver ? ` – ${t.driver}` : ""}${t.remarks ? ` (${t.remarks})` : ""}`);
+      out.push(`• ${truck}${t.driver ? ` – ${t.driver}` : ""}${t.status ? ` · *${t.status}*` : ""}${t.remarks ? ` (${t.remarks})` : ""}`);
     }
     if (!j.trucks.length) out.push("• _no trucks_");
   });

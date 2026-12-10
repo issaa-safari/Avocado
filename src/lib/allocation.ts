@@ -24,6 +24,8 @@ export type LineDraft = {
   trailer_id: string | null;
   driver_id: string | null;
   remarks: string;
+  /** The truck's own status; null / missing = the job's status. */
+  status_id?: string | null;
 };
 
 export type JobDraft = {
@@ -47,7 +49,7 @@ export type BusyEntry = { truck_id: string; driver_id: string | null; trailer_id
 export type SaveError = {
   job?: number;
   row?: number;
-  field?: "job" | "job_type" | "truck" | "driver" | "trailer" | "reason";
+  field?: "job" | "job_type" | "truck" | "driver" | "trailer" | "reason" | "status";
   code: string;
   /** reason errors: the allocation line id, or job:<id> */
   key?: string;

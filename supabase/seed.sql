@@ -34,15 +34,16 @@ insert into public.statuses (name, system_only, is_final, sort_order) values
   ('Allocated',       false, false, 1),
   ('Loading',         false, false, 2),
   ('On Way',          false, false, 3),
-  ('Offloaded',       false, false, 4),
-  ('On Way Back',     false, false, 5),
-  ('Waiting Fuel',    false, false, 6),
-  ('In Yard - Repair', false, false, 7),
-  ('Breakdown',       false, false, 8),
-  ('Standby',         false, false, 9),
-  ('Completed',       false, true,  10),
-  ('Cancelled',       false, true,  11),
-  ('Replaced',        true,  true,  12)
+  ('Arrived',         false, false, 4),
+  ('Offloaded',       false, false, 5),
+  ('On Way Back',     false, false, 6),
+  ('Waiting Fuel',    false, false, 7),
+  ('In Yard - Repair', false, false, 8),
+  ('Breakdown',       false, false, 9),
+  ('Standby',         false, false, 10),
+  ('Completed',       false, true,  11),
+  ('Cancelled',       false, true,  12),
+  ('Replaced',        true,  true,  13)
 on conflict do nothing;
 
 insert into public.clients (name) values

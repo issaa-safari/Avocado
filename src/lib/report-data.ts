@@ -45,7 +45,16 @@ type JobRow = {
   slot: Slot;
   created_at: string;
 };
-type LineRow = { id: string; job_id: string; truck_id: string; trailer_id: string | null; driver_id: string | null; remarks: string | null; created_at: string };
+type LineRow = {
+  id: string;
+  job_id: string;
+  truck_id: string;
+  trailer_id: string | null;
+  driver_id: string | null;
+  remarks: string | null;
+  truck_status_id: string | null;
+  created_at: string;
+};
 
 /** Every allocation of the day (whole day and each shift's); pick one with `slot`. */
 async function dayAllocation(sb: SupabaseClient, date: string, base: string) {
@@ -58,7 +67,7 @@ async function dayAllocation(sb: SupabaseClient, date: string, base: string) {
       .order("created_at"),
     sb
       .from("allocation_trucks")
-      .select("id, job_id, truck_id, trailer_id, driver_id, remarks, created_at")
+      .select("id, job_id, truck_id, trailer_id, driver_id, remarks, truck_status_id, created_at")
       .eq("date", date)
       .eq("base_id", base)
       .eq("status", "active")
@@ -100,6 +109,8 @@ export async function loadAllocationReport(sb: SupabaseClient, meta: Meta & { sl
           trailer: get(L.trailers, l.trailer_id),
           driver: get(L.drivers, l.driver_id),
           remarks: l.remarks,
+          // the truck's own status, when it isn't the job's
+          status: l.truck_status_id && l.truck_status_id !== j.status_id ? get(L.statuses, l.truck_status_id) : null,
         })),
     }));
   const allocated = new Set(

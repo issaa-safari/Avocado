@@ -224,6 +224,21 @@ try {
     assert.equal(await page.getByRole("listitem", { name: "KDX566S" }).count(), 0);
   });
 
+  await step("one truck's own status: KDX563S Arrived while the rest of its job stays", async () => {
+    await page.getByLabel("Status of KDX563S").selectOption({ label: "Arrived" });
+    const li = page.getByRole("listitem", { name: "KDX563S" });
+    await li.locator("span", { hasText: /^Arrived$/ }).waitFor();
+    assert.equal(await page.getByLabel("Status of KDX563S").inputValue() !== "", true);
+    const job = page.getByRole("region").filter({ has: li });
+    await job.getByText(/^Changes/).click();
+    await job.getByText(/KDX563S: .+ → Arrived/).waitFor();
+    // the other trucks still follow the job
+    const otherSelects = page.locator("select[id$='-tstatus']");
+    const values = await otherSelects.evaluateAll((els) => els.map((e) => e.value));
+    assert.equal(values.filter((v) => v !== "").length, 1);
+    await shot("alloc-07b-truck-status");
+  });
+
   await step("a new allocation for the 2nd shift starts empty; its shift report lists only its trucks", async () => {
     const slots = page.getByRole("group", { name: "Allocation for" });
     await slots.getByRole("button", { name: /^Whole day/ }).getByText("✓").waitFor();

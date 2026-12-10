@@ -25,6 +25,16 @@ export async function setJobStatus(jobId: string, statusId: string): Promise<{ o
   return data as { ok: boolean; error?: string };
 }
 
+/** One tap: one truck's own status (null = back to the job's status). */
+export async function setTruckStatus(lineId: string, statusId: string | null): Promise<{ ok: boolean; error?: string }> {
+  await requirePerm("allocation.edit");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_truck_status", { p_line: lineId, p_status: statusId });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/allocation");
+  return data as { ok: boolean; error?: string };
+}
+
 /** A truck that reported trips but wasn't allocated: add it to a job of that day. */
 export async function addTruckToJob(jobId: string, truckId: string): Promise<{ ok: boolean; error?: string; linked?: number }> {
   await requirePerm("allocation.edit");

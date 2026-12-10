@@ -78,6 +78,8 @@ entered stays in the history. Tick it again to let them back in.
    No allocation yet? **Copy yesterday's allocation** fills in yesterday's jobs and trucks; change what's different.
    At Mombasa, a new shift allocation offers **Copy the 1st shift allocation** (the shift before it; the 1st shift
    copies the whole day, else last night's 3rd). Same-day copies keep each job's status.
+   Each truck has its own status (e.g. **Arrived** while the job is On Way): pick it under the truck on the saved
+   allocation. Changing the job's status sets it for all its trucks.
    **Mombasa: whole day or per shift.** Tap **Whole day** for one allocation for the day, or **1st / 2nd / 3rd** to
    allocate before each shift (allocation → shift report → allocation → shift report). A shift's allocation starts
    empty. A ✓ shows which allocations the day already has. A shift without its own allocation works to the whole

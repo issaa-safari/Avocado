@@ -2,6 +2,18 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## A status for each truck (10/12/2026)
+
+### Added
+- **Each truck on a job has its own status**, so one truck can be *Arrived* while the rest of the job is still
+  *On Way*. On the saved allocation, each truck has a status picker ("Same as job" by default); in the form it is
+  *Truck status*. Changes are logged ("KDX565S: On Way → Arrived") and go in the WhatsApp update. No reason asked.
+- New status **Arrived**, between On Way and Offloaded.
+- Changing the job's status sets it for every truck of the job again.
+- Allocation PDF: a STATUS column; WhatsApp text: the truck's own status after the driver. Dashboard and
+  History / Excel (*Truck status*) show each truck's status.
+- Database: `allocation_trucks.truck_status_id` (null = the job's), `public.set_truck_status`.
+
 ## Copy the previous shift's allocation (10/12/2026)
 
 ### Added

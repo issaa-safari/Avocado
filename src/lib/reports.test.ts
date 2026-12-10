@@ -91,6 +91,16 @@ describe("WhatsApp text", () => {
     );
   });
 
+  it("allocation: a truck's own status shows next to it", () => {
+    const r: AllocationReport = {
+      ...alloc,
+      jobs: [{ ...alloc.jobs[0], status: "On Way", trucks: [{ ...alloc.jobs[0].trucks[0], status: "Arrived" }, alloc.jobs[0].trucks[1]] }],
+    };
+    const text = allocationText(r);
+    expect(text).toContain("• KDX563S / ZJ3202 – Peter Otieno · *Arrived*");
+    expect(text).toContain("• KDX572R – John Kamau (fuel first)");
+  });
+
   it("shift: trucks with trips, NIL, not reported, not on allocation, totals", () => {
     expect(shiftText(shift)).toBe(
       [

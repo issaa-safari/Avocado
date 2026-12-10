@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "History" };
 // Columns shown on screen (the export has them all).
 const SCREEN: Record<HistoryKind, string[]> = {
   trips: ["date", "shift", "base", "truck", "driver", "client", "trips", "units", "unit_type", "container_no", "dn_or_gate_pass", "weight_t", "remarks", "on_allocation"],
-  allocations: ["date", "base", "truck", "driver", "trailer", "job_type", "client", "vessel", "from_place", "to_place", "job_status", "plan", "remarks"],
+  allocations: ["date", "base", "truck", "driver", "trailer", "job_type", "client", "vessel", "from_place", "to_place", "truck_status", "plan", "remarks"],
 };
 
 export default async function HistoryPage({ searchParams }: PageProps<"/history">) {

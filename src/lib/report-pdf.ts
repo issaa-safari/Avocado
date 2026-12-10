@@ -247,12 +247,13 @@ export async function allocationPdf(r: AllocationReport): Promise<Uint8Array> {
         { title: "#", width: 22, align: "right" },
         { title: "TRUCK", width: 70, bold: true },
         { title: "TRAILER", width: 62 },
-        { title: "DRIVER", width: 130 },
-        { title: "REMARKS", width: w.width - 284 },
+        { title: "DRIVER", width: 120 },
+        { title: "STATUS", width: 72 },
+        { title: "REMARKS", width: w.width - 346 },
       ],
       j.trucks.length
-        ? j.trucks.map((t, k) => ({ cells: [String(k + 1), t.plate, t.trailer ?? "", t.driver ?? "", t.remarks ?? ""] }))
-        : [{ cells: ["", "No trucks", "", "", ""], color: GREY }],
+        ? j.trucks.map((t, k) => ({ cells: [String(k + 1), t.plate, t.trailer ?? "", t.driver ?? "", t.status ?? j.status ?? "", t.remarks ?? ""] }))
+        : [{ cells: ["", "No trucks", "", "", "", ""], color: GREY }],
     );
   });
 

@@ -13,7 +13,7 @@ import {
   updateText,
 } from "@/lib/allocation-changes";
 import { formatDateTime } from "@/lib/dates";
-import { saveAllocations, setJobStatus } from "./actions";
+import { saveAllocations, setJobStatus, setTruckStatus } from "./actions";
 import { FLASH_KEY } from "./allocation-form";
 import type { ScreenProps } from "./allocation-screen";
 
@@ -76,6 +76,14 @@ export function SavedView(props: Props) {
     startStatus(async () => {
       setStatusError(null);
       const r = await setJobStatus(jobId, statusId);
+      if (!r.ok) setStatusError(r.error ?? "Could not change the status.");
+      else router.refresh();
+    });
+
+  const moveTruck = (lineId: string, statusId: string | null) =>
+    startStatus(async () => {
+      setStatusError(null);
+      const r = await setTruckStatus(lineId, statusId);
       if (!r.ok) setStatusError(r.error ?? "Could not change the status.");
       else router.refresh();
     });
@@ -192,7 +200,33 @@ export function SavedView(props: Props) {
                       {name(master.trailers, l.trailer_id) ?? <span className="text-amber-800">no trailer</span>}
                       {" – "}
                       {name(master.drivers, l.driver_id) ?? <span className="text-amber-800">no driver</span>}
+                      {l.status_id && l.status_id !== j.status_id && (
+                        <span className="ml-2 rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-900">
+                          {name(master.statuses, l.status_id)}
+                        </span>
+                      )}
                       {l.remarks && <span className="block text-xs text-slate-500">{l.remarks}</span>}
+                      {props.canEdit && (
+                        <>
+                          <label className="sr-only" htmlFor={`${l.key}-tstatus`}>
+                            Status of {name(master.trucks, l.truck_id)}
+                          </label>
+                          <select
+                            id={`${l.key}-tstatus`}
+                            className="input mt-1 w-auto py-1 text-xs"
+                            value={l.status_id ?? ""}
+                            disabled={busyStatus}
+                            onChange={(e) => moveTruck(l.id!, e.target.value || null)}
+                          >
+                            <option value="">Same as job{status ? ` (${status})` : ""}</option>
+                            {statusOrder.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.label}
+                              </option>
+                            ))}
+                          </select>
+                        </>
+                      )}
                     </div>
                     {props.canEdit && (
                     <div className="flex gap-2">

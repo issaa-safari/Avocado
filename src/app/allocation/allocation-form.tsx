@@ -135,6 +135,9 @@ export function AllocationForm(props: Props) {
     dirty.current = true;
     setJobs(fn);
   }
+  // a truck's own status: any but Cancelled (to take a truck off, remove it)
+  const truckStatuses = master.statuses.filter((s) => s.id !== props.cancelledId);
+  const jobStatus = (j: JobDraft) => master.statuses.find((s) => s.id === j.status_id)?.label;
   const patchJob = (key: string, patch: Partial<JobDraft>) =>
     update((js) => js.map((j) => (j.key === key ? { ...j, ...patch } : j)));
   const patchLine = (jobKey: string, lineKey: string, patch: Partial<LineDraft>) =>
@@ -463,7 +466,8 @@ export function AllocationForm(props: Props) {
                   label="Status"
                   options={master.statuses}
                   value={job.status_id}
-                  onChange={(id) => patchJob(job.key, { status_id: id })}
+                  // a job's new status is every truck's again
+                  onChange={(id) => patchJob(job.key, { status_id: id, trucks: job.trucks.map((l) => ({ ...l, status_id: null })) })}
                 />
                 <Combobox
                   label="Client"
@@ -577,7 +581,29 @@ export function AllocationForm(props: Props) {
                           }}
                           onAdd={(t) => requestAdd("driver", t, (id) => patchLine(job.key, line.key, { driver_id: id }))}
                         />
-                        <div className="sm:col-span-3">
+                        <div>
+                          <label className="label" htmlFor={`${line.key}-status`}>
+                            Truck status
+                          </label>
+                          <select
+                            id={`${line.key}-status`}
+                            className="input"
+                            value={line.status_id ?? ""}
+                            onChange={(e) => {
+                              patchLine(job.key, line.key, { status_id: e.target.value || null });
+                              clearError(`${line.key}:status`);
+                            }}
+                          >
+                            <option value="">Same as job{jobStatus(job) ? ` (${jobStatus(job)})` : ""}</option>
+                            {truckStatuses.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.label}
+                              </option>
+                            ))}
+                          </select>
+                          {errors[`${line.key}:status`] && <p className="mt-1 text-sm text-red-700">{errors[`${line.key}:status`].message}</p>}
+                        </div>
+                        <div className="sm:col-span-2">
                           <label className="label" htmlFor={`${line.key}-remarks`}>
                             Remarks
                           </label>

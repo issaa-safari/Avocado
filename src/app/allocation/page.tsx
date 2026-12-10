@@ -67,7 +67,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
     supabase
         .from("allocation_jobs")
         .select(
-          "id, job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, allocation_trucks(id, truck_id, trailer_id, driver_id, remarks, status, created_at)",
+          "id, job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, allocation_trucks(id, truck_id, trailer_id, driver_id, remarks, status, truck_status_id, created_at)",
         )
         .eq("date", date)
         .eq("base_id", base)
@@ -96,7 +96,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
     // yesterday's and today's allocations, to copy from (staff only see yesterday onwards; RLS decides)
     supabase
       .from("allocation_jobs")
-      .select("date, slot, job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, allocation_trucks(truck_id, trailer_id, driver_id, remarks, status, created_at)")
+      .select("date, slot, job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, allocation_trucks(truck_id, trailer_id, driver_id, remarks, status, truck_status_id, created_at)")
       .in("date", [prevDate, date])
       .eq("base_id", base)
       .order("created_at"),
@@ -143,6 +143,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
           trailer_id: t.trailer_id,
           driver_id: t.driver_id,
           remarks: t.remarks ?? "",
+          status_id: t.truck_status_id,
         })),
     }));
 
@@ -201,7 +202,14 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
       trucks: (j.allocation_trucks ?? [])
         .filter((t) => t.status === "active")
         .sort((a, b) => a.created_at.localeCompare(b.created_at))
-        .map((t) => ({ key: newKey(), truck_id: t.truck_id, trailer_id: t.trailer_id, driver_id: t.driver_id, remarks: t.remarks ?? "" })),
+        .map((t) => ({
+          key: newKey(),
+          truck_id: t.truck_id,
+          trailer_id: t.trailer_id,
+          driver_id: t.driver_id,
+          remarks: t.remarks ?? "",
+          status_id: copySource?.back ? null : t.truck_status_id,
+        })),
     }))
     .filter((j) => j.trucks.length);
 
