@@ -40,7 +40,7 @@ const alloc: AllocationReport = {
 const shift: ShiftReport = {
   ...meta,
   kind: "shift",
-  shift: "Night",
+  shift: "3rd",
   groups: [
     {
       title: "MSC · MSC ANNA",
@@ -94,7 +94,7 @@ describe("WhatsApp text", () => {
     expect(shiftText(shift)).toBe(
       [
         "*AUTO TRUCKS – MOMBASA SHIFT REPORT*",
-        "*Sun 06/12/2026 · Night shift*",
+        "*Sun 06/12/2026 · 3rd shift*",
         "",
         "*MSC · MSC ANNA* (PORT → BERTH 11)",
         "• KDX563S – 2 trips · 2 containers (GP 7401, GP 7402, MSCU1234567, MSCU7654321)",
@@ -118,7 +118,7 @@ describe("WhatsApp text", () => {
   it("names", () => {
     expect(dayLabel("2026-12-07")).toBe("Mon 07/12/2026");
     expect(reportFileName(alloc)).toBe("AutoTrucks-Mombasa-allocation-2026-12-06.pdf");
-    expect(reportFileName(shift)).toBe("AutoTrucks-Mombasa-Night-shift-2026-12-06.pdf");
+    expect(reportFileName(shift)).toBe("AutoTrucks-Mombasa-3rd-shift-2026-12-06.pdf");
   });
 });
 
@@ -153,7 +153,7 @@ describe("PDF", () => {
   it("builds a shift PDF", async () => {
     const doc = await PDFDocument.load(await shiftPdf(shift));
     expect(doc.getPageCount()).toBe(1);
-    expect(doc.getTitle()).toBe("Mombasa Night shift report 06/12/2026");
+    expect(doc.getTitle()).toBe("Mombasa 3rd shift report 06/12/2026");
   });
 
   it("builds empty reports", async () => {

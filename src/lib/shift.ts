@@ -4,7 +4,9 @@
 import { TIME_ZONE, addDays, todayISO } from "./dates";
 import type { NilReason } from "./allocation-changes";
 
-export const SHIFTS = ["1st", "2nd", "3rd", "Day", "Night"] as const;
+// Mombasa works three shifts: 1st 06:00-15:00, 2nd 15:30-23:00, 3rd 23:00-05:30.
+// (The database still accepts the old Day / Night shifts; the app no longer offers them.)
+export const SHIFTS = ["1st", "2nd", "3rd"] as const;
 export type Shift = (typeof SHIFTS)[number];
 export type UnitType = "containers" | "coils" | "bags";
 
@@ -16,21 +18,46 @@ export function nairobiHour(now: Date = new Date()): number {
 }
 
 /**
- * Rule 7: the night shift belongs to the day it started. Before 12:00 the
- * report being typed is usually last night's, so default to Night / yesterday;
- * after 12:00 default to Day / today.
+ * The shift whose report is usually being typed: the one that ended last.
+ * Before 10:00 that is last night's 3rd shift (rule 7: it belongs to yesterday),
+ * until 19:00 today's 1st, then today's 2nd.
  */
 export function defaultShift(now: Date = new Date()): { date: string; shift: Shift } {
   const today = todayISO(now);
-  return nairobiHour(now) < 12 ? { date: addDays(today, -1), shift: "Night" } : { date: today, shift: "Day" };
+  const h = nairobiHour(now);
+  if (h < 10) return { date: addDays(today, -1), shift: "3rd" };
+  return { date: today, shift: h < 19 ? "1st" : "2nd" };
 }
 
 /**
- * Shifts that run past midnight: Night, and the 3rd shift (23:00 - 05:30).
- * Their report belongs to the day the shift started (rule 7).
+ * The 3rd shift (23:00 - 05:30) runs past midnight.
+ * Its report belongs to the day the shift started (rule 7).
  */
-export const OVERNIGHT_SHIFTS: readonly Shift[] = ["3rd", "Night"];
+export const OVERNIGHT_SHIFTS: readonly Shift[] = ["3rd"];
 export const isOvernight = (s: Shift) => OVERNIGHT_SHIFTS.includes(s);
+
+/**
+ * Which allocation: the whole day's, or one shift's. Mombasa may allocate once for the day, or
+ * again before each shift (allocation -> shift report -> allocation -> shift report).
+ */
+export const SLOTS = ["day", "1st", "2nd", "3rd"] as const;
+export type Slot = (typeof SLOTS)[number];
+export const isSlot = (s: unknown): s is Slot => typeof s === "string" && (SLOTS as readonly string[]).includes(s);
+export const slotLabel = (s: Slot) => (s === "day" ? "Whole day" : `${s} shift`);
+const slotRank = (s: string) => (SLOTS as readonly string[]).indexOf(s);
+
+/**
+ * The allocation a shift report works to (same as app.effective_slot): the shift's own
+ * allocation, else the whole day's, else the latest earlier shift's. `live` = slots of
+ * that day that have a job that isn't cancelled.
+ */
+export function effectiveSlot(live: Iterable<string>, shift: Shift): Slot {
+  const have = new Set(live);
+  if (have.has(shift)) return shift;
+  if (have.has("day")) return "day";
+  const earlier = SHIFTS.filter((s) => have.has(s) && slotRank(s) < slotRank(shift));
+  return earlier.length ? earlier[earlier.length - 1] : "day";
+}
 
 /** Has the overnight shift of `date` started? (Same as app.night_shift_started: from 12:00 that day.) */
 export function nightShiftStarted(date: string, now: Date = new Date()): boolean {

@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { addDays, formatDate, todayISO } from "@/lib/dates";
 import { newKey, type BusyEntry, type JobDraft, type MasterData } from "@/lib/allocation";
 import { createClient } from "@/lib/supabase/server";
+import { SLOTS, isSlot, type Slot } from "@/lib/shift";
 import type { LoggedChange } from "@/lib/allocation-changes";
 import { AllocationScreen } from "./allocation-screen";
 
@@ -30,12 +31,28 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
   let date = typeof sp.date === "string" && ISO.test(sp.date) ? sp.date : today;
   if ((minDate && date < minDate) || (maxDate && date > maxDate)) date = today;
 
-  const { data: bases } = await supabase.from("bases").select("id, name").eq("active", true).order("sort_order");
+  const { data: bases } = await supabase.from("bases").select("id, name, has_shifts").eq("active", true).order("sort_order");
   const requested = typeof sp.base === "string" ? sp.base : null;
   const base =
     profile.role === "admin"
       ? (bases ?? []).find((b) => b.id === requested)?.id ?? bases?.[0]?.id ?? "mombasa"
       : profile.base_id!;
+
+  // Mombasa may allocate for the whole day or per shift. Which allocations does the day have?
+  const hasShifts = !!(bases ?? []).find((b) => b.id === base)?.has_shifts;
+  const { data: slotRows } = await supabase
+    .from("allocation_jobs")
+    .select("slot, statuses(name)")
+    .eq("date", date)
+    .eq("base_id", base);
+  const liveSlots = SLOTS.filter((sl) =>
+    (slotRows ?? []).some((r) => {
+      const st = (Array.isArray(r.statuses) ? r.statuses[0] : r.statuses) as { name: string } | null;
+      return r.slot === sl && st?.name !== "Cancelled";
+    }),
+  );
+  // default: the latest allocation of the day (whole day if there is none)
+  const slot: Slot = hasShifts ? (isSlot(sp.slot) ? sp.slot : (liveSlots[liveSlots.length - 1] ?? "day")) : "day";
 
   const prevDate = addDays(date, -1);
   const [trucks, trailers, drivers, clients, places, jobTypes, cargoTypes, statuses, jobs, busyRows, changeRows, saveRow, lastReport, prevJobs] = await Promise.all([
@@ -54,6 +71,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
         )
         .eq("date", date)
         .eq("base_id", base)
+        .eq("slot", slot)
         .order("created_at"),
     supabase
       .from("allocation_trucks")
@@ -67,13 +85,11 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
       .eq("date", date)
       .eq("base_id", base)
       .order("created_at"),
-    supabase.from("allocation_saves").select("saved_at, saved_by_name").eq("date", date).eq("base_id", base).maybeSingle(),
-    supabase
-      .from("reports")
-      .select("created_at")
-      .eq("kind", "allocation")
-      .eq("date", date)
-      .eq("base_id", base)
+    supabase.from("allocation_saves").select("saved_at, saved_by_name").eq("date", date).eq("base_id", base).eq("slot", slot).maybeSingle(),
+    (slot === "day"
+      ? supabase.from("reports").select("created_at").eq("kind", "allocation").eq("date", date).eq("base_id", base).is("shift", null)
+      : supabase.from("reports").select("created_at").eq("kind", "allocation").eq("date", date).eq("base_id", base).eq("shift", slot)
+    )
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
@@ -83,6 +99,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
       .select("job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, allocation_trucks(truck_id, trailer_id, driver_id, remarks, status, created_at)")
       .eq("date", prevDate)
       .eq("base_id", base)
+      .eq("slot", "day")
       .order("created_at"),
   ]);
 
@@ -151,8 +168,12 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
   });
 
   const currentBase = (bases ?? []).find((b) => b.id === base);
+  // the change log of this allocation's jobs only
+  const slotJobIds = new Set((jobs.data ?? []).map((j) => j.id));
+  const changes = ((changeRows.data ?? []) as LoggedChange[]).filter((c) => slotJobIds.has(c.job_id));
   const allocatedId = master.statuses.find((s) => s.label === "Allocated")?.id ?? null;
-  const copyJobs: JobDraft[] = (prevJobs.data ?? [])
+  // a new shift's allocation starts empty; only the whole day offers yesterday's
+  const copyJobs: JobDraft[] = (slot === "day" ? (prevJobs.data ?? []) : [])
     .filter((j) => j.status_id !== cancelled)
     .map((j) => ({
       key: newKey(),
@@ -176,8 +197,10 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
       <AppHeader profile={profile} baseName={profile.role === "admin" ? undefined : currentBase?.name} />
       <AllocationScreen
         // remount with fresh data after every save / reload
-        key={`${date}|${base}|${hash(JSON.stringify(initialJobs))}|${changeRows.data?.length ?? 0}`}
+        key={`${date}|${base}|${slot}|${hash(JSON.stringify(initialJobs))}|${changes.length}`}
         date={date}
+        slot={slot}
+        slots={hasShifts ? liveSlots : null}
         today={today}
         minDate={minDate}
         maxDate={maxDate}
@@ -189,7 +212,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
         busy={busy}
         defaultStatusId={allocatedId}
         cancelledId={cancelled ?? null}
-        changes={(changeRows.data ?? []) as LoggedChange[]}
+        changes={changes}
         saved={saveRow.data ? { at: saveRow.data.saved_at, by: saveRow.data.saved_by_name } : null}
         lastSharedAt={lastReport.data?.created_at ?? null}
         copyFrom={copyJobs.length ? { label: `${formatDate(prevDate)}'s allocation`, jobs: copyJobs } : undefined}

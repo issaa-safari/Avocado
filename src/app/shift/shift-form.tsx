@@ -71,6 +71,8 @@ type Props = {
   canReopen: boolean;
   /** the day's jobs, for "Add to allocation" (empty for clerks) */
   jobs: { id: string; label: string }[];
+  /** which allocation this shift works to ("1st shift allocation"); null = nothing allocated */
+  allocationLabel?: string | null;
 };
 
 type CardErrors = {
@@ -439,6 +441,7 @@ export function ShiftForm(props: Props) {
           </strong>{" "}
           allocated trucks reported · <strong>{totalTrips}</strong> trips this shift
         </p>
+        {props.allocationLabel && <p className="text-xs text-slate-500">Trucks from the {props.allocationLabel}</p>}
         {allocatedCount > 0 && (
           <div
             className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200"

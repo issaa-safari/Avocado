@@ -54,6 +54,11 @@ entered stays in the history. Tick it again to let them back in.
 
 1. Tap **Allocation** on the home screen. It opens today's list for your base.
    No allocation yet? **Copy yesterday's allocation** fills in yesterday's jobs and trucks; change what's different.
+   **Mombasa: whole day or per shift.** Tap **Whole day** for one allocation for the day, or **1st / 2nd / 3rd** to
+   allocate before each shift (allocation → shift report → allocation → shift report). A shift's allocation starts
+   empty. A ✓ shows which allocations the day already has. A shift without its own allocation works to the whole
+   day's, or if there is none, to the shift before. The same truck can be on the 1st and 2nd shift's lists, but
+   never at two bases on the same day.
 2. For each job fill in **Job type**, **Client**, **From** and **To** (vessel, cargo and note if needed) — once per job.
 3. Under the job tap the **Truck** box and type part of the plate (`563` is enough). The usual trailer and
    driver fill in by themselves; change them if needed. **+ Add truck to this job** for more trucks.
@@ -84,10 +89,11 @@ database refuses a shift report for any base other than Mombasa. Transport, yard
 shift list; National Cement packages trucks go on a **Packages Shunting** job so they are.
 
 1. Tap **Shift report** on the home screen.
-2. Check the **date** and tap the **shift** (1st, 2nd, 3rd, Day or Night). In the morning the app opens on
-   **last night's** Night shift, which belongs to yesterday's date. The same goes for the **3rd shift**
-   (23:00–05:30): its report belongs to the day it started.
-3. The list shows the trucks on **shunting jobs** in today's Mombasa allocation, with a bar showing *N of M allocated trucks reported*.
+2. Check the **date** and tap the **shift** (1st 06:00–15:00, 2nd 15:30–23:00, 3rd 23:00–05:30). Before 10:00
+   the app opens on **last night's 3rd shift**, which belongs to yesterday's date (the day it started); then today's
+   1st, and from 19:00 today's 2nd.
+3. The list shows the trucks on **shunting jobs** in the allocation this shift works to (it says which, e.g.
+   *Trucks from the 2nd shift allocation*), with a bar showing *N of M allocated trucks reported*.
    Tap a truck:
    - type the **trips** (containers, coils or bags depending on the cargo);
    - add the **DN / gate pass**, **container no.** and **weight** if you have them;
@@ -179,6 +185,7 @@ Everything uses **Nairobi time**. Dates are shown as **dd/mm/yyyy**.
 | 4 | PDF report + WhatsApp share | ✅ live |
 | 5 | Dashboard, history, exports, master data editor | ✅ live |
 | 5b | Locked allocation with change reasons, change log, WhatsApp updates; shift close / reopen, NIL reasons | ✅ live |
+| 5c | Shift reports for Mombasa shunting only; allocations per shift (Mombasa) | ✅ live |
 | 6 | Import from the Google Sheet | next |
 | 7 | Offline drafts, hardening, backups | |
 

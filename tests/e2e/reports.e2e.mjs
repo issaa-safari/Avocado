@@ -122,7 +122,7 @@ try {
   });
 
   await step("shift report: closed, then PDF and message with trips and NIL reasons", async () => {
-    await page.goto(`${BASE}/shift?date=${today}&shift=Day`);
+    await page.goto(`${BASE}/shift?date=${today}&shift=1st`);
     const c = page.getByRole("region", { name: "KDX563S", exact: true });
     await c.getByRole("button", { expanded: false }).click();
     await c.getByLabel("Containers (= trips)").fill("2");
@@ -142,10 +142,10 @@ try {
       await page.getByRole("status").getByText(`${plate} saved ✓ NIL`).waitFor();
     }
     assert.equal(await panel().getByRole("button", { name: "Make PDF report" }).count(), 0, "PDF only after closing");
-    await page.getByRole("button", { name: "Close the Day shift" }).click();
+    await page.getByRole("button", { name: "Close the 1st shift" }).click();
     await page.getByRole("status", { name: "Shift closed" }).waitFor();
     await panel().getByRole("button", { name: "Make PDF report" }).click();
-    await panel().getByText(/Mombasa Day shift report .* is ready/).waitFor();
+    await panel().getByText(/Mombasa 1st shift report .* is ready/).waitFor();
     await panel().getByText("Message preview").click();
     const text = await panel().locator("pre").innerText();
     for (const want of [
@@ -169,7 +169,7 @@ try {
     await page.goto(`${BASE}/`);
     await page.getByRole("link", { name: /Reports/ }).click();
     await page.waitForURL(/\/reports/);
-    await page.getByRole("link", { name: /Mombasa Day shift/ }).first().waitFor();
+    await page.getByRole("link", { name: /Mombasa 1st shift/ }).first().waitFor();
     await shot("report-03-page");
   });
 

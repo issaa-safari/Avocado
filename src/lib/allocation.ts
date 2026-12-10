@@ -60,6 +60,8 @@ export type SaveResult = { ok: true; job_ids: string[]; replaced: number } | { o
 export type SavePayload = {
   date: string;
   base_id: string;
+  /** "day" (whole day) or a shift's allocation */
+  slot?: string;
   confirm_moves: string[];
   reasons: Record<string, { reason: string; note: string }>;
   jobs: (Omit<JobDraft, "key" | "trucks"> & { trucks: Omit<LineDraft, "key">[] })[];
@@ -90,10 +92,12 @@ export function buildPayload(
   jobs: JobDraft[],
   moves: string[],
   reasons: Record<string, { reason: string; note: string }> = {},
+  slot = "day",
 ): SavePayload {
   return {
     date,
     base_id: base,
+    slot,
     confirm_moves: moves,
     reasons,
     jobs: jobs

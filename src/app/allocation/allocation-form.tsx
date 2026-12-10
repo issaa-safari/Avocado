@@ -21,6 +21,8 @@ import { addMaster, saveAllocations } from "./actions";
 
 type Props = {
   date: string;
+  /** "day" or a shift's allocation */
+  slot: string;
   today: string;
   minDate?: string;
   maxDate?: string;
@@ -60,7 +62,7 @@ export const FLASH_KEY = "alloc-flash";
 export function AllocationForm(props: Props) {
   const { date, base, master: initialMaster, initialJobs, busy, defaultStatusId } = props;
   const router = useRouter();
-  const draftKey = `alloc-draft:${base}:${date}`;
+  const draftKey = `alloc-draft:${base}:${date}${props.slot === "day" ? "" : `:${props.slot}`}`;
   const initialJson = useMemo(() => JSON.stringify(initialJobs), [initialJobs]);
 
   const [master, setMaster] = useState(initialMaster);
@@ -296,7 +298,7 @@ export function AllocationForm(props: Props) {
     setNotice(null);
     writeDraft(); // if the network drops, the work is still on the phone
     const sent = jobs.filter((j) => j.id || !j.removed);
-    const payload = buildPayload(date, base, jobs, confirmMoves, sendReasons);
+    const payload = buildPayload(date, base, jobs, confirmMoves, sendReasons, props.slot);
     let res;
     try {
       res = await saveAllocations(payload);

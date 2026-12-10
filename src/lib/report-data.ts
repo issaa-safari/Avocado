@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AllocationReport, ShiftReport, ShiftTruckRow, TripLineRow } from "./reports";
-import type { UnitType } from "./shift";
+import { effectiveSlot, type Shift, type Slot, type UnitType } from "./shift";
 import { nilReasonLabel } from "./allocation-changes";
 
 // Loads report data with the logged-in user's client, so RLS decides what they may see.
@@ -40,15 +40,17 @@ type JobRow = {
   from_place_id: string | null;
   to_place_id: string | null;
   note: string | null;
+  slot: Slot;
   created_at: string;
 };
 type LineRow = { id: string; job_id: string; truck_id: string; trailer_id: string | null; driver_id: string | null; remarks: string | null; created_at: string };
 
+/** Every allocation of the day (whole day and each shift's); pick one with `slot`. */
 async function dayAllocation(sb: SupabaseClient, date: string, base: string) {
   const [jobs, lines] = await Promise.all([
     sb
       .from("allocation_jobs")
-      .select("id, job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at")
+      .select("id, job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, slot, created_at")
       .eq("date", date)
       .eq("base_id", base)
       .order("created_at"),
@@ -67,17 +69,19 @@ async function dayAllocation(sb: SupabaseClient, date: string, base: string) {
 
 type Meta = { date: string; base: { id: string; name: string }; generatedBy: string };
 
-export async function loadAllocationReport(sb: SupabaseClient, meta: Meta): Promise<AllocationReport> {
+/** `slot`: a shift's allocation ("2nd"), or the whole day's ("day", the default). */
+export async function loadAllocationReport(sb: SupabaseClient, meta: Meta & { slot?: Slot }): Promise<AllocationReport> {
+  const slot = meta.slot ?? "day";
   const [L, day, fleet, busy] = await Promise.all([
     lookups(sb),
     dayAllocation(sb, meta.date, meta.base.id),
     sb.from("trucks").select("id, plate").eq("base_id", meta.base.id).eq("active", true).is("merged_into_id", null).order("plate"),
-    // trucks on any base's list that day (a truck can work for another base)
-    sb.from("allocation_trucks").select("truck_id").eq("date", meta.date).eq("status", "active"),
+    // trucks on another base's list that day (a truck can work for another base), or on this list
+    sb.from("allocation_trucks").select("truck_id, base_id, slot").eq("date", meta.date).eq("status", "active"),
   ]);
   const cancelled = [...L.statuses].find(([, n]) => n === "Cancelled")?.[0];
   const jobs = day.jobs
-    .filter((j) => j.status_id !== cancelled)
+    .filter((j) => j.status_id !== cancelled && j.slot === slot)
     .map((j) => ({
       client: get(L.clients, j.client_id),
       jobType: get(L.jobTypes, j.job_type_id),
@@ -96,9 +100,14 @@ export async function loadAllocationReport(sb: SupabaseClient, meta: Meta): Prom
           remarks: l.remarks,
         })),
     }));
-  const allocated = new Set((busy.data ?? []).map((r) => r.truck_id));
+  const allocated = new Set(
+    (busy.data ?? []).filter((r) => r.base_id !== meta.base.id || r.slot === slot).map((r) => r.truck_id),
+  );
   return {
-    ...meta,
+    date: meta.date,
+    base: meta.base,
+    generatedBy: meta.generatedBy,
+    shift: slot === "day" ? null : slot,
     kind: "allocation",
     generatedAt: new Date().toISOString(),
     jobs,
@@ -136,14 +145,20 @@ export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: 
   }
 
   const cancelled = [...L.statuses].find(([, n]) => n === "Cancelled")?.[0];
+  // The allocation this shift works to: its own, else the whole day's, else the latest earlier shift's.
+  const live = day.jobs.filter((j) => j.status_id !== cancelled);
+  const slot = effectiveSlot(
+    live.map((j) => j.slot),
+    meta.shift as Shift,
+  );
   // Shift reports are for shunting: transport, yard and standby trucks are left out
   // (unless a line was reported for them anyway).
   const { data: types, error: te } = await sb.from("job_types").select("id").eq("is_shunting", true);
   if (te) throw new Error(te.message);
   const shunting = new Set((types ?? []).map((t) => t.id as string));
   const onList = new Set<string>();
-  const groups = day.jobs
-    .filter((j) => j.status_id !== cancelled)
+  const groups = live
+    .filter((j) => j.slot === slot)
     .map((j) => {
       const from = get(L.places, j.from_place_id);
       const to = get(L.places, j.to_place_id);

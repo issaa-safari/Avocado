@@ -4,11 +4,16 @@ import { useRouter } from "next/navigation";
 import type { BusyEntry, JobDraft, MasterData, Option } from "@/lib/allocation";
 import type { LoggedChange } from "@/lib/allocation-changes";
 import { formatDate } from "@/lib/dates";
+import { SLOTS, slotLabel, type Slot } from "@/lib/shift";
 import { AllocationForm } from "./allocation-form";
 import { SavedView } from "./saved-view";
 
 export type ScreenProps = {
   date: string;
+  /** whole day, or one shift's allocation (Mombasa) */
+  slot: Slot;
+  /** bases with shifts: the allocations this day already has (null = no shift picker) */
+  slots: Slot[] | null;
   today: string;
   minDate?: string;
   maxDate?: string;
@@ -36,6 +41,11 @@ export function AllocationScreen(props: ScreenProps) {
   const [editing, setEditing] = useState(!hasSaved);
   const baseName = props.bases.find((b) => b.id === props.base)?.label ?? props.base;
   const weekday = WEEKDAY.format(new Date(`${props.date}T00:00:00Z`));
+  const go = (q: { date?: string; base?: string; slot?: Slot }) => {
+    const params = new URLSearchParams({ date: q.date ?? props.date, base: q.base ?? props.base });
+    if (q.slot) params.set("slot", q.slot);
+    router.push(`/allocation?${params}`);
+  };
 
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-4 pt-4 pb-32">
@@ -52,7 +62,7 @@ export function AllocationScreen(props: ScreenProps) {
             value={props.date}
             min={props.minDate}
             max={props.maxDate}
-            onChange={(e) => e.target.value && router.push(`/allocation?date=${e.target.value}&base=${props.base}`)}
+            onChange={(e) => e.target.value && go({ date: e.target.value })}
           />
         </div>
         {props.canPickBase && (
@@ -64,7 +74,7 @@ export function AllocationScreen(props: ScreenProps) {
               id="alloc-base"
               className="input py-2"
               value={props.base}
-              onChange={(e) => router.push(`/allocation?date=${props.date}&base=${e.target.value}`)}
+              onChange={(e) => go({ base: e.target.value })}
             >
               {props.bases.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -75,8 +85,31 @@ export function AllocationScreen(props: ScreenProps) {
           </div>
         )}
       </div>
+      {props.slots && (
+        <div className="mt-3">
+          <div className="grid grid-cols-4 gap-1" role="group" aria-label="Allocation for">
+            {SLOTS.map((sl) => (
+              <button
+                key={sl}
+                type="button"
+                aria-pressed={sl === props.slot}
+                className={`rounded-lg border px-2 py-2 text-sm font-semibold ${sl === props.slot ? "border-brand-700 bg-brand-700 text-white" : "border-slate-300 bg-white"}`}
+                onClick={() => sl !== props.slot && go({ slot: sl })}
+              >
+                {sl === "day" ? "Whole day" : sl}
+                {props.slots!.includes(sl) && <span aria-label=" (allocated)"> ✓</span>}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            One allocation for the whole day, or a new one before each shift. A shift without its own allocation works to
+            the whole day&apos;s, else the shift before.
+          </p>
+        </div>
+      )}
       <p className="mt-1 text-sm text-slate-600">
         {baseName}
+        {props.slots ? ` · ${slotLabel(props.slot)}` : ""}
         {props.date === props.today ? " · today" : ""}
       </p>
 

@@ -224,7 +224,7 @@ const route = (from: string | null, to: string | null) => (from || to ? `${from 
 
 export async function allocationPdf(r: AllocationReport): Promise<Uint8Array> {
   const w = await start(r);
-  w.banner(`${r.base.name} truck allocation`, dayLabel(r.date), generatedLine(r));
+  w.banner(`${r.base.name} truck allocation`, r.shift ? `${dayLabel(r.date)}  |  ${r.shift} shift` : dayLabel(r.date), generatedLine(r));
   const tot = allocationTotals(r);
   w.totals([
     ["Jobs", String(tot.jobs)],
@@ -232,7 +232,7 @@ export async function allocationPdf(r: AllocationReport): Promise<Uint8Array> {
     ["Trucks not allocated", String(tot.notAllocated)],
   ]);
 
-  if (!r.jobs.length) w.para("No allocation saved for this day.", { size: 10, color: GREY, gap: 8 });
+  if (!r.jobs.length) w.para(r.shift ? `No ${r.shift} shift allocation saved for this day.` : "No allocation saved for this day.", { size: 10, color: GREY, gap: 8 });
   r.jobs.forEach((j, i) => {
     w.heading(`${i + 1}. ${j.client ?? j.jobType ?? "Job"}`, `${j.trucks.length} truck${j.trucks.length === 1 ? "" : "s"}`);
     const info = [j.client ? j.jobType : null, j.status, j.vessel && `Vessel: ${j.vessel}`, j.cargo && `Cargo: ${j.cargo}`, route(j.from, j.to)]

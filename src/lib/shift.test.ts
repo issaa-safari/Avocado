@@ -6,6 +6,8 @@ import {
   bagsPerLoadWarning,
   loadsForBags,
   isOvernight,
+  effectiveSlot,
+  slotLabel,
   nightShiftStarted,
   parseNum,
   summaryText,
@@ -17,16 +19,17 @@ import {
 const at = (hhmm: string, day = "2026-12-06") => new Date(`${day}T${hhmm}:00+03:00`);
 
 describe("rule 7: night shift date", () => {
-  it("before noon the default is last night's report", () => {
-    expect(defaultShift(at("07:30"))).toEqual({ date: "2026-12-05", shift: "Night" });
-    expect(defaultShift(at("00:30"))).toEqual({ date: "2026-12-05", shift: "Night" });
+  it("before 10:00 the default is last night's 3rd shift", () => {
+    expect(defaultShift(at("07:30"))).toEqual({ date: "2026-12-05", shift: "3rd" });
+    expect(defaultShift(at("00:30"))).toEqual({ date: "2026-12-05", shift: "3rd" });
   });
-  it("after noon the default is today's day shift", () => {
-    expect(defaultShift(at("12:00"))).toEqual({ date: "2026-12-06", shift: "Day" });
-    expect(defaultShift(at("19:45"))).toEqual({ date: "2026-12-06", shift: "Day" });
+  it("then today's 1st shift, and from 19:00 today's 2nd", () => {
+    expect(defaultShift(at("10:00"))).toEqual({ date: "2026-12-06", shift: "1st" });
+    expect(defaultShift(at("18:59"))).toEqual({ date: "2026-12-06", shift: "1st" });
+    expect(defaultShift(at("19:45"))).toEqual({ date: "2026-12-06", shift: "2nd" });
   });
-  it("the 3rd shift (23:00-05:30) and Night run past midnight; 1st, 2nd and Day don't", () => {
-    expect(["1st", "2nd", "3rd", "Day", "Night"].filter((s) => isOvernight(s as never))).toEqual(["3rd", "Night"]);
+  it("the 3rd shift (23:00-05:30) runs past midnight; 1st and 2nd don't", () => {
+    expect(["1st", "2nd", "3rd"].filter((s) => isOvernight(s as never))).toEqual(["3rd"]);
   });
   it("tonight's night shift starts at 12:00", () => {
     expect(nightShiftStarted("2026-12-06", at("11:59"))).toBe(false);
@@ -89,5 +92,20 @@ describe("payload and totals", () => {
     expect(summaryText(0, null, null)).toBe("NIL");
     expect(summaryText(1, 4, "coils")).toBe("1 trip · 4 coils");
     expect(summaryText(2, 1280, "bags")).toBe("2 trips · 1280 bags");
+  });
+});
+
+describe("allocations per shift", () => {
+  it("a shift works to its own allocation, else the whole day's, else the latest earlier shift's", () => {
+    expect(effectiveSlot([], "2nd")).toBe("day");
+    expect(effectiveSlot(["1st"], "1st")).toBe("1st");
+    expect(effectiveSlot(["1st"], "3rd")).toBe("1st");
+    expect(effectiveSlot(["1st", "2nd"], "3rd")).toBe("2nd");
+    expect(effectiveSlot(["day", "1st"], "2nd")).toBe("day");
+    expect(effectiveSlot(["2nd"], "1st")).toBe("day");
+  });
+  it("labels", () => {
+    expect(slotLabel("day")).toBe("Whole day");
+    expect(slotLabel("2nd")).toBe("2nd shift");
   });
 });

@@ -224,6 +224,32 @@ try {
     assert.equal(await page.getByRole("listitem", { name: "KDX566S" }).count(), 0);
   });
 
+  await step("a new allocation for the 2nd shift starts empty; its shift report lists only its trucks", async () => {
+    const slots = page.getByRole("group", { name: "Allocation for" });
+    await slots.getByRole("button", { name: /^Whole day/ }).getByText("✓").waitFor();
+    await slots.getByRole("button", { name: /^2nd/ }).click();
+    await page.waitForURL(/slot=2nd/);
+    const job1 = page.getByRole("region", { name: "Job 1" });
+    assert.equal(await job1.getByLabel("Truck", { exact: true }).inputValue(), ""); // starts empty
+    await choose(job1, "Job type", "contain", "Container Shunting");
+    await choose(job1, "Client", "msc", "MSC");
+    await choose(job1, "Truck", "kdx563", "KDX563S"); // also on the whole day's list: fine, another shift
+    await page.getByRole("button", { name: "Save allocation" }).click();
+    await page.getByText("Saved ✓ 1 job, 1 truck").waitFor();
+    await slots.getByRole("button", { name: /^2nd/ }).getByText("✓").waitFor();
+    await page.getByText("Mombasa · 2nd shift").first().waitFor();
+    await shot("alloc-08-2nd-shift");
+
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi" }).format(new Date());
+    await page.goto(`${BASE}/shift?date=${today}&shift=2nd`);
+    await page.getByText("Trucks from the 2nd shift allocation", { exact: true }).waitFor();
+    assert.match(await page.locator("main").innerText(), /0 of 1\s+allocated trucks reported/);
+    // the 1st shift has no allocation of its own: it works to the whole day's (shunting trucks only)
+    await page.goto(`${BASE}/shift?date=${today}&shift=1st`);
+    await page.getByText("Trucks from the Whole day allocation (no 1st shift allocation)").waitFor();
+    await shot("alloc-09-shift-works-to");
+  });
+
   console.log(`\n${passed} allocation e2e checks passed`);
 } catch (e) {
   await shot("alloc-failure");

@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { ReportPanel } from "@/components/report-panel";
 import { addDays, formatDate } from "@/lib/dates";
-import { SHIFTS, defaultShift, type Shift } from "@/lib/shift";
+import { SHIFTS, SLOTS, defaultShift, slotLabel, type Shift, type Slot } from "@/lib/shift";
 
 type Props = {
   today: string;
@@ -22,6 +22,9 @@ export function ReportChooser({ today, minDate, bases, canPickBase, defaultBase,
   const [date, setDate] = useState(today);
   const [shift, setShift] = useState<Shift>(() => defaultShift().shift);
   const [base, setBase] = useState(defaultBase);
+  // Mombasa: the whole day's allocation or one shift's
+  const [slot, setSlot] = useState<Slot>("day");
+  const slotted = kind === "allocation" && shiftBases.includes(base);
   const kinds = (["allocation", "shift"] as const).filter((k) => (k === "allocation" ? canAllocation : canShift));
   const baseChoices = kind === "shift" ? bases.filter((b) => shiftBases.includes(b.id)) : bases;
 
@@ -76,6 +79,21 @@ export function ReportChooser({ today, minDate, bases, canPickBase, defaultBase,
             </div>
           )}
         </div>
+        {slotted && (
+          <div className="grid grid-cols-4 gap-1" role="group" aria-label="Allocation for">
+            {SLOTS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={s === slot}
+                className={`rounded-lg border px-2 py-2 text-sm font-semibold ${s === slot ? "border-brand-700 bg-brand-700 text-white" : "border-slate-300 bg-white"}`}
+                onClick={() => setSlot(s)}
+              >
+                {s === "day" ? "Whole day" : s}
+              </button>
+            ))}
+          </div>
+        )}
         {kind === "shift" && (
           <div className="flex gap-1 overflow-x-auto" role="group" aria-label="Shift">
             {SHIFTS.map((s) => (
@@ -92,11 +110,17 @@ export function ReportChooser({ today, minDate, bases, canPickBase, defaultBase,
           </div>
         )}
         <p className="text-xs text-slate-500">
-          {kind === "allocation" ? "Allocation" : `${shift} shift`} · {formatDate(date)}
+          {kind === "allocation" ? (slotted && slot !== "day" ? `${slotLabel(slot)} allocation` : "Allocation") : `${shift} shift`} ·{" "}
+          {formatDate(date)}
           {canPickBase ? ` · ${bases.find((b) => b.id === base)?.label ?? base}` : ""}
         </p>
       </div>
-      <ReportPanel kind={kind} date={date} base={base} shift={kind === "shift" ? shift : undefined} />
+      <ReportPanel
+        kind={kind}
+        date={date}
+        base={base}
+        shift={kind === "shift" ? shift : slotted && slot !== "day" ? slot : undefined}
+      />
     </div>
   );
 }

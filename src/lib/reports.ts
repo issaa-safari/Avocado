@@ -14,6 +14,8 @@ type Common = {
 
 export type AllocationReport = Common & {
   kind: "allocation";
+  /** A shift's allocation ("2nd"); missing = the whole day's. */
+  shift?: string | null;
   jobs: {
     client: string | null;
     jobType: string | null;
@@ -102,13 +104,14 @@ export function dayLabel(iso: string): string {
 
 export function reportTitle(r: Report): string {
   return r.kind === "allocation"
-    ? `${r.base.name} allocation ${formatDate(r.date)}`
+    ? `${r.base.name} ${r.shift ? `${r.shift} shift ` : ""}allocation ${formatDate(r.date)}`
     : `${r.base.name} ${r.shift} shift report ${formatDate(r.date)}`;
 }
 
 /** "AutoTrucks-Mombasa-allocation-2026-12-06.pdf" */
 export function reportFileName(r: Report): string {
-  const parts = ["AutoTrucks", r.base.name, r.kind === "allocation" ? "allocation" : `${r.shift}-shift`, r.date];
+  const what = r.kind === "allocation" ? (r.shift ? `${r.shift}-shift-allocation` : "allocation") : `${r.shift}-shift`;
+  const parts = ["AutoTrucks", r.base.name, what, r.date];
   return parts.join("-").replace(/[^A-Za-z0-9-]+/g, "") + ".pdf";
 }
 
@@ -119,7 +122,10 @@ const route = (from: string | null, to: string | null) => (from || to ? `${from 
 const join = (parts: (string | null | undefined | false)[], sep = " · ") => parts.filter(Boolean).join(sep);
 
 export function allocationText(r: AllocationReport, link?: string): string {
-  const out: string[] = [`*AUTO TRUCKS – ${r.base.name.toUpperCase()} ALLOCATION*`, `*${dayLabel(r.date)}*`];
+  const out: string[] = [
+    `*AUTO TRUCKS – ${r.base.name.toUpperCase()} ALLOCATION*`,
+    `*${dayLabel(r.date)}${r.shift ? ` · ${r.shift} shift` : ""}*`,
+  ];
   r.jobs.forEach((j, i) => {
     out.push("");
     out.push(`*${i + 1}. ${j.client ?? j.jobType ?? "Job"}*`);

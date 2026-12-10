@@ -2,7 +2,17 @@ import type { Metadata } from "next";
 import { AppHeader } from "@/components/app-header";
 import { requireRole } from "@/lib/auth";
 import { addDays, todayISO } from "@/lib/dates";
-import { TRIP_LINE_COLUMNS, defaultShift, isShift, type SavedTripLine, type Shift, type UnitType } from "@/lib/shift";
+import {
+  TRIP_LINE_COLUMNS,
+  defaultShift,
+  effectiveSlot,
+  isShift,
+  slotLabel,
+  type SavedTripLine,
+  type Shift,
+  type Slot,
+  type UnitType,
+} from "@/lib/shift";
 import { createClient } from "@/lib/supabase/server";
 import { ShiftForm, type ShiftStatus, type ShiftTruck } from "./shift-form";
 
@@ -22,7 +32,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
   const fallback = defaultShift();
   let date = typeof sp.date === "string" && ISO.test(sp.date) ? sp.date : fallback.date;
   if ((minDate && date < minDate) || date > maxDate) date = fallback.date;
-  const shift: Shift = isShift(sp.shift) ? sp.shift : typeof sp.date === "string" ? "Day" : fallback.shift;
+  const shift: Shift = isShift(sp.shift) ? sp.shift : typeof sp.date === "string" ? "1st" : fallback.shift;
 
   const { data: allBases } = await supabase.from("bases").select("id, name, has_shifts").eq("active", true).order("sort_order");
   // Shift reports are only for Mombasa shunting (bases.has_shifts; the database enforces the same).
@@ -48,14 +58,14 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
   const [allocRows, jobs, lines, trucks, drivers, trailers, clients, places, jobTypes, cargoTypes, cancelled, report] = await Promise.all([
     supabase
       .from("allocation_trucks")
-      .select("id, job_id, truck_id, driver_id, trailer_id, remarks, created_at")
+      .select("id, job_id, truck_id, driver_id, trailer_id, remarks, slot, created_at")
       .eq("date", date)
       .eq("base_id", base)
       .eq("status", "active")
       .order("created_at"),
     supabase
       .from("allocation_jobs")
-      .select("id, client_id, vessel, job_type_id, cargo_type_id, from_place_id, to_place_id, status_id, created_at")
+      .select("id, client_id, vessel, job_type_id, cargo_type_id, from_place_id, to_place_id, status_id, slot, created_at")
       .eq("date", date)
       .eq("base_id", base),
     supabase.from("trip_lines").select(TRIP_LINE_COLUMNS).eq("date", date).eq("base_id", base).eq("shift", shift).order("created_at"),
@@ -87,6 +97,14 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
   const JT = byId(jobTypes.data);
   const CT = byId(cargoTypes.data);
 
+  // The allocation this shift works to: its own, else the whole day's, else the latest earlier shift's.
+  const liveJobs = (jobs.data ?? []).filter((j) => j.status_id !== cancelled.data?.id);
+  const slot: Slot = effectiveSlot(
+    liveJobs.map((j) => j.slot as string),
+    shift,
+  );
+  const ownAllocation = liveJobs.some((j) => j.slot === shift);
+
   const isShunting = (jobId: string) => {
     const t = J.get(jobId)?.job_type_id;
     return !!(t && JT.get(t)?.is_shunting);
@@ -95,7 +113,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
   // Rule 9: the list starts with the trucks allocated that day for this base, in job order.
   // Only shunting jobs report shifts: transport, yard and standby trucks are left out.
   const allocated: ShiftTruck[] = (allocRows.data ?? [])
-    .filter((a) => J.get(a.job_id)?.status_id !== cancelled.data?.id && isShunting(a.job_id))
+    .filter((a) => a.slot === slot && J.get(a.job_id)?.status_id !== cancelled.data?.id && isShunting(a.job_id))
     .sort((a, b) => {
       const ja = J.get(a.job_id)?.created_at ?? "";
       const jb = J.get(b.job_id)?.created_at ?? "";
@@ -148,8 +166,8 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
     .sort((a, b) => a.plate.localeCompare(b.plate));
 
   // Shunting jobs of the day, for "Add to allocation" (dispatcher / admin); numbered as on the allocation.
-  const dayJobs = (jobs.data ?? [])
-    .filter((j) => j.status_id !== cancelled.data?.id)
+  const dayJobs = liveJobs
+    .filter((j) => j.slot === slot)
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
     .map((j, i) => ({
       id: j.id,
@@ -180,6 +198,13 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
         status={report.data ?? null}
         canReopen={profile.role !== "clerk"}
         jobs={profile.role === "clerk" ? [] : dayJobs}
+        allocationLabel={
+          liveJobs.length
+            ? ownAllocation
+              ? `${slotLabel(slot)} allocation`
+              : `${slotLabel(slot)} allocation (no ${shift} shift allocation)`
+            : null
+        }
         fleet={(trucks.data ?? []).map((t) => ({ id: t.id, label: t.plate, base: baseName(t.base_id) ?? null }))}
       />
     </>

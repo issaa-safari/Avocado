@@ -24,6 +24,8 @@ export async function createReport(input: { kind: ReportKind; date: string; base
   if (input.kind !== "allocation" && input.kind !== "shift") return { ok: false, error: "Unknown report." };
   if (!ISO.test(input.date)) return { ok: false, error: "Choose a date." };
   if (input.kind === "shift" && !isShift(input.shift)) return { ok: false, error: "Choose the shift." };
+  // An allocation report may be one shift's allocation (Mombasa); no shift = the whole day's.
+  if (input.kind === "allocation" && input.shift && !isShift(input.shift)) return { ok: false, error: "Choose the shift." };
 
   // Staff make reports for their own base; admins and managers for any base.
   const baseId = profile.role === "admin" || profile.role === "manager" ? (input.base ?? profile.base_id) : profile.base_id;
@@ -35,13 +37,16 @@ export async function createReport(input: { kind: ReportKind; date: string; base
     .maybeSingle<{ id: string; name: string; has_shifts: boolean }>();
   if (!row) return { ok: false, error: "Unknown base." };
   if (input.kind === "shift" && !row.has_shifts) return { ok: false, error: "Shift reports are only for Mombasa shunting." };
+  if (input.kind === "allocation" && input.shift && !row.has_shifts) return { ok: false, error: "Shift allocations are only for Mombasa." };
   const base = { id: row.id, name: row.name };
 
   const meta = { date: input.date, base, generatedBy: profile.full_name };
   let report;
   try {
     report =
-      input.kind === "allocation" ? await loadAllocationReport(sb, meta) : await loadShiftReport(sb, { ...meta, shift: input.shift! });
+      input.kind === "allocation"
+        ? await loadAllocationReport(sb, { ...meta, slot: isShift(input.shift) ? input.shift : "day" })
+        : await loadShiftReport(sb, { ...meta, shift: input.shift! });
   } catch (e) {
     return { ok: false, error: `Could not read the data: ${(e as Error).message}` };
   }
@@ -58,7 +63,7 @@ export async function createReport(input: { kind: ReportKind; date: string; base
     id,
     kind: input.kind,
     date: input.date,
-    shift: input.kind === "shift" ? input.shift : null,
+    shift: input.shift && isShift(input.shift) ? input.shift : null,
     base_id: base.id,
     pdf_path: path,
   });

@@ -84,6 +84,7 @@ export const TRIP_COLUMNS: Column[] = [
 export const ALLOCATION_COLUMNS: Column[] = [
   { key: "date", label: "Date", type: "date", width: 11 },
   { key: "base", label: "Base", width: 10 },
+  { key: "slot", label: "Allocation", width: 11 },
   { key: "truck", label: "Truck", width: 10 },
   { key: "driver", label: "Driver", width: 20 },
   { key: "trailer", label: "Trailer", width: 10 },
@@ -121,6 +122,7 @@ export function cellText(c: Column, v: Cell | undefined): string {
       if (c.key === "plan") return v === "replaced" ? "Replaced" : "Active";
       if (c.key === "nil_reason") return nilReasonLabel(String(v)) || String(v);
       if (c.key === "change_reason") return reasonLabel(String(v)) || String(v);
+      if (c.key === "slot") return v === "day" ? "Whole day" : `${v} shift`;
       return String(v);
   }
 }

@@ -67,7 +67,7 @@ try {
     assert.equal(await page.getByRole("link", { name: /Allocation/ }).count(), 0, "clerks don't allocate");
     await page.getByRole("link", { name: /Shift report/ }).click();
     await page.waitForURL(/\/shift/);
-    await page.goto(`${BASE}/shift?date=${today}&shift=Day`);
+    await page.goto(`${BASE}/shift?date=${today}&shift=1st`);
     await card("KDX563S").getByText("Peter Otieno · ZJ3202").waitFor();
     await card("KDX563S").getByText("MSC · MSC ANNA").waitFor();
     await card("KDX563S").getByText("PORT → BERTH 11").waitFor();
@@ -82,18 +82,18 @@ try {
     await c.getByLabel("Containers (= trips)").fill("2");
     await c.getByLabel("DN / gate pass").fill("7276");
     await c.getByRole("button", { name: "Save KDX563S" }).click();
-    await c.getByText(`7276 was used on ${ddmm(lastWeek)} for KDV655V (Day shift).`).waitFor();
+    await c.getByText(`7276 was used on ${ddmm(lastWeek)} for KDV655V (1st shift).`).waitFor();
     await shot("shift-02-gate-pass");
   });
 
-  await step("same container on the same truck since last night asks first (rule 5)", async () => {
+  await step("same container on the same truck since last night's 3rd shift asks first (rule 5)", async () => {
     const c = card("KDX563S");
     await c.getByLabel("DN / gate pass").fill("7401");
     await c.getByLabel("Container no.").fill("mscu 1234567");
     await c.getByRole("button", { name: "Save KDX563S" }).click();
     const alert = c.getByRole("alert");
     await alert
-      .getByText(`Container MSCU1234567 was already reported for KDX563S on ${ddmm(yesterday)} (Night shift). Count it again?`)
+      .getByText(`Container MSCU1234567 was already reported for KDX563S on ${ddmm(yesterday)} (3rd shift). Count it again?`)
       .waitFor();
     await shot("shift-03-container");
     await alert.getByRole("button", { name: "Yes, count it again" }).click();
@@ -116,7 +116,7 @@ try {
 
   await step("Close shift lists the trucks not reported yet", async () => {
     await page.getByText("2 of 3 allocated trucks reported").waitFor();
-    await page.getByRole("button", { name: "Close the Day shift" }).click();
+    await page.getByRole("button", { name: "Close the 1st shift" }).click();
     const alert = page.getByRole("region", { name: "Close the shift" }).getByRole("alert");
     await alert.getByText("Not reported yet:").waitFor();
     await alert.getByRole("button", { name: "KDA300F" }).waitFor();
@@ -169,7 +169,7 @@ try {
 
   await step("clerk closes the shift: locked, PDF available, no reopen for clerks", async () => {
     await card("KDX572R").getByRole("button", { name: "Cancel changes" }).click();
-    await page.getByRole("button", { name: "Close the Day shift" }).click();
+    await page.getByRole("button", { name: "Close the 1st shift" }).click();
     const s = page.getByRole("status", { name: "Shift closed" });
     await s.getByText(/Closed \d\d\/\d\d\/\d{4} \d\d:\d\d by E2E Wyclife/).waitFor();
     await s.getByText("Ask the dispatcher to reopen it").waitFor();
@@ -179,25 +179,25 @@ try {
     await shot("shift-06-closed");
   });
 
-  await step("night shift: before 12:00 'Night' means last night (rule 7)", async () => {
+  await step("3rd shift: before 12:00 it means last night's (rule 7)", async () => {
     page.once("dialog", (d) => d.accept());
-    await page.goto(`${BASE}/shift?date=${today}&shift=Day`);
-    await page.getByRole("button", { name: "Night" }).click();
-    await page.waitForURL(/shift=Night/);
+    await page.goto(`${BASE}/shift?date=${today}&shift=1st`);
+    await page.getByRole("group", { name: "Shift" }).getByRole("button", { name: "3rd", exact: true }).click();
+    await page.waitForURL(/shift=3rd/);
     const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Nairobi", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
     const expected = hour < 12 ? yesterday : today;
     assert.ok(page.url().includes(`date=${expected}`), `expected date ${expected} in ${page.url()}`);
   });
 
   await step("a clerk can't open last week", async () => {
-    await page.goto(`${BASE}/shift?date=${lastWeek}&shift=Day`);
+    await page.goto(`${BASE}/shift?date=${lastWeek}&shift=1st`);
     assert.notEqual(await page.getByLabel("Date").inputValue(), lastWeek);
   });
 
   await step("admin reopens with a reason and adds the unallocated truck to the allocation", async () => {
     await page.context().clearCookies();
     await login(ADMIN, ADMIN_PW);
-    await page.goto(`${BASE}/shift?date=${today}&shift=Day&base=mombasa`);
+    await page.goto(`${BASE}/shift?date=${today}&shift=1st&base=mombasa`);
     await page.getByRole("button", { name: "Reopen to make changes" }).click();
     const d = page.getByRole("dialog", { name: "Reopen the shift report" });
     await d.getByRole("button", { name: "Reopen" }).click();

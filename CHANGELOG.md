@@ -2,6 +2,24 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Allocations per shift (Mombasa) (10/12/2026)
+
+### Added
+- **Whole day or per shift.** At Mombasa the allocation screen has **Whole day · 1st · 2nd · 3rd**. Operations can
+  allocate once for the day, or again before each shift (allocation → shift report → allocation → shift report).
+  A new shift's allocation starts empty; a ✓ marks the allocations the day already has.
+- A shift report works to **its shift's allocation**, else the whole day's, else the latest earlier shift's. The shift
+  screen says which (*Trucks from the 2nd shift allocation*). Close shift, the shift PDF and *Add to allocation* follow
+  the same allocation. Trips reported before their shift's allocation was saved are linked to it when it is saved.
+- Allocation PDF / WhatsApp for one shift (*Mombasa 2nd shift allocation*), also from the Reports page.
+- History and downloads: an *Allocation* column (Whole day / 1st shift …).
+- Database: `allocation_jobs.slot` / `allocation_trucks.slot`, `allocation_saves` per slot, `app.effective_slot`;
+  truck, driver and trailer are unique per date and slot, and never at two bases the same day.
+
+### Changed
+- Shifts are **1st, 2nd and 3rd** only (Day and Night are no longer offered). Before 10:00 the shift screen opens on
+  last night's 3rd shift, then today's 1st, from 19:00 today's 2nd.
+
 ## Shift reports for Mombasa shunting only (10/12/2026)
 
 ### Changed

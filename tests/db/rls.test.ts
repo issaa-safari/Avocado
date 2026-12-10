@@ -301,7 +301,7 @@ describe("database-level business rules", () => {
       `insert into public.allocation_trucks (job_id, truck_id) values ($1, $2)`,
       [jobs.nbiToday, truck],
     );
-    expect(msg).toMatch(/allocation_trucks_one_active_truck_per_day/);
+    expect(msg).toMatch(/Already allocated at another base that day/);
   });
   it("a replaced row doesn't block the new allocation", async () => {
     await as(admin, async (c) => {
@@ -322,7 +322,7 @@ describe("database-level business rules", () => {
       `insert into public.allocation_trucks (job_id, truck_id, driver_id) values ($1, $2, $4), ($1, $3, $4)`,
       [jobs.today, t1, t2, rows[0].id],
     );
-    expect(msg).toMatch(/allocation_trucks_one_active_driver_per_day/);
+    expect(msg).toMatch(/allocation_trucks_one_active_driver_per_slot/);
   });
   it("a trailer can't be on two trucks on the same day (rule 3)", async () => {
     const { rows } = await pool.query(`insert into public.trailers (plate) values ('zj 3202') returning id, plate`);
@@ -333,7 +333,7 @@ describe("database-level business rules", () => {
       `insert into public.allocation_trucks (job_id, truck_id, trailer_id) values ($1, $2, $4), ($1, $3, $4)`,
       [jobs.today, t1, t2, rows[0].id],
     );
-    expect(msg).toMatch(/allocation_trucks_one_active_trailer_per_day/);
+    expect(msg).toMatch(/allocation_trucks_one_active_trailer_per_slot/);
   });
   it("DN / gate pass numbers are unique forever, ignoring spaces and case (rule 4)", async () => {
     // last week's line used 7276; a clerk today (who can't even see it) must still be refused

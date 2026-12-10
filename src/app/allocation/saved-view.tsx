@@ -235,7 +235,12 @@ export function SavedView(props: Props) {
         Edit the allocation (add jobs or trucks, change details)
       </button>
 
-      <ReportPanel kind="allocation" date={props.date} base={props.base} dirty={false} highlight={flash?.startsWith("Saved") ? 1 : 0} />
+      <ReportPanel
+        kind="allocation"
+        date={props.date}
+        base={props.base}
+        shift={props.slot === "day" ? undefined : props.slot}
+        dirty={false} highlight={flash?.startsWith("Saved") ? 1 : 0} />
 
       {quick && <QuickChange {...props} quick={quick} onClose={() => setQuick(null)} />}
     </div>
@@ -292,7 +297,7 @@ function QuickChange(props: Props & { quick: Quick; onClose: () => void }) {
     start(async () => {
       let res;
       try {
-        res = await saveAllocations(buildPayload(props.date, props.base, edited, moves, reasons));
+        res = await saveAllocations(buildPayload(props.date, props.base, edited, moves, reasons, props.slot));
       } catch {
         return setErrors(["No network. Nothing was changed — try again when you have signal."]);
       }
