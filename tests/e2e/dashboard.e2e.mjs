@@ -100,7 +100,7 @@ try {
     const [csv] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download CSV" }).click()]);
     const text = readFileSync(await csv.path(), "utf8");
     assert.ok(text.startsWith("﻿Date,Shift,Base,Truck"), text.slice(0, 60));
-    assert.match(text, /\d\d\/\d\d\/\d{4},Day,Nairobi,KDV655V,.*,7276,/);
+    assert.match(text, /\d\d\/\d\d\/\d{4},Day,Mombasa,KDV655V,.*,7276,/);
     await shot("dash-03-history");
   });
 

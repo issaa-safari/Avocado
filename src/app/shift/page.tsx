@@ -24,12 +24,26 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
   if ((minDate && date < minDate) || date > maxDate) date = fallback.date;
   const shift: Shift = isShift(sp.shift) ? sp.shift : typeof sp.date === "string" ? "Day" : fallback.shift;
 
-  const { data: bases } = await supabase.from("bases").select("id, name").eq("active", true).order("sort_order");
+  const { data: allBases } = await supabase.from("bases").select("id, name, has_shifts").eq("active", true).order("sort_order");
+  // Shift reports are only for Mombasa shunting (bases.has_shifts; the database enforces the same).
+  const bases = (allBases ?? []).filter((b) => b.has_shifts);
   const requested = typeof sp.base === "string" ? sp.base : null;
-  const base =
-    profile.role === "admin"
-      ? ((bases ?? []).find((b) => b.id === requested)?.id ?? bases?.[0]?.id ?? "mombasa")
-      : profile.base_id!;
+  const base = profile.role === "admin" ? (bases.find((b) => b.id === requested)?.id ?? bases[0]?.id ?? "mombasa") : profile.base_id!;
+
+  if (!bases.some((b) => b.id === base)) {
+    const name = (allBases ?? []).find((b) => b.id === base)?.name;
+    return (
+      <>
+        <AppHeader profile={profile} baseName={name} />
+        <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6">
+          <h1 className="text-xl font-bold">Shift report</h1>
+          <p className="card mt-4 text-slate-600">
+            Shift reports are only for Mombasa shunting{name ? `, so there is no shift report for ${name}` : ""}.
+          </p>
+        </main>
+      </>
+    );
+  }
 
   const [allocRows, jobs, lines, trucks, drivers, trailers, clients, places, jobTypes, cargoTypes, cancelled, report] = await Promise.all([
     supabase
@@ -50,7 +64,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
     supabase.from("trailers").select("id, plate"),
     supabase.from("clients").select("id, name"),
     supabase.from("places").select("id, name"),
-    supabase.from("job_types").select("id, name"),
+    supabase.from("job_types").select("id, name, is_shunting"),
     supabase.from("cargo_types").select("id, name, default_unit_type"),
     supabase.from("statuses").select("id").eq("name", "Cancelled").maybeSingle<{ id: string }>(),
     supabase
@@ -73,9 +87,15 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
   const JT = byId(jobTypes.data);
   const CT = byId(cargoTypes.data);
 
+  const isShunting = (jobId: string) => {
+    const t = J.get(jobId)?.job_type_id;
+    return !!(t && JT.get(t)?.is_shunting);
+  };
+
   // Rule 9: the list starts with the trucks allocated that day for this base, in job order.
+  // Only shunting jobs report shifts: transport, yard and standby trucks are left out.
   const allocated: ShiftTruck[] = (allocRows.data ?? [])
-    .filter((a) => J.get(a.job_id)?.status_id !== cancelled.data?.id)
+    .filter((a) => J.get(a.job_id)?.status_id !== cancelled.data?.id && isShunting(a.job_id))
     .sort((a, b) => {
       const ja = J.get(a.job_id)?.created_at ?? "";
       const jb = J.get(b.job_id)?.created_at ?? "";
@@ -127,16 +147,19 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
     }))
     .sort((a, b) => a.plate.localeCompare(b.plate));
 
-  // Jobs of the day, for "Add to allocation" (dispatcher / admin)
+  // Shunting jobs of the day, for "Add to allocation" (dispatcher / admin); numbered as on the allocation.
   const dayJobs = (jobs.data ?? [])
     .filter((j) => j.status_id !== cancelled.data?.id)
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
     .map((j, i) => ({
       id: j.id,
+      shunting: isShunting(j.id),
       label: `${i + 1}. ${(j.client_id && C.get(j.client_id)?.name) || (j.job_type_id && JT.get(j.job_type_id)?.name) || "Job"}${j.vessel ? ` · ${j.vessel}` : ""}`,
-    }));
+    }))
+    .filter((j) => j.shunting)
+    .map(({ id, label }) => ({ id, label }));
 
-  const baseName = (id: string | null) => (bases ?? []).find((b) => b.id === id)?.name;
+  const baseName = (id: string | null) => (allBases ?? []).find((b) => b.id === id)?.name;
 
   return (
     <>
@@ -150,7 +173,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
         shift={shift}
         base={base}
         baseName={baseName(base) ?? base}
-        bases={(bases ?? []).map((b) => ({ id: b.id, label: b.name }))}
+        bases={bases.map((b) => ({ id: b.id, label: b.name }))}
         canPickBase={profile.role === "admin"}
         trucks={[...allocated, ...others]}
         saved={saved}

@@ -30,10 +30,12 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const { denied } = await searchParams;
   const supabase = await createClient();
   const { data: base } = profile.base_id
-    ? await supabase.from("bases").select("name").eq("id", profile.base_id).maybeSingle<{ name: string }>()
+    ? await supabase.from("bases").select("name, has_shifts").eq("id", profile.base_id).maybeSingle<{ name: string; has_shifts: boolean }>()
     : { data: null };
 
-  const tiles = TILES.filter((t) => t.roles.includes(profile.role));
+  // Shift reports are only for Mombasa shunting: staff at other bases don't see the tile.
+  const noShifts = profile.role !== "admin" && !base?.has_shifts;
+  const tiles = TILES.filter((t) => t.roles.includes(profile.role) && !(noShifts && t.href === "/shift"));
   const toCheck = profile.role === "admin" ? await reviewCount(supabase) : 0;
 
   return (

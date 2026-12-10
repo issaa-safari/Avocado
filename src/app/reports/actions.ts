@@ -28,8 +28,14 @@ export async function createReport(input: { kind: ReportKind; date: string; base
   // Staff make reports for their own base; admins and managers for any base.
   const baseId = profile.role === "admin" || profile.role === "manager" ? (input.base ?? profile.base_id) : profile.base_id;
   if (!baseId) return { ok: false, error: "Choose the base." };
-  const { data: base } = await sb.from("bases").select("id, name").eq("id", baseId).maybeSingle<{ id: string; name: string }>();
-  if (!base) return { ok: false, error: "Unknown base." };
+  const { data: row } = await sb
+    .from("bases")
+    .select("id, name, has_shifts")
+    .eq("id", baseId)
+    .maybeSingle<{ id: string; name: string; has_shifts: boolean }>();
+  if (!row) return { ok: false, error: "Unknown base." };
+  if (input.kind === "shift" && !row.has_shifts) return { ok: false, error: "Shift reports are only for Mombasa shunting." };
+  const base = { id: row.id, name: row.name };
 
   const meta = { date: input.date, base, generatedBy: profile.full_name };
   let report;

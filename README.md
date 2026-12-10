@@ -79,11 +79,15 @@ entered stays in the history. Tick it again to let them back in.
 
 ### How to enter a shift report (clerk or dispatcher)
 
+Shift reports are **only for Mombasa shunting**. Staff at Nairobi and Naivasha don't see the tile, and the
+database refuses a shift report for any base other than Mombasa. Transport, yard and standby trucks are not on the
+shift list; National Cement packages trucks go on a **Packages Shunting** job so they are.
+
 1. Tap **Shift report** on the home screen.
 2. Check the **date** and tap the **shift** (1st, 2nd, 3rd, Day or Night). In the morning the app opens on
    **last night's** Night shift, which belongs to yesterday's date. The same goes for the **3rd shift**
    (23:00–05:30): its report belongs to the day it started.
-3. The list shows the trucks allocated for your base, with a bar showing *N of M allocated trucks reported*.
+3. The list shows the trucks on **shunting jobs** in today's Mombasa allocation, with a bar showing *N of M allocated trucks reported*.
    Tap a truck:
    - type the **trips** (containers, coils or bags depending on the cargo);
    - add the **DN / gate pass**, **container no.** and **weight** if you have them;

@@ -192,7 +192,7 @@ describe("who can write what", () => {
     });
   });
   it("clerk cannot enter a shift report for another base", async () => {
-    const msg = await asFails(mbsClerk, `insert into public.shift_reports (date, shift, base_id) values ($1, 'Day', 'nairobi')`, [
+    const msg = await asFails(mbsClerk, `insert into public.shift_reports (date, shift, base_id) values ($1, 'Day', 'naivasha')`, [
       d.today,
     ]);
     expect(msg).toMatch(/row-level security/);

@@ -1,10 +1,10 @@
 -- Reference data. Safe to run more than once (on conflict do nothing).
 -- Trucks, trailers and drivers come from the Google Sheet import (Phase 6).
 
-insert into public.bases (id, name, sort_order) values
-  ('mombasa',  'Mombasa',  1),
-  ('nairobi',  'Nairobi',  2),
-  ('naivasha', 'Naivasha', 3)
+insert into public.bases (id, name, sort_order, has_shifts) values
+  ('mombasa',  'Mombasa',  1, true),   -- shift reports: Mombasa shunting only
+  ('nairobi',  'Nairobi',  2, false),
+  ('naivasha', 'Naivasha', 3, false)
 on conflict do nothing;
 
 insert into public.job_types (name, is_shunting, sort_order) values

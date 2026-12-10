@@ -136,6 +136,11 @@ export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: 
   }
 
   const cancelled = [...L.statuses].find(([, n]) => n === "Cancelled")?.[0];
+  // Shift reports are for shunting: transport, yard and standby trucks are left out
+  // (unless a line was reported for them anyway).
+  const { data: types, error: te } = await sb.from("job_types").select("id").eq("is_shunting", true);
+  if (te) throw new Error(te.message);
+  const shunting = new Set((types ?? []).map((t) => t.id as string));
   const onList = new Set<string>();
   const groups = day.jobs
     .filter((j) => j.status_id !== cancelled)
@@ -143,7 +148,7 @@ export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: 
       const from = get(L.places, j.from_place_id);
       const to = get(L.places, j.to_place_id);
       const trucks: ShiftTruckRow[] = day.lines
-        .filter((l) => l.job_id === j.id)
+        .filter((l) => l.job_id === j.id && (shunting.has(j.job_type_id ?? "") || byTruck.has(l.truck_id)))
         .map((l) => {
           onList.add(l.truck_id);
           return { plate: get(L.trucks, l.truck_id) ?? "?", driver: get(L.drivers, l.driver_id), lines: byTruck.get(l.truck_id) ?? [] };

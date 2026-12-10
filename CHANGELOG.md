@@ -2,6 +2,21 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Shift reports for Mombasa shunting only (10/12/2026)
+
+### Changed
+- **Shift reports are only for Mombasa shunting.** The shift screen lists only trucks on shunting jobs (Container,
+  Coil, Fertilizer, Billets, Packages Shunting); transport, yard and standby trucks are left out of the list, the
+  *N of M* bar, **Close shift** and the shift PDF.
+- Nairobi and Naivasha staff no longer see the **Shift report** tile; the Reports page offers shift reports for
+  Mombasa only. The database refuses a shift report for a base without shifts.
+- **Add to allocation** on the shift screen offers only shunting jobs.
+
+### Added
+- Job type **Packages Shunting** (National Cement packages).
+- Database: `bases.has_shifts` (Mombasa only), `app.base_has_shifts`, trigger `shift_base_check`;
+  `unreported_trucks` and `close_shift` count shunting trucks only.
+
 ## Phase 5b – Allocation changes with reasons, closing the shift (06/12/2026)
 
 ### Added

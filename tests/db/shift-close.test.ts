@@ -1,13 +1,13 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { PoolClient } from "pg";
-import { addTruck, as, createUser, day, idOf } from "./helpers";
+import { addTruck, as, createUser, day, idOf, pool } from "./helpers";
 
 // Phase 5b: Close shift (every allocated truck reported or NIL), reopen with a reason.
 
 let disp: string, clerk: string, otherDisp: string;
 let today: string;
 const T: Record<string, string> = {};
-let transport: string;
+let shunting: string, transport: string;
 
 const claims = (c: PoolClient, id: string) =>
   c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: id, role: "authenticated" })]);
@@ -22,7 +22,11 @@ async function allocate(c: PoolClient) {
     JSON.stringify({
       date: today,
       base_id: "naivasha",
-      jobs: [{ job_type_id: transport, trucks: [{ truck_id: T.KCL201A }, { truck_id: T.KCL202A }] }],
+      jobs: [
+        { job_type_id: shunting, trucks: [{ truck_id: T.KCL201A }, { truck_id: T.KCL202A }] },
+        // transport trucks are not on the shift report: they never hold up Close shift
+        { job_type_id: transport, trucks: [{ truck_id: T.KCL203A }] },
+      ],
       confirm_moves: [],
     }),
   ]);
@@ -34,7 +38,8 @@ beforeAll(async () => {
   clerk = await createUser("clerk", "naivasha", "Close Clerk");
   otherDisp = await createUser("dispatcher", "mombasa", "Close Other");
   today = await day(0);
-  for (const p of ["KCL201A", "KCL202A"]) T[p] = await addTruck(p, "naivasha");
+  for (const p of ["KCL201A", "KCL202A", "KCL203A"]) T[p] = await addTruck(p, "naivasha");
+  shunting = await idOf("job_types", "Container Shunting");
   transport = await idOf("job_types", "Transport / Delivery");
 });
 
@@ -95,5 +100,29 @@ describe("reopening", () => {
       });
       expect((await rpc(c, `public.reopen_shift($1, 'naivasha', '2nd', 'again')`, [today])).error).toBe("This shift report isn't closed.");
     });
+  });
+
+  it("only at bases with shifts (Mombasa): Nairobi is refused", async () => {
+    const nbi = await createUser("dispatcher", "nairobi", "Close Nairobi");
+    const truck = await addTruck("KCL204A", "nairobi");
+    await as(nbi, async (c) => {
+      expect(await rpc(c, `public.close_shift($1, 'nairobi', 'Night')`, [today])).toEqual({
+        ok: false,
+        error: "Shift reports are only for Mombasa shunting.",
+      });
+      await expect(
+        rpc(c, `public.save_trip_lines($1)`, [
+          JSON.stringify({ date: today, base_id: "nairobi", shift: "Night", truck_id: truck, lines: [{ trips: 1 }], confirm_containers: [] }),
+        ]),
+      ).rejects.toThrow("Shift reports are only for Mombasa shunting.");
+    });
+    const { rows } = await pool.query(`select id, has_shifts from public.bases order by id`);
+    expect(rows.find((b) => b.id === "mombasa").has_shifts).toBe(true);
+    expect(rows.find((b) => b.id === "nairobi").has_shifts).toBe(false);
+  });
+
+  it("Packages Shunting (National Cement) is a shunting job type", async () => {
+    const { rows } = await pool.query(`select is_shunting from public.job_types where name = 'Packages Shunting'`);
+    expect(rows).toEqual([{ is_shunting: true }]);
   });
 });

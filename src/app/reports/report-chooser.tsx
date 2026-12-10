@@ -11,25 +11,44 @@ type Props = {
   canPickBase: boolean;
   defaultBase: string;
   canAllocation: boolean;
+  /** Bases that run shifts (Mombasa shunting). */
+  shiftBases: string[];
 };
 
-export function ReportChooser({ today, minDate, bases, canPickBase, defaultBase, canAllocation }: Props) {
-  const [kind, setKind] = useState<"allocation" | "shift">(canAllocation ? "allocation" : "shift");
+export function ReportChooser({ today, minDate, bases, canPickBase, defaultBase, canAllocation, shiftBases }: Props) {
+  // Shift reports are only for Mombasa shunting: staff at other bases don't get them.
+  const canShift = canPickBase ? shiftBases.length > 0 : shiftBases.includes(defaultBase);
+  const [kind, setKind] = useState<"allocation" | "shift">(canAllocation || !canShift ? "allocation" : "shift");
   const [date, setDate] = useState(today);
   const [shift, setShift] = useState<Shift>(() => defaultShift().shift);
   const [base, setBase] = useState(defaultBase);
+  const kinds = (["allocation", "shift"] as const).filter((k) => (k === "allocation" ? canAllocation : canShift));
+  const baseChoices = kind === "shift" ? bases.filter((b) => shiftBases.includes(b.id)) : bases;
+
+  function pickKind(k: "allocation" | "shift") {
+    setKind(k);
+    if (k === "shift" && !shiftBases.includes(base) && shiftBases[0]) setBase(shiftBases[0]);
+  }
+
+  if (kinds.length === 0) {
+    return (
+      <div className="card mt-4">
+        <p className="text-sm text-slate-600">Shift reports are only for Mombasa shunting. There are no reports for your base.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="mt-4">
       <div className="card space-y-3">
-        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Report">
-          {(["allocation", "shift"] as const).map((k) => (
+        <div className={`grid gap-2 ${kinds.length > 1 ? "grid-cols-2" : "grid-cols-1"}`} role="group" aria-label="Report">
+          {kinds.map((k) => (
             <button
               key={k}
               type="button"
               aria-pressed={kind === k}
               className={`rounded-lg border px-3 py-2 font-semibold ${kind === k ? "border-brand-700 bg-brand-700 text-white" : "border-slate-300 bg-white"}`}
-              onClick={() => setKind(k)}
+              onClick={() => pickKind(k)}
             >
               {k === "allocation" ? "Allocation" : "Shift report"}
             </button>
@@ -48,7 +67,7 @@ export function ReportChooser({ today, minDate, bases, canPickBase, defaultBase,
                 Base
               </label>
               <select id="rep-base" className="input" value={base} onChange={(e) => setBase(e.target.value)}>
-                {bases.map((b) => (
+                {baseChoices.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.label}
                   </option>

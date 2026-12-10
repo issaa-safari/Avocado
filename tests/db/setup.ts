@@ -48,6 +48,9 @@ export default async function setup() {
     const seed = readFileSync(join(root, "supabase/seed.sql"), "utf8");
     await db.query(seed);
     await db.query(seed); // seed must be idempotent
+    // Tests also use Naivasha as a shift base, so their counts never clash with Mombasa's.
+    // Nairobi stays without shifts (tests/db/shift-close.test.ts checks it is refused).
+    await db.query(`update public.bases set has_shifts = true where id = 'naivasha'`);
   } finally {
     await db.end();
   }

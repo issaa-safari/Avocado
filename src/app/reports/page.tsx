@@ -19,7 +19,7 @@ export default async function ReportsPage() {
   const canPickBase = profile.role === "admin" || profile.role === "manager";
 
   const [{ data: bases }, { data: recent }] = await Promise.all([
-    supabase.from("bases").select("id, name").eq("active", true).order("sort_order"),
+    supabase.from("bases").select("id, name, has_shifts").eq("active", true).order("sort_order"),
     // links work for 7 days; RLS limits staff to today and yesterday
     supabase
       .from("reports")
@@ -45,6 +45,7 @@ export default async function ReportsPage() {
           canPickBase={canPickBase}
           defaultBase={profile.base_id ?? bases?.[0]?.id ?? "mombasa"}
           canAllocation={profile.role !== "clerk"}
+          shiftBases={(bases ?? []).filter((b) => b.has_shifts).map((b) => b.id)}
         />
 
         <section className="mt-8">

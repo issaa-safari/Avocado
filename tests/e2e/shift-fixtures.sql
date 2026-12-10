@@ -52,8 +52,9 @@ begin
   insert into public.trip_lines (shift_report_id, truck_id, allocation_truck_id, trips, units, unit_type, container_no)
   values (r, (select id from public.trucks where plate = 'KDX563S'), a, 1, 1, 'containers', 'MSCU1234567');
 
-  -- last week: gate pass 7276 on KDV655V (Nairobi)
-  insert into public.shift_reports (date, shift, base_id) values (d - 7, 'Day', 'nairobi')
+  -- last week: gate pass 7276 on KDV655V (Mombasa; shift reports are only for Mombasa shunting)
+  delete from public.trip_lines where dn_or_gate_pass = '7276';
+  insert into public.shift_reports (date, shift, base_id) values (d - 7, 'Day', 'mombasa')
   on conflict (date, shift, base_id) do update set shift = excluded.shift returning id into r;
   insert into public.trip_lines (shift_report_id, truck_id, trips, dn_or_gate_pass)
   values (r, (select id from public.trucks where plate = 'KDV655V'), 1, '7276');
