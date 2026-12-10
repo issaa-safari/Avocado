@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Combobox, type ComboOption } from "@/components/combobox";
 import { addDays, formatDate } from "@/lib/dates";
 import {
-  SHIFTS,
   draftFromSaved,
   emptyTripLine,
   isNilLine,
@@ -18,7 +17,8 @@ import {
   totals,
   type RoadTrip,
   type SavedTripLine,
-  type Shift,
+  type ReportShift,
+  shiftName,
   type TripLineDraft,
   type TripSaveError,
   type UnitType,
@@ -58,7 +58,9 @@ type Props = {
   today: string;
   minDate?: string;
   maxDate: string;
-  shift: Shift;
+  shift: ReportShift;
+  /** the shifts this base reports: 1st / 2nd / 3rd (Mombasa), or the whole day */
+  shifts: readonly ReportShift[];
   base: string;
   baseName: string;
   bases: { id: string; label: string }[];
@@ -192,13 +194,13 @@ export function ShiftForm(props: Props) {
     .reduce((s, l) => s + l.trips, 0);
 
   // ---- navigation --------------------------------------------------------------
-  function go(next: { date?: string; shift?: Shift; base?: string }) {
+  function go(next: { date?: string; shift?: ReportShift; base?: string }) {
     const p = new URLSearchParams({ date: next.date ?? date, shift: next.shift ?? shift });
     if (canPickBase) p.set("base", next.base ?? base);
     router.push(`/shift?${p}`);
   }
 
-  function pickShift(s: Shift) {
+  function pickShift(s: ReportShift) {
     // Rule 7: before noon, "Night" / "3rd" means last night's shift.
     if (isOvernight(s) && !nightShiftStarted(date)) {
       setNotice(`${s} shift reports posted in the morning belong to ${formatDate(addDays(date, -1))}, the day the shift started.`);
@@ -302,7 +304,7 @@ export function ShiftForm(props: Props) {
       return;
     }
     try {
-      sessionStorage.setItem("shift-flash", `${plate} arrived ✓ The trip now counts in the ${shift} shift.`);
+      sessionStorage.setItem("shift-flash", `${plate} arrived ✓ The trip now counts in the ${shiftName(shift).toLowerCase()} report.`);
     } catch {
       // ignore
     }
@@ -361,7 +363,7 @@ export function ShiftForm(props: Props) {
     try {
       const r = await closeShift(date, base, shift);
       if (r.ok) {
-        setFlash(`${shift} shift closed ✓ Now make the PDF report and share it.`);
+        setFlash(`${shiftName(shift)} closed ✓ Now make the PDF report and share it.`);
         router.refresh();
       } else setCloseError({ error: r.error, missing: r.missing ?? [] });
     } catch {
@@ -379,7 +381,7 @@ export function ShiftForm(props: Props) {
       const r = await reopenShift(date, base, shift, reopen.reason.trim());
       if (r.ok) {
         setReopen(null);
-        setFlash(`${shift} shift reopened. Close it again when the changes are saved.`);
+        setFlash(`${shiftName(shift)} reopened. Close it again when the changes are saved.`);
         router.refresh();
       } else setReopen({ ...reopen, busy: false, error: r.error });
     } catch {
@@ -412,7 +414,7 @@ export function ShiftForm(props: Props) {
           <h1 className="text-xl font-bold">Shift report</h1>
           <p className="text-sm text-slate-600">
             {formatDate(date)}
-            {date === today ? " (today)" : date === addDays(today, -1) ? " (yesterday)" : ""} · {shift} shift · {baseName}
+            {date === today ? " (today)" : date === addDays(today, -1) ? " (yesterday)" : ""} · {shiftName(shift)} · {baseName}
           </p>
         </div>
         <div className="flex gap-2">
@@ -448,7 +450,7 @@ export function ShiftForm(props: Props) {
       </div>
 
       <div className="mt-3 flex gap-1 overflow-x-auto" role="group" aria-label="Shift">
-        {SHIFTS.map((s) => (
+        {props.shifts.map((s) => (
           <button
             key={s}
             type="button"
@@ -458,7 +460,7 @@ export function ShiftForm(props: Props) {
             }`}
             onClick={() => s !== shift && pickShift(s)}
           >
-            {s}
+            {s === "Day" ? "Whole day" : s}
           </button>
         ))}
       </div>
@@ -601,7 +603,7 @@ export function ShiftForm(props: Props) {
                     {[
                       ...roadEarlier.map((r) => ({
                         id: r.id,
-                        since: `since ${formatDate(r.started_date)} ${r.started_shift} shift${r.arrived_in ? ` · arrived ${r.arrived_in}` : ""}`,
+                        since: `since ${formatDate(r.started_date)} ${shiftName(r.started_shift)}${r.arrived_in ? ` · arrived ${r.arrived_in}` : ""}`,
                         done: !!r.arrived_in,
                         trips: r.trips ?? 0,
                         units: r.units,
@@ -788,7 +790,7 @@ export function ShiftForm(props: Props) {
                           className="text-red-700 underline"
                           disabled={saving === t.truck_id}
                           onClick={() => {
-                            if (confirm(`Remove ${t.plate} from the ${shift} shift report?`)) save(t, []);
+                            if (confirm(`Remove ${t.plate} from the ${shiftName(shift).toLowerCase()} report?`)) save(t, []);
                           }}
                         >
                           Remove from this report
@@ -858,7 +860,7 @@ export function ShiftForm(props: Props) {
             </div>
           )}
           <button type="button" className="btn-primary mt-3 w-full" disabled={closing} onClick={close}>
-            {closing ? "Closing…" : `Close the ${shift} shift`}
+            {closing ? "Closing…" : shift === "Day" ? "Close the whole-day report" : `Close the ${shift} shift`}
           </button>
         </section>
       )}
@@ -866,7 +868,7 @@ export function ShiftForm(props: Props) {
       {reopen && (
         <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Reopen the shift report">
           <div className="w-full max-w-md rounded-xl bg-white p-4 shadow-xl">
-            <h2 className="font-semibold">Reopen the {shift} shift report?</h2>
+            <h2 className="font-semibold">Reopen the {shiftName(shift).toLowerCase()} report?</h2>
             <p className="mt-1 text-sm text-slate-600">It can then be changed. Close it again afterwards and share the new PDF.</p>
             <label className="label mt-3" htmlFor="reopen-reason">
               Why?

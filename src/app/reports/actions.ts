@@ -4,7 +4,7 @@ import { can } from "@/lib/permissions";
 import { reportPdf } from "@/lib/report-pdf";
 import { loadAllocationReport, loadShiftReport } from "@/lib/report-data";
 import { reportFileName, reportText, reportTitle, type ReportKind } from "@/lib/reports";
-import { isShift } from "@/lib/shift";
+import { isReportShift, isShift } from "@/lib/shift";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -24,7 +24,7 @@ export async function createReport(input: { kind: ReportKind; date: string; base
   const sb = await createClient();
   if (input.kind !== "allocation" && input.kind !== "shift") return { ok: false, error: "Unknown report." };
   if (!ISO.test(input.date)) return { ok: false, error: "Choose a date." };
-  if (input.kind === "shift" && !isShift(input.shift)) return { ok: false, error: "Choose the shift." };
+  if (input.kind === "shift" && !isReportShift(input.shift)) return { ok: false, error: "Choose the shift." };
   // An allocation report may be one shift's allocation (Mombasa); no shift = the whole day's.
   if (input.kind === "allocation" && input.shift && !isShift(input.shift)) return { ok: false, error: "Choose the shift." };
 
@@ -40,7 +40,9 @@ export async function createReport(input: { kind: ReportKind; date: string; base
     .eq("id", baseId)
     .maybeSingle<{ id: string; name: string; has_shifts: boolean }>();
   if (!row) return { ok: false, error: "Unknown base." };
-  if (input.kind === "shift" && !row.has_shifts) return { ok: false, error: "Shift reports are only for Mombasa shunting." };
+  // Mombasa: 1st / 2nd / 3rd shift; other bases: one report for the whole day
+  if (input.kind === "shift" && row.has_shifts !== isShift(input.shift))
+    return { ok: false, error: row.has_shifts ? "Choose the shift." : `${row.name} has one shift report for the whole day.` };
   if (input.kind === "allocation" && input.shift && !row.has_shifts) return { ok: false, error: "Shift allocations are only for Mombasa." };
   const base = { id: row.id, name: row.name };
 
@@ -67,7 +69,7 @@ export async function createReport(input: { kind: ReportKind; date: string; base
     id,
     kind: input.kind,
     date: input.date,
-    shift: input.shift && isShift(input.shift) ? input.shift : null,
+    shift: input.kind === "shift" ? input.shift : input.shift && isShift(input.shift) ? input.shift : null,
     base_id: base.id,
     pdf_path: path,
   });

@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatDate } from "./dates";
-import { shiftKey, type RoadTrip } from "./shift";
+import { shiftKey, shiftName, type RoadTrip } from "./shift";
 
 /**
  * Trips that were on the road during this shift but are not lines of it: still on the road from an
@@ -42,7 +42,7 @@ export async function roadDuring(sb: SupabaseClient, base: string, date: string,
         weight_t: num(t.weight_t),
         remarks: t.remarks,
         client: null,
-        arrived_in: `${formatDate(t.date as string)} ${t.shift} shift`,
+        arrived_in: `${formatDate(t.date as string)} ${shiftName(t.shift as string).toLowerCase()}`,
       });
   }
   return out;

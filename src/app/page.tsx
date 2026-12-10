@@ -11,7 +11,7 @@ type Tile = { title: string; text: string; href?: string; perms: Permission[]; p
 
 const TILES: Tile[] = [
   { title: "Allocation", text: "Today's trucks, jobs and drivers", href: "/allocation", perms: ["allocation.view", "allocation.edit"] },
-  { title: "Shift report", text: "Trips per truck for a shift", href: "/shift", perms: ["shift.enter", "shift.close", "shift.reopen"] },
+  { title: "Shift report", text: "Trips per truck: per shift at Mombasa, whole day elsewhere", href: "/shift", perms: ["shift.enter", "shift.close", "shift.reopen"] },
   { title: "Reports", text: "PDF and WhatsApp share", href: "/reports", perms: ["reports"] },
   { title: "Dashboard", text: "Fleet status, flags and trends", href: "/dashboard", perms: ["dashboard"] },
   { title: "History", text: "Search past trips and allocations, download Excel / CSV", href: "/history", perms: ["history"] },
@@ -35,9 +35,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const bases = myBases(profile, allBases ?? []);
   const where = profile.all_bases ? "All bases" : bases.map((b) => b.name).join(", ");
 
-  // Shift reports are only for Mombasa shunting: people with no shift base don't see the tile.
-  const noShifts = !bases.some((b) => b.has_shifts);
-  const tiles = TILES.filter((t) => can(profile, ...t.perms) && !(noShifts && t.href === "/shift"));
+  const tiles = TILES.filter((t) => can(profile, ...t.perms));
   const isAdmin = can(profile, "users", "master_data");
   const toCheck = can(profile, "master_data") ? await reviewCount(supabase) : 0;
 

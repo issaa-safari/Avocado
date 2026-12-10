@@ -246,7 +246,7 @@ try {
     await page.getByText(/^1 of \d+ allocated trucks reported/).waitFor();
     await shot("shift-08-on-road");
     await c.getByRole("button", { name: "Arrived" }).click();
-    await flash().getByText("KDX572R arrived ✓ The trip now counts in the 2nd shift.").waitFor();
+    await flash().getByText("KDX572R arrived ✓ The trip now counts in the 2nd shift report.").waitFor();
     await card("KDX572R").getByText(/^✓ 1/).waitFor();
     await card("KDX572R").getByRole("button", { expanded: false }).click();
     await card("KDX572R").getByText(`🚚 Arrived this shift · left ${dmy(today)} 1st shift`).waitFor();
@@ -255,6 +255,20 @@ try {
     await page.goto(`${BASE}/shift?date=${today}&shift=1st&base=mombasa`);
     await card("KDX572R").getByText(`arrived ${dmy(today)} 2nd shift`).waitFor();
     await page.getByText("4 of 4 allocated trucks reported").waitFor();
+  });
+
+  await step("Nairobi has one shift report for the whole day, with every allocated truck", async () => {
+    await page.goto(`${BASE}/shift?date=${today}&base=nairobi`);
+    const shifts = await page.getByRole("group", { name: "Shift" }).getByRole("button").allInnerTexts();
+    assert.deepEqual(shifts, ["Whole day"]);
+    await page.getByText(`${dmy(today)} (today) · Whole day · Nairobi`).waitFor();
+    const c = card("KDX566S");
+    await c.getByRole("button", { expanded: false }).click();
+    await c.getByLabel("Trips", { exact: true }).fill("2");
+    await c.getByRole("button", { name: "Save KDX566S" }).click();
+    await flash().getByText(/^KDX566S saved ✓ 2 trips/).waitFor();
+    await page.getByRole("button", { name: "Close the whole-day report" }).waitFor();
+    await shot("shift-10-nairobi-whole-day");
   });
 
   console.log(`\n${passed} shift e2e checks passed`);

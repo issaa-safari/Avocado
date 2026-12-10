@@ -3,6 +3,7 @@ import { AppHeader } from "@/components/app-header";
 import { requirePerm } from "@/lib/auth";
 import { can, myBases } from "@/lib/permissions";
 import { addDays, formatDate, formatDateTime, todayISO } from "@/lib/dates";
+import { shiftName } from "@/lib/shift";
 import { createClient } from "@/lib/supabase/server";
 import { ReportChooser } from "./report-chooser";
 
@@ -62,7 +63,7 @@ export default async function ReportsPage() {
                   <a href={`/r/${r.id}`} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between gap-3 px-4 py-3">
                     <span>
                       <span className="font-medium">
-                        {baseName(r.base_id)} {r.kind === "allocation" ? "allocation" : `${r.shift} shift`} {formatDate(r.date)}
+                        {baseName(r.base_id)} {r.kind === "allocation" ? "allocation" : shiftName(r.shift).toLowerCase()} {formatDate(r.date)}
                       </span>
                       <span className="block text-xs text-slate-500">Made {formatDateTime(r.created_at)}</span>
                     </span>

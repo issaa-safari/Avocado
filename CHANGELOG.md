@@ -2,6 +2,17 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Whole-day shift report for Nairobi and Naivasha (10/12/2026)
+
+### Changed
+- **Nairobi and Naivasha have a shift report again: one for the whole day**, with every allocated truck (transport,
+  loading, shunting, yard, standby). Close needs trips or NIL for each. Reopen, the PDF / WhatsApp
+  (*Nairobi whole day report*) and trips on the road work as at Mombasa.
+- Mombasa is unchanged: 1st, 2nd and 3rd shift, shunting trucks only.
+- The Shift report tile shows for every base again.
+- Database: `app.shift_ok` / `app.shift_hint` (Mombasa: 1st / 2nd / 3rd; other bases: `Day` = whole day);
+  `unreported_trucks` waits for every allocated truck at bases without shifts.
+
 ## Trips still on the road (10/12/2026)
 
 ### Added

@@ -102,19 +102,38 @@ describe("reopening", () => {
     });
   });
 
-  it("only at bases with shifts (Mombasa): Nairobi is refused", async () => {
+  it("Nairobi has one whole-day shift report with every allocated truck", async () => {
     const nbi = await createUser("dispatcher", "nairobi", "Close Nairobi");
-    const truck = await addTruck("KCL204A", "nairobi");
+    const t1 = await addTruck("KCL204A", "nairobi");
+    const t2 = await addTruck("KCL205A", "nairobi");
+    const transportType = await idOf("job_types", "Transport / Delivery");
     await as(nbi, async (c) => {
-      expect(await rpc(c, `public.close_shift($1, 'nairobi', 'Night')`, [today])).toEqual({
+      // 1st / 2nd / 3rd are Mombasa's: refused here
+      expect(await rpc(c, `public.close_shift($1, 'nairobi', '1st')`, [today])).toEqual({
         ok: false,
-        error: "Shift reports are only for Mombasa shunting.",
+        error: "Nairobi has one shift report for the whole day.",
       });
-      await expect(
-        rpc(c, `public.save_trip_lines($1)`, [
-          JSON.stringify({ date: today, base_id: "nairobi", shift: "Night", truck_id: truck, lines: [{ trips: 1 }], confirm_containers: [] }),
-        ]),
-      ).rejects.toThrow("Shift reports are only for Mombasa shunting.");
+      const bad = await rpc(c, `public.save_trip_lines($1)`, [
+        JSON.stringify({ date: today, base_id: "nairobi", shift: "2nd", truck_id: t1, lines: [{ trips: 1 }], confirm_containers: [] }),
+      ]);
+      expect(bad.errors[0].message).toBe("Nairobi has one shift report for the whole day.");
+      // transport trucks are on the whole-day report: Close waits for them
+      const a = await rpc(c, `public.save_allocations($1)`, [
+        JSON.stringify({
+          date: today,
+          base_id: "nairobi",
+          jobs: [{ job_type_id: transportType, trucks: [{ truck_id: t1 }, { truck_id: t2 }] }],
+          confirm_moves: [],
+        }),
+      ]);
+      expect(a.ok).toBe(true);
+      const ok = await rpc(c, `public.save_trip_lines($1)`, [
+        JSON.stringify({ date: today, base_id: "nairobi", shift: "Day", truck_id: t1, lines: [{ trips: 2 }], confirm_containers: [] }),
+      ]);
+      expect(ok.ok).toBe(true);
+      const missing = (await rpc(c, `public.close_shift($1, 'nairobi', 'Day')`, [today])).missing;
+      expect(missing).toContain("KCL205A");
+      expect(missing).not.toContain("KCL204A");
     });
     const { rows } = await pool.query(`select id, has_shifts from public.bases order by id`);
     expect(rows.find((b) => b.id === "mombasa").has_shifts).toBe(true);

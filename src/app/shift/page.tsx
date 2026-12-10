@@ -8,6 +8,9 @@ import {
   defaultShift,
   effectiveSlot,
   isShift,
+  shiftsFor,
+  WHOLE_DAY,
+  type ReportShift,
   savedLine,
   slotLabel,
   type SavedTripLine,
@@ -33,32 +36,24 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
   // Without "Any date", people report today and yesterday (the database enforces the same); nobody reports the future.
   const minDate = anyDate ? undefined : addDays(today, -1);
   const maxDate = today;
-  const fallback = defaultShift();
-  let date = typeof sp.date === "string" && ISO.test(sp.date) ? sp.date : fallback.date;
-  if ((minDate && date < minDate) || date > maxDate) date = fallback.date;
-  const shift: Shift = isShift(sp.shift) ? sp.shift : typeof sp.date === "string" ? "1st" : fallback.shift;
-
   const { data: allBases } = await supabase.from("bases").select("id, name, has_shifts").eq("active", true).order("sort_order");
-  // Shift reports are only for Mombasa shunting (bases.has_shifts; the database enforces the same).
-  // Only the person's own bases.
-  const bases = myBases(profile, allBases ?? []).filter((b) => b.has_shifts);
+  // Only the person's own bases. Mombasa (has_shifts) reports 1st / 2nd / 3rd shift for shunting;
+  // the other bases one report for the whole day with every allocated truck (the database enforces the same).
+  const bases = myBases(profile, allBases ?? []);
   const requested = typeof sp.base === "string" ? sp.base : null;
   const base = bases.find((b) => b.id === requested)?.id ?? bases[0]?.id ?? profile.base_id ?? "mombasa";
+  const hasShifts = !!(allBases ?? []).find((b) => b.id === base)?.has_shifts;
 
-  if (!bases.some((b) => b.id === base)) {
-    const name = (allBases ?? []).find((b) => b.id === base)?.name;
-    return (
-      <>
-        <AppHeader profile={profile} baseName={name} />
-        <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6">
-          <h1 className="text-xl font-bold">Shift report</h1>
-          <p className="card mt-4 text-slate-600">
-            Shift reports are only for Mombasa shunting{name ? `, so there is no shift report for ${name}` : ""}.
-          </p>
-        </main>
-      </>
-    );
-  }
+  const fallback = hasShifts ? defaultShift() : { date: today, shift: WHOLE_DAY };
+  let date = typeof sp.date === "string" && ISO.test(sp.date) ? sp.date : fallback.date;
+  if ((minDate && date < minDate) || date > maxDate) date = fallback.date;
+  const shift: ReportShift = !hasShifts
+    ? WHOLE_DAY
+    : isShift(sp.shift)
+      ? sp.shift
+      : typeof sp.date === "string"
+        ? "1st"
+        : (fallback.shift as Shift);
 
   const [allocRows, jobs, lines, trucks, drivers, trailers, clients, places, jobTypes, cargoTypes, cancelled, report, roadRows] = await Promise.all([
     supabase
@@ -113,7 +108,9 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
   );
   const ownAllocation = liveJobs.some((j) => j.slot === shift);
 
+  // Mombasa's shift reports are for shunting; the whole-day report elsewhere lists every allocated truck.
   const isShunting = (jobId: string) => {
+    if (!hasShifts) return true;
     const t = J.get(jobId)?.job_type_id;
     return !!(t && JT.get(t)?.is_shunting);
   };
@@ -205,8 +202,9 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
         canClose={can(profile, "shift.close")}
         canReopen={can(profile, "shift.reopen")}
         jobs={can(profile, "allocation.edit") && can(profile, "shift.enter") ? dayJobs : []}
+        shifts={shiftsFor(hasShifts)}
         allocationLabel={
-          liveJobs.length
+          hasShifts && liveJobs.length
             ? ownAllocation
               ? `${slotLabel(slot)} allocation`
               : `${slotLabel(slot)} allocation (no ${shift} shift allocation)`

@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AllocationReport, ShiftReport, ShiftTruckRow, TripLineRow } from "./reports";
-import { effectiveSlot, summaryText, type Shift, type Slot, type UnitType } from "./shift";
+import { effectiveSlot, shiftName, summaryText, type ReportShift, type Slot, type UnitType } from "./shift";
 import { roadDuring } from "./road";
 import { formatDate } from "./dates";
 import { nilReasonLabel } from "./allocation-changes";
@@ -147,7 +147,7 @@ export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: 
       remarks:
         [
           t.on_road ? `On the road: ${summaryText(t.road_trips ?? 0, t.road_units == null ? null : Number(t.road_units), t.unit_type as UnitType | null)}, counts when it arrives` : null,
-          t.arrived_at && t.started_date ? `Arrived, left ${formatDate(t.started_date)} ${t.started_shift} shift` : null,
+          t.arrived_at && t.started_date ? `Arrived, left ${formatDate(t.started_date)} ${shiftName(t.started_shift).toLowerCase()}` : null,
           nilReasonLabel(t.nil_reason),
           t.remarks,
         ]
@@ -167,7 +167,7 @@ export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: 
       dn: r.dn_or_gate_pass,
       container: r.container_no,
       weight: null,
-      remarks: `On the road since ${formatDate(r.started_date)} ${r.started_shift} shift${r.arrived_in ? `, arrived ${r.arrived_in}` : ""}`,
+      remarks: `On the road since ${formatDate(r.started_date)} ${shiftName(r.started_shift).toLowerCase()}${r.arrived_in ? `, arrived ${r.arrived_in}` : ""}`,
       onRoad: true,
     });
     byTruck.set(r.truck_id, list);
@@ -178,13 +178,15 @@ export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: 
   const live = day.jobs.filter((j) => j.status_id !== cancelled);
   const slot = effectiveSlot(
     live.map((j) => j.slot),
-    meta.shift as Shift,
+    meta.shift as ReportShift,
   );
   // Shift reports are for shunting: transport, yard and standby trucks are left out
   // (unless a line was reported for them anyway).
   const { data: types, error: te } = await sb.from("job_types").select("id").eq("is_shunting", true);
   if (te) throw new Error(te.message);
   const shunting = new Set((types ?? []).map((t) => t.id as string));
+  // the whole-day report (bases without shifts) lists every allocated truck
+  const everyTruck = meta.shift === "Day";
   const onList = new Set<string>();
   const groups = live
     .filter((j) => j.slot === slot)
@@ -192,7 +194,7 @@ export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: 
       const from = get(L.places, j.from_place_id);
       const to = get(L.places, j.to_place_id);
       const trucks: ShiftTruckRow[] = day.lines
-        .filter((l) => l.job_id === j.id && (shunting.has(j.job_type_id ?? "") || byTruck.has(l.truck_id)))
+        .filter((l) => l.job_id === j.id && (everyTruck || shunting.has(j.job_type_id ?? "") || byTruck.has(l.truck_id)))
         .map((l) => {
           onList.add(l.truck_id);
           return { plate: get(L.trucks, l.truck_id) ?? "?", driver: get(L.drivers, l.driver_id), lines: byTruck.get(l.truck_id) ?? [] };

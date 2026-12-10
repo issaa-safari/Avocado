@@ -13,6 +13,9 @@ import {
   summaryText,
   totals,
   tripsAndUnits,
+  shiftName,
+  shiftsFor,
+  shiftKey,
 } from "./shift";
 
 // 06/12/2026 in Nairobi (UTC+3)
@@ -107,5 +110,20 @@ describe("allocations per shift", () => {
   it("labels", () => {
     expect(slotLabel("day")).toBe("Whole day");
     expect(slotLabel("2nd")).toBe("2nd shift");
+  });
+});
+
+describe("whole-day shift report (bases without shifts)", () => {
+  it("Mombasa has 1st / 2nd / 3rd, other bases one report for the whole day", () => {
+    expect(shiftsFor(true)).toEqual(["1st", "2nd", "3rd"]);
+    expect(shiftsFor(false)).toEqual(["Day"]);
+    expect(shiftName("Day")).toBe("Whole day");
+    expect(shiftName("2nd")).toBe("2nd shift");
+    expect(effectiveSlot(["1st"], "Day")).toBe("day");
+    expect(isOvernight("Day")).toBe(false);
+  });
+  it("orders shifts across days", () => {
+    expect(shiftKey("2026-12-09", "3rd")).toBeLessThan(shiftKey("2026-12-10", "1st"));
+    expect(shiftKey("2026-12-10", "Day")).toBe(shiftKey("2026-12-10", "1st"));
   });
 });

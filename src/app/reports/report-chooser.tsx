@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { ReportPanel } from "@/components/report-panel";
 import { addDays, formatDate } from "@/lib/dates";
-import { SHIFTS, SLOTS, defaultShift, slotLabel, type Shift, type Slot } from "@/lib/shift";
+import { SHIFTS, SLOTS, WHOLE_DAY, defaultShift, shiftName, slotLabel, type Shift, type Slot } from "@/lib/shift";
 
 type Props = {
   today: string;
@@ -16,8 +16,8 @@ type Props = {
 };
 
 export function ReportChooser({ today, minDate, bases, canPickBase, defaultBase, canAllocation, shiftBases }: Props) {
-  // Shift reports are only for Mombasa shunting: staff at other bases don't get them.
-  const canShift = canPickBase ? shiftBases.length > 0 : shiftBases.includes(defaultBase);
+  // Every base has shift reports: 1st / 2nd / 3rd at Mombasa, one for the whole day elsewhere.
+  const canShift = true;
   const [kind, setKind] = useState<"allocation" | "shift">(canAllocation || !canShift ? "allocation" : "shift");
   const [date, setDate] = useState(today);
   const [shift, setShift] = useState<Shift>(() => defaultShift().shift);
@@ -26,20 +26,10 @@ export function ReportChooser({ today, minDate, bases, canPickBase, defaultBase,
   const [slot, setSlot] = useState<Slot>("day");
   const slotted = kind === "allocation" && shiftBases.includes(base);
   const kinds = (["allocation", "shift"] as const).filter((k) => (k === "allocation" ? canAllocation : canShift));
-  const baseChoices = kind === "shift" ? bases.filter((b) => shiftBases.includes(b.id)) : bases;
-
-  function pickKind(k: "allocation" | "shift") {
-    setKind(k);
-    if (k === "shift" && !shiftBases.includes(base) && shiftBases[0]) setBase(shiftBases[0]);
-  }
-
-  if (kinds.length === 0) {
-    return (
-      <div className="card mt-4">
-        <p className="text-sm text-slate-600">Shift reports are only for Mombasa shunting. There are no reports for your base.</p>
-      </div>
-    );
-  }
+  const baseChoices = bases;
+  const threeShifts = shiftBases.includes(base);
+  const reportShift = threeShifts ? shift : WHOLE_DAY;
+  const pickKind = setKind;
 
   return (
     <div className="mt-4">
@@ -94,7 +84,7 @@ export function ReportChooser({ today, minDate, bases, canPickBase, defaultBase,
             ))}
           </div>
         )}
-        {kind === "shift" && (
+        {kind === "shift" && threeShifts && (
           <div className="flex gap-1 overflow-x-auto" role="group" aria-label="Shift">
             {SHIFTS.map((s) => (
               <button
@@ -110,7 +100,7 @@ export function ReportChooser({ today, minDate, bases, canPickBase, defaultBase,
           </div>
         )}
         <p className="text-xs text-slate-500">
-          {kind === "allocation" ? (slotted && slot !== "day" ? `${slotLabel(slot)} allocation` : "Allocation") : `${shift} shift`} ·{" "}
+          {kind === "allocation" ? (slotted && slot !== "day" ? `${slotLabel(slot)} allocation` : "Allocation") : shiftName(reportShift)} ·{" "}
           {formatDate(date)}
           {canPickBase ? ` · ${bases.find((b) => b.id === base)?.label ?? base}` : ""}
         </p>
@@ -119,7 +109,7 @@ export function ReportChooser({ today, minDate, bases, canPickBase, defaultBase,
         kind={kind}
         date={date}
         base={base}
-        shift={kind === "shift" ? shift : slotted && slot !== "day" ? slot : undefined}
+        shift={kind === "shift" ? reportShift : slotted && slot !== "day" ? slot : undefined}
       />
     </div>
   );

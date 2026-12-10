@@ -12,6 +12,15 @@ export type UnitType = "containers" | "coils" | "bags";
 
 export const isShift = (s: unknown): s is Shift => typeof s === "string" && (SHIFTS as readonly string[]).includes(s);
 
+/** Bases without shifts (Nairobi, Naivasha) have one shift report for the whole day: shift "Day". */
+export const WHOLE_DAY = "Day" as const;
+export type ReportShift = Shift | typeof WHOLE_DAY;
+export const isReportShift = (s: unknown): s is ReportShift => isShift(s) || s === WHOLE_DAY;
+/** The shifts a base reports. */
+export const shiftsFor = (hasShifts: boolean): readonly ReportShift[] => (hasShifts ? SHIFTS : [WHOLE_DAY]);
+/** "1st shift", "Whole day" */
+export const shiftName = (s: string | null | undefined): string => (s === WHOLE_DAY ? "Whole day" : `${s} shift`);
+
 /** Hour of the day (0-23) in Nairobi. */
 export function nairobiHour(now: Date = new Date()): number {
   return Number(new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", hourCycle: "h23" }).format(now));
@@ -34,7 +43,7 @@ export function defaultShift(now: Date = new Date()): { date: string; shift: Shi
  * Its report belongs to the day the shift started (rule 7).
  */
 export const OVERNIGHT_SHIFTS: readonly Shift[] = ["3rd"];
-export const isOvernight = (s: Shift) => OVERNIGHT_SHIFTS.includes(s);
+export const isOvernight = (s: ReportShift) => (OVERNIGHT_SHIFTS as readonly string[]).includes(s);
 
 /**
  * Which allocation: the whole day's, or one shift's. Mombasa may allocate once for the day, or
@@ -51,8 +60,9 @@ const slotRank = (s: string) => (SLOTS as readonly string[]).indexOf(s);
  * allocation, else the whole day's, else the latest earlier shift's. `live` = slots of
  * that day that have a job that isn't cancelled.
  */
-export function effectiveSlot(live: Iterable<string>, shift: Shift): Slot {
+export function effectiveSlot(live: Iterable<string>, shift: ReportShift): Slot {
   const have = new Set(live);
+  if (shift === WHOLE_DAY) return "day";
   if (have.has(shift)) return shift;
   if (have.has("day")) return "day";
   const earlier = SHIFTS.filter((s) => have.has(s) && slotRank(s) < slotRank(shift));
@@ -138,7 +148,7 @@ export type TripLinePayload = {
 export type TripSavePayload = {
   date: string;
   base_id: string;
-  shift: Shift;
+  shift: ReportShift;
   truck_id: string;
   confirm_containers: string[];
   lines: TripLinePayload[];

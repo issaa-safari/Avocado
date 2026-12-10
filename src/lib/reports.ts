@@ -1,7 +1,7 @@
 // Report data shapes and the WhatsApp text. Shared by the PDF builder, the
 // server action and the tests. No server-only imports here.
 import { formatDate, formatDateTime } from "./dates";
-import { summaryText, type UnitType } from "./shift";
+import { shiftName, summaryText, type UnitType } from "./shift";
 
 export type ReportKind = "allocation" | "shift";
 
@@ -107,12 +107,12 @@ export function dayLabel(iso: string): string {
 export function reportTitle(r: Report): string {
   return r.kind === "allocation"
     ? `${r.base.name} ${r.shift ? `${r.shift} shift ` : ""}allocation ${formatDate(r.date)}`
-    : `${r.base.name} ${r.shift} shift report ${formatDate(r.date)}`;
+    : `${r.base.name} ${shiftName(r.shift).toLowerCase()} report ${formatDate(r.date)}`;
 }
 
 /** "AutoTrucks-Mombasa-allocation-2026-12-06.pdf" */
 export function reportFileName(r: Report): string {
-  const what = r.kind === "allocation" ? (r.shift ? `${r.shift}-shift-allocation` : "allocation") : `${r.shift}-shift`;
+  const what = r.kind === "allocation" ? (r.shift ? `${r.shift}-shift-allocation` : "allocation") : (r.shift === "Day" ? "whole-day" : `${r.shift}-shift`);
   const parts = ["AutoTrucks", r.base.name, what, r.date];
   return parts.join("-").replace(/[^A-Za-z0-9-]+/g, "") + ".pdf";
 }
@@ -165,7 +165,7 @@ function truckLine(t: ShiftTruckRow): string {
 }
 
 export function shiftText(r: ShiftReport, link?: string): string {
-  const out: string[] = [`*AUTO TRUCKS – ${r.base.name.toUpperCase()} SHIFT REPORT*`, `*${dayLabel(r.date)} · ${r.shift} shift*`];
+  const out: string[] = [`*AUTO TRUCKS – ${r.base.name.toUpperCase()} SHIFT REPORT*`, `*${dayLabel(r.date)} · ${shiftName(r.shift)}*`];
   for (const g of r.groups) {
     out.push("", `*${g.title}*${g.route ? ` (${g.route})` : ""}`);
     for (const t of g.trucks) out.push(truckLine(t));

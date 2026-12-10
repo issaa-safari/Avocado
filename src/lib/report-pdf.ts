@@ -13,6 +13,7 @@ import {
   type ShiftReport,
   type ShiftTruckRow,
 } from "./reports";
+import { shiftName } from "./shift";
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 36; // margin
@@ -297,7 +298,7 @@ function shiftRows(trucks: ShiftTruckRow[]) {
 
 export async function shiftPdf(r: ShiftReport): Promise<Uint8Array> {
   const w = await start(r);
-  w.banner(`${r.base.name} shift report`, `${dayLabel(r.date)}  |  ${r.shift} shift`, generatedLine(r));
+  w.banner(`${r.base.name} shift report`, `${dayLabel(r.date)}  |  ${shiftName(r.shift)}`, generatedLine(r));
   const tot = shiftTotals(r);
   const figures: [string, string][] = [
     ["Trips", String(tot.trips)],

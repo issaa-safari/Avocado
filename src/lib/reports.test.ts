@@ -5,6 +5,7 @@ import {
   allocationText,
   dayLabel,
   reportFileName,
+  reportTitle,
   shiftText,
   shiftTotals,
   type AllocationReport,
@@ -119,6 +120,10 @@ describe("WhatsApp text", () => {
     expect(dayLabel("2026-12-07")).toBe("Mon 07/12/2026");
     expect(reportFileName(alloc)).toBe("AutoTrucks-Mombasa-allocation-2026-12-06.pdf");
     expect(reportFileName(shift)).toBe("AutoTrucks-Mombasa-3rd-shift-2026-12-06.pdf");
+    const nbi = { ...shift, base: { id: "nairobi", name: "Nairobi" }, shift: "Day" };
+    expect(reportFileName(nbi)).toBe("AutoTrucks-Nairobi-whole-day-2026-12-06.pdf");
+    expect(reportTitle(nbi)).toBe("Nairobi whole day report 06/12/2026");
+    expect(reportTitle(shift)).toBe("Mombasa 3rd shift report 06/12/2026");
   });
 });
 

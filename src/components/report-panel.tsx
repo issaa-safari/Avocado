@@ -105,7 +105,7 @@ export function ReportPanel({ kind, date, base, shift, dirty, highlight }: Props
       {state !== "ready" && (
         <>
           <p className="mt-1 text-sm text-slate-600">
-            Make the PDF {kind === "allocation" ? "of this allocation" : `of the ${shift} shift`} and send it to the WhatsApp group.
+            Make the PDF {kind === "allocation" ? "of this allocation" : shift === "Day" ? "of the whole-day report" : `of the ${shift} shift`} and send it to the WhatsApp group.
           </p>
           {dirty && (
             <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
