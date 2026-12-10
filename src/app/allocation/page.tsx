@@ -93,13 +93,12 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    // the day before, to copy (staff only see yesterday onwards; RLS decides)
+    // yesterday's and today's allocations, to copy from (staff only see yesterday onwards; RLS decides)
     supabase
       .from("allocation_jobs")
-      .select("job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, allocation_trucks(truck_id, trailer_id, driver_id, remarks, status, created_at)")
-      .eq("date", prevDate)
+      .select("date, slot, job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, allocation_trucks(truck_id, trailer_id, driver_id, remarks, status, created_at)")
+      .in("date", [prevDate, date])
       .eq("base_id", base)
-      .eq("slot", "day")
       .order("created_at"),
   ]);
 
@@ -172,13 +171,27 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
   const slotJobIds = new Set((jobs.data ?? []).map((j) => j.id));
   const changes = ((changeRows.data ?? []) as LoggedChange[]).filter((c) => slotJobIds.has(c.job_id));
   const allocatedId = master.statuses.find((s) => s.label === "Allocated")?.id ?? null;
-  // a new shift's allocation starts empty; only the whole day offers yesterday's
-  const copyJobs: JobDraft[] = (slot === "day" ? (prevJobs.data ?? []) : [])
-    .filter((j) => j.status_id !== cancelled)
+  // A new allocation starts empty, with a button to copy the one before it.
+  const copySource = copySources(slot, hasShifts)
+    .map(([back, sl]) => {
+      const d = back ? prevDate : date;
+      const list = (prevJobs.data ?? []).filter(
+        (j) => j.date === d && j.slot === sl && j.status_id !== cancelled && (j.allocation_trucks ?? []).some((t) => t.status === "active"),
+      );
+      return { back, sl, d, list };
+    })
+    .find((c) => c.list.length);
+  const copyLabel = copySource
+    ? copySource.back
+      ? `${formatDate(copySource.d)}'s ${copySource.sl === "day" ? "allocation" : `${copySource.sl} shift allocation`}`
+      : `the ${copySource.sl === "day" ? "whole-day" : `${copySource.sl} shift`} allocation`
+    : "";
+  const copyJobs: JobDraft[] = (copySource?.list ?? [])
     .map((j) => ({
       key: newKey(),
       job_type_id: j.job_type_id,
-      status_id: allocatedId,
+      // the same day keeps each job's status (On Way stays On Way); a new day starts Allocated
+      status_id: copySource?.back ? allocatedId : j.status_id,
       client_id: j.client_id,
       vessel: j.vessel ?? "",
       cargo_type_id: j.cargo_type_id,
@@ -217,8 +230,26 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
         changes={changes}
         saved={saveRow.data ? { at: saveRow.data.saved_at, by: saveRow.data.saved_by_name } : null}
         lastSharedAt={lastReport.data?.created_at ?? null}
-        copyFrom={copyJobs.length ? { label: `${formatDate(prevDate)}'s allocation`, jobs: copyJobs } : undefined}
+        copyFrom={copyJobs.length ? { label: copyLabel, jobs: copyJobs } : undefined}
       />
     </>
   );
+}
+
+/**
+ * Where a new allocation can be copied from, nearest first: [from yesterday?, slot].
+ * A shift copies the shift before it (the 1st copies last night's 3rd); the whole day copies yesterday.
+ */
+function copySources(slot: Slot, hasShifts: boolean): [boolean, Slot][] {
+  const yesterday: [boolean, Slot][] = [[true, "day"], ...(hasShifts ? ([[true, "3rd"], [true, "2nd"], [true, "1st"]] as [boolean, Slot][]) : [])];
+  switch (slot) {
+    case "3rd":
+      return [[false, "2nd"], [false, "1st"], [false, "day"]];
+    case "2nd":
+      return [[false, "1st"], [false, "day"]];
+    case "1st":
+      return [[false, "day"], [true, "3rd"], [true, "2nd"], [true, "1st"], [true, "day"]];
+    default:
+      return yesterday;
+  }
 }

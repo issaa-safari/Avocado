@@ -250,6 +250,19 @@ try {
     await shot("alloc-09-shift-works-to");
   });
 
+  await step("the 3rd shift copies the 2nd shift allocation, statuses and all, in one tap", async () => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi" }).format(new Date());
+    await page.goto(`${BASE}/allocation?date=${today}&slot=3rd`);
+    await page.getByText("Start from the 2nd shift allocation and change only what is different.").waitFor();
+    await page.getByRole("button", { name: "Copy the 2nd shift allocation (1 job, 1 truck)" }).click();
+    const job1 = page.getByRole("region", { name: "Job 1" });
+    assert.equal(await job1.getByLabel("Truck", { exact: true }).inputValue(), "KDX563S");
+    await page.getByRole("button", { name: "Save allocation" }).click();
+    await page.getByText("Saved ✓ 1 job, 1 truck").waitFor();
+    await page.getByRole("group", { name: "Allocation for" }).getByRole("button", { name: /^3rd/ }).getByText("✓").waitFor();
+    await shot("alloc-10-copy-shift");
+  });
+
   console.log(`\n${passed} allocation e2e checks passed`);
 } catch (e) {
   await shot("alloc-failure");

@@ -2,6 +2,13 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Copy the previous shift's allocation (10/12/2026)
+
+### Added
+- **A new shift allocation offers to copy the one before it**, e.g. *Copy the 1st shift allocation (5 jobs, 30 trucks)*
+  on the 2nd shift. The 1st shift copies today's whole-day allocation, else last night's 3rd shift. Copies within the
+  same day keep each job's status (On Way stays On Way); copies from yesterday start as Allocated. Change only what moved.
+
 ## Whole-day shift report for Nairobi and Naivasha (10/12/2026)
 
 ### Changed

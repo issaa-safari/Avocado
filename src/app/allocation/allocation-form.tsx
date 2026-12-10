@@ -369,7 +369,7 @@ export function AllocationForm(props: Props) {
       )}
       {props.copyFrom && !initialJobs.length && !dirty.current && (
         <div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-sm">
-          <p>Most days repeat. Start from {props.copyFrom.label} and change what is different.</p>
+          <p>Start from {props.copyFrom.label} and change only what is different.</p>
           <button
             type="button"
             className="btn-secondary mt-2 w-full"
