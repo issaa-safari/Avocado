@@ -55,3 +55,6 @@ supabase/.branches
 
 # local screenshots
 /preview
+
+# Report PDFs downloaded from the live app (business data, not code)
+/reports-pdf/
