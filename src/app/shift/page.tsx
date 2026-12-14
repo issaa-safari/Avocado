@@ -69,7 +69,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
       .eq("date", date)
       .eq("base_id", base),
     supabase.from("trip_lines").select(TRIP_LINE_COLUMNS).eq("date", date).eq("base_id", base).eq("shift", shift).order("created_at"),
-    supabase.from("trucks").select("id, plate, base_id").eq("active", true).is("merged_into_id", null).order("plate"),
+    supabase.from("trucks").select("id, plate, base_id, wialon_unit_id").eq("active", true).is("merged_into_id", null).order("plate"),
     supabase.from("drivers").select("id, full_name"),
     supabase.from("trailers").select("id, plate"),
     supabase.from("clients").select("id, name"),
@@ -140,6 +140,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
         route: from || to ? `${from ?? "?"} → ${to ?? "?"}` : null,
         cargo: cargo?.name ?? null,
         unit_type: (cargo?.default_unit_type as UnitType | null) ?? null,
+        gps: !!allTrucks.get(a.truck_id)?.wialon_unit_id,
       };
     });
 
@@ -163,6 +164,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
       route: null,
       cargo: null,
       unit_type: saved[id]?.[0]?.unit_type ?? road.find((t) => t.truck_id === id)?.unit_type ?? null,
+      gps: !!allTrucks.get(id)?.wialon_unit_id,
     }))
     .sort((a, b) => a.plate.localeCompare(b.plate));
 
@@ -210,7 +212,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
               : `${slotLabel(slot)} allocation (no ${shift} shift allocation)`
             : null
         }
-        fleet={(trucks.data ?? []).map((t) => ({ id: t.id, label: t.plate, base: baseName(t.base_id) ?? null }))}
+        fleet={(trucks.data ?? []).map((t) => ({ id: t.id, label: t.plate, base: baseName(t.base_id) ?? null, gps: !!t.wialon_unit_id }))}
       />
     </>
   );

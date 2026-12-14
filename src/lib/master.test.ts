@@ -12,7 +12,14 @@ describe("checking what the admin typed", () => {
   it("tidies plates", () => {
     expect(parseMaster("truck", form({ name: "kdx 566 s", base_id: "mombasa", ownership: "hired" }), BASES)).toEqual({
       ok: true,
-      values: { plate: "KDX566S", base_id: "mombasa", type: "other", ownership: "hired", usual_driver_id: null, usual_trailer_id: null },
+      values: { plate: "KDX566S", base_id: "mombasa", type: "other", ownership: "hired", usual_driver_id: null, usual_trailer_id: null, wialon_unit_id: null },
+    });
+    // the GPS unit: Wialon's number, spaces dropped
+    const gps = parseMaster("truck", form({ name: "KDX573R", wialon_unit_id: " 30218 417 " }), BASES);
+    expect(gps.ok && gps.values.wialon_unit_id).toBe("30218417");
+    expect(parseMaster("truck", form({ name: "KDX573R", wialon_unit_id: "unit 5" }), BASES)).toEqual({
+      ok: false,
+      error: "The GPS unit ID is the number from Wialon, e.g. 30660269.",
     });
     expect(parseMaster("trailer", form({ name: "z" }), BASES)).toEqual({ ok: false, error: "Type the plate, e.g. KDX566S." });
   });
@@ -46,6 +53,9 @@ describe("likely duplicates", () => {
 });
 
 it("explains database errors", () => {
+  expect(friendlyMasterError('duplicate key value violates unique constraint "trucks_wialon_unit_uniq"', listFor("truck"))).toBe(
+    "That GPS unit is already linked to another truck.",
+  );
   expect(friendlyMasterError("duplicate key value violates unique constraint", listFor("client"))).toBe(
     "There is already a client called that. Merge the two instead.",
   );

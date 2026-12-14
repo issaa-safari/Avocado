@@ -1,4 +1,5 @@
 "use client";
+import { NoGps } from "@/components/no-gps";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Combobox, type ComboOption } from "@/components/combobox";
@@ -40,6 +41,8 @@ export type ShiftTruck = {
   route: string | null;
   cargo: string | null;
   unit_type: UnitType | null;
+  /** linked to a GPS unit in Wialon */
+  gps?: boolean;
 };
 
 export type ShiftStatus = {
@@ -69,7 +72,7 @@ type Props = {
   saved: Record<string, SavedTripLine[]>;
   /** trips that left in an earlier shift and are still on the road */
   road: RoadTrip[];
-  fleet: { id: string; label: string; base: string | null }[];
+  fleet: { id: string; label: string; base: string | null; gps?: boolean }[];
   /** the shift report's open / closed state (null = nothing saved yet) */
   status: ShiftStatus | null;
   /** permission "Enter trips" (else the report is read-only here) */
@@ -331,6 +334,7 @@ export function ShiftForm(props: Props) {
       route: null,
       cargo: null,
       unit_type: null,
+      gps: "gps" in t ? t.gps : false,
     };
     setExtra((x) => [...x, card]);
     setEdits((e) => ({ ...e, [t.id]: [emptyTripLine(null)] }));
@@ -576,7 +580,10 @@ export function ShiftForm(props: Props) {
                   onClick={() => setOpen(isOpen ? null : t.truck_id)}
                 >
                   <span className="min-w-0">
-                    <span className="block text-lg font-bold tracking-wide">{t.plate}</span>
+                    <span className="block text-lg font-bold tracking-wide">
+                      {t.plate}
+                      <NoGps show={!t.gps} />
+                    </span>
                     {t.allocation_truck_id ? (
                       <span className="block text-sm text-slate-600">
                         {[t.driver, t.trailer].filter(Boolean).join(" · ") || "No driver entered"}

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
 import { ColumnChart, RankChart } from "@/components/charts";
+import { NoGps } from "@/components/no-gps";
 import { requirePerm } from "@/lib/auth";
 import {
   FLAGS,
@@ -49,10 +50,12 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const base = (bases ?? []).find((b) => b.id === sp.base)?.id ?? null;
   const baseName = (id: string | null) => (bases ?? []).find((b) => b.id === id)?.name ?? id ?? "";
 
-  const [fleet, trends] = await Promise.all([
+  const [fleet, trends, noGpsRows] = await Promise.all([
     supabase.rpc("fleet_status", { p_date: date, p_base: base }),
     supabase.rpc("dashboard_trends", { p_from: rangeStart(date, range), p_to: date, p_base: base }),
+    supabase.from("trucks").select("id").is("wialon_unit_id", null),
   ]);
+  const noGps = new Set((noGpsRows.data ?? []).map((r) => r.id as string));
   const error = fleet.error?.message ?? trends.error?.message;
   const rows = (fleet.data ?? []) as FleetRow[];
   const t = (trends.data ?? { days: [], trucks: [], clients: [] }) as Trends;
@@ -188,6 +191,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                         <Link href={`/history?truck=${r.plate}&from=${date}&to=${date}`} className="font-semibold text-brand-700">
                           {r.plate}
                         </Link>
+                        <NoGps show={noGps.has(r.truck_id)} />
                         <span className="block text-xs text-slate-500">
                           {baseName(r.alloc_base_id ?? r.truck_base_id)}
                           {r.alloc_base_id && r.truck_base_id && r.alloc_base_id !== r.truck_base_id ? ` (from ${baseName(r.truck_base_id)})` : ""}

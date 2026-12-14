@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Combobox, type ComboOption } from "@/components/combobox";
 import { ReasonPicker } from "@/components/reason-picker";
 import { ReportPanel } from "@/components/report-panel";
+import { NoGps } from "@/components/no-gps";
 import { buildPayload, type JobDraft, type LineDraft, type SaveError } from "@/lib/allocation";
 import {
   CHANGE_REASONS,
@@ -196,6 +197,7 @@ export function SavedView(props: Props) {
                   <li key={l.key} className="flex flex-wrap items-center justify-between gap-2 p-3" aria-label={name(master.trucks, l.truck_id)}>
                     <div>
                       <span className="font-semibold">{name(master.trucks, l.truck_id)}</span>
+                      <NoGps show={!master.trucks.find((t) => t.id === l.truck_id)?.gps} />
                       {" / "}
                       {name(master.trailers, l.trailer_id) ?? <span className="text-amber-800">no trailer</span>}
                       {" – "}

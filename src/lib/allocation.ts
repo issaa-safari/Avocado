@@ -1,7 +1,13 @@
 // Types shared by the allocation page (server) and form (browser).
 
 export type Option = { id: string; label: string };
-export type TruckOption = Option & { base_id: string | null; usual_driver_id: string | null; usual_trailer_id: string | null };
+export type TruckOption = Option & {
+  base_id: string | null;
+  usual_driver_id: string | null;
+  usual_trailer_id: string | null;
+  /** linked to a GPS unit in Wialon (missing = no) */
+  gps?: boolean;
+};
 export type DriverOption = Option & { first_name_only: boolean };
 
 export type MasterData = {

@@ -96,6 +96,19 @@ function Fields({ list, row, bases, drivers, trailers }: Omit<Props, "rows" | "i
             <input type="hidden" name="usual_trailer_id" value={trailer ?? ""} />
             <Combobox label="Usual trailer" options={trailers} value={trailer} onChange={setTrailer} compact />
           </div>
+          <div>
+            <label className="label" htmlFor="wialon_unit_id">
+              GPS unit (Wialon ID)
+            </label>
+            <input
+              id="wialon_unit_id"
+              name="wialon_unit_id"
+              className="input"
+              inputMode="numeric"
+              defaultValue={row?.wialon_unit_id ?? ""}
+              placeholder="Empty = No GPS"
+            />
+          </div>
         </>
       )}
       {list.kind === "trailer" && (
@@ -324,11 +337,15 @@ export function MasterEditor({ list, rows, bases, drivers, trailers, initialRevi
                       {r.first_name_only && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">First name only</span>}
                       {!r.active && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-700">Hidden</span>}
                       {r.ownership === "hired" && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">Hired</span>}
+                      {list.kind === "truck" && !r.wialon_unit_id && (
+                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700">No GPS</span>
+                      )}
                     </span>
                     <span className="block text-xs text-slate-500">
                       {[
                         baseName(r.base_id),
                         r.type && list.kind === "truck" ? r.type.replace("_", " ") : r.type,
+                        r.wialon_unit_id ? `GPS unit ${r.wialon_unit_id}` : null,
                         r.usual_driver_id ? `Usually ${drivers.find((d) => d.id === r.usual_driver_id)?.label ?? "?"}` : null,
                         r.phone,
                         r.default_unit_type ? `Counted in ${r.default_unit_type}` : null,

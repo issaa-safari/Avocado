@@ -56,7 +56,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
 
   const prevDate = addDays(date, -1);
   const [trucks, trailers, drivers, clients, places, jobTypes, cargoTypes, statuses, jobs, busyRows, changeRows, saveRow, lastReport, prevJobs] = await Promise.all([
-    supabase.from("trucks").select("id, plate, base_id, usual_driver_id, usual_trailer_id").eq("active", true).is("merged_into_id", null).order("plate"),
+    supabase.from("trucks").select("id, plate, base_id, usual_driver_id, usual_trailer_id, wialon_unit_id").eq("active", true).is("merged_into_id", null).order("plate"),
     supabase.from("trailers").select("id, plate").eq("active", true).is("merged_into_id", null).order("plate"),
     supabase.from("drivers").select("id, full_name, first_name_only").eq("active", true).is("merged_into_id", null).order("full_name"),
     supabase.from("clients").select("id, name").eq("active", true).is("merged_into_id", null).order("name"),
@@ -109,6 +109,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
       base_id: t.base_id,
       usual_driver_id: t.usual_driver_id,
       usual_trailer_id: t.usual_trailer_id,
+      gps: !!t.wialon_unit_id,
     })),
     trailers: (trailers.data ?? []).map((t) => ({ id: t.id, label: t.plate })),
     drivers: (drivers.data ?? []).map((d) => ({ id: d.id, label: d.full_name, first_name_only: d.first_name_only })),

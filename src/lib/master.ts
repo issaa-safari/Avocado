@@ -28,7 +28,7 @@ export const listFor = (k: unknown): MasterList => LISTS.find((l) => l.kind === 
 
 /** Columns read for each list. */
 export const SELECT: Record<MasterKind, string> = {
-  truck: "id, plate, base_id, type, ownership, usual_driver_id, usual_trailer_id, active, added_by_staff, merged_into_id, created_at",
+  truck: "id, plate, base_id, type, ownership, usual_driver_id, usual_trailer_id, wialon_unit_id, active, added_by_staff, merged_into_id, created_at",
   trailer: "id, plate, type, active, added_by_staff, merged_into_id, created_at",
   driver: "id, full_name, phone, licence_no, base_id, first_name_only, active, added_by_staff, merged_into_id, created_at",
   client: "id, name, active, added_by_staff, merged_into_id, created_at",
@@ -48,6 +48,8 @@ export type MasterRow = {
   ownership?: string | null;
   usual_driver_id?: string | null;
   usual_trailer_id?: string | null;
+  /** GPS unit in Wialon (trucks) */
+  wialon_unit_id?: string | null;
   phone?: string | null;
   licence_no?: string | null;
   first_name_only?: boolean;
@@ -84,12 +86,15 @@ export function parseMaster(kind: MasterKind, form: FormData, bases: string[]): 
       const own = text(form, "ownership") || "own";
       if (!["flatbed", "coil_carrier", "other"].includes(type)) return { ok: false, error: "Choose a truck type." };
       if (!["own", "hired"].includes(own)) return { ok: false, error: "Choose own or hired." };
+      const unit = text(form, "wialon_unit_id").replace(/\s+/g, "");
+      if (unit && !/^[0-9]{1,12}$/.test(unit)) return { ok: false, error: "The GPS unit ID is the number from Wialon, e.g. 30660269." };
       Object.assign(values, {
         base_id: orNull(base),
         type,
         ownership: own,
         usual_driver_id: orNull(text(form, "usual_driver_id")),
         usual_trailer_id: orNull(text(form, "usual_trailer_id")),
+        wialon_unit_id: orNull(unit),
       });
       break;
     }
@@ -139,6 +144,7 @@ export function likelyDuplicates(name: string, others: { id: string; name: strin
 
 /** A database error in words an admin can act on. */
 export function friendlyMasterError(msg: string, list: MasterList): string {
+  if (/trucks_wialon_unit_uniq/.test(msg)) return "That GPS unit is already linked to another truck.";
   if (/duplicate key|unique/i.test(msg)) return `There is already a ${list.one} called that. Merge the two instead.`;
   if (/check constraint/i.test(msg)) return "Something typed isn't allowed. Check the fields.";
   return msg;

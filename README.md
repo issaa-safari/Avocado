@@ -80,6 +80,8 @@ entered stays in the history. Tick it again to let them back in.
    copies the whole day, else last night's 3rd). Same-day copies keep each job's status.
    Each truck has its own status (e.g. **Arrived** while the job is On Way): pick it under the truck on the saved
    allocation. Changing the job's status sets it for all its trucks.
+   A **No GPS** badge marks a truck not linked to a GPS unit in Wialon; set the unit in Master data → Trucks
+   (*GPS unit (Wialon ID)*).
    **Mombasa: whole day or per shift.** Tap **Whole day** for one allocation for the day, or **1st / 2nd / 3rd** to
    allocate before each shift (allocation → shift report → allocation → shift report). A shift's allocation starts
    empty. A ✓ shows which allocations the day already has. A shift without its own allocation works to the whole

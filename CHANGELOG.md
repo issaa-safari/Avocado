@@ -2,6 +2,16 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## GPS phase 1: trucks linked to Wialon (14/12/2026)
+
+### Added
+- 81 trucks are linked to their GPS unit in Wialon (`trucks.wialon_unit_id`, from Operations' list).
+  One unit per truck (`trucks_wialon_unit_uniq`); the ID must be Wialon's number.
+- **No GPS** badge next to a truck with no unit: allocation (form and saved view), shift report cards,
+  dashboard and Master data.
+- Master data → Trucks: a **GPS unit (Wialon ID)** field, and the unit shown under each truck.
+- Not linked yet (no unit in the list): KDK118K, KDK679K, KDV650V, KDV652V, KDV653V, KDV654V, KDW573R, KDX574R.
+
 ## A status for each truck (10/12/2026)
 
 ### Added

@@ -18,6 +18,7 @@ import { formatDateTime } from "@/lib/dates";
 import { ReasonPicker } from "@/components/reason-picker";
 import { CHANGE_REASONS, changesNeedingReason, countText, reasonProblems, type PendingChange, type Reasons } from "@/lib/allocation-changes";
 import { addMaster, saveAllocations } from "./actions";
+import { NoGps } from "@/components/no-gps";
 
 type Props = {
   date: string;
@@ -532,7 +533,10 @@ export function AllocationForm(props: Props) {
                   return (
                     <li key={line.key} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
                       <div className="mb-2 flex items-center justify-between text-sm">
-                        <span className="font-semibold text-slate-600">Truck {li + 1}</span>
+                        <span className="font-semibold text-slate-600">
+                          Truck {li + 1}
+                          <NoGps show={!!line.truck_id && !master.trucks.find((t) => t.id === line.truck_id)?.gps} />
+                        </span>
                         <button
                           type="button"
                           className="text-red-700"
