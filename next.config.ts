@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
     },
   },
   poweredByHeader: false,
+  // One ID per release (the deploy's git commit). A screen left open from an older release then
+  // reloads itself on the next tap instead of failing to open the page (version skew protection).
+  deploymentId: process.env.GITHUB_SHA?.slice(0, 12) || undefined,
   async headers() {
     return [
       {
