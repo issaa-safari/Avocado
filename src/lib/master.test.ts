@@ -29,6 +29,8 @@ describe("checking what the admin typed", () => {
       values: { full_name: "Charles Lejo", phone: "0712", licence_no: null, base_id: null },
     });
     expect(parseMaster("client", form({ name: " " }), BASES)).toEqual({ ok: false, error: "Type the name." });
+    expect(parseMaster("client", form({ name: "Roofings", free_hours: "4,5" }), BASES)).toEqual({ ok: true, values: { name: "Roofings", free_hours: "4.5" } });
+    expect(parseMaster("client", form({ name: "Roofings", free_hours: "lots" }), BASES)).toMatchObject({ ok: false });
     expect(parseMaster("driver", form({ name: "A B", base_id: "kampala" }), BASES)).toEqual({ ok: false, error: "Choose a base from the list." });
     expect(parseMaster("cargo_type", form({ name: "Coils", default_unit_type: "coils" }), BASES)).toEqual({
       ok: true,

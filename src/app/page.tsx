@@ -14,6 +14,7 @@ const TILES: Tile[] = [
   { title: "Shift report", text: "Trips per truck: per shift at Mombasa, whole day elsewhere", href: "/shift", perms: ["shift.enter", "shift.close", "shift.reopen"] },
   { title: "Reports", text: "PDF and WhatsApp share", href: "/reports", perms: ["reports"] },
   { title: "Dashboard", text: "Fleet status, flags and trends", href: "/dashboard", perms: ["dashboard"] },
+  { title: "Control", text: "GPS checks: moving without allocation, speeding, long stops, waiting time", href: "/control", perms: ["dashboard", "users"] },
   { title: "History", text: "Search past trips and allocations, download Excel / CSV", href: "/history", perms: ["history"] },
 ];
 

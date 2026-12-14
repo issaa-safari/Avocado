@@ -5,6 +5,8 @@ import type { BusyEntry, JobDraft, MasterData, Option } from "@/lib/allocation";
 import type { LoggedChange } from "@/lib/allocation-changes";
 import { formatDate } from "@/lib/dates";
 import { SLOTS, slotLabel, type Slot } from "@/lib/shift";
+import { GpsFlagsPanel, type AllocationGpsFlags } from "@/components/gps";
+import type { GpsInfo } from "@/lib/gps";
 import { AllocationForm } from "./allocation-form";
 import { SavedView } from "./saved-view";
 
@@ -34,6 +36,10 @@ export type ScreenProps = {
   /** when the allocation PDF was last made for this day (null = never) */
   lastSharedAt: string | null;
   copyFrom?: { label: string; jobs: JobDraft[] };
+  /** GPS per truck id: km that day, last position today */
+  gps?: Record<string, GpsInfo>;
+  gpsFlags?: AllocationGpsFlags;
+  gpsUpdated?: string | null;
 };
 
 const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" });
@@ -116,6 +122,8 @@ export function AllocationScreen(props: ScreenProps) {
         {props.slots ? ` · ${slotLabel(props.slot)}` : ""}
         {props.date === props.today ? " · today" : ""}
       </p>
+
+      {props.gpsFlags && props.date <= props.today && <GpsFlagsPanel flags={props.gpsFlags} updatedLabel={props.gpsUpdated ?? null} />}
 
       {!props.canEdit && !hasSaved ? (
         <p className="card mt-4 text-slate-600">No allocation saved for this day yet.</p>

@@ -19,6 +19,8 @@ import { ReasonPicker } from "@/components/reason-picker";
 import { CHANGE_REASONS, changesNeedingReason, countText, reasonProblems, type PendingChange, type Reasons } from "@/lib/allocation-changes";
 import { addMaster, saveAllocations } from "./actions";
 import { NoGps } from "@/components/no-gps";
+import { GpsLine } from "@/components/gps";
+import type { GpsInfo } from "@/lib/gps";
 
 type Props = {
   date: string;
@@ -39,6 +41,7 @@ type Props = {
   onCancel?: () => void;
   /** offered when the day is empty: copy the day before */
   copyFrom?: { label: string; jobs: JobDraft[] };
+  gps?: Record<string, GpsInfo>;
 };
 
 type AddDialog = {
@@ -536,6 +539,7 @@ export function AllocationForm(props: Props) {
                         <span className="font-semibold text-slate-600">
                           Truck {li + 1}
                           <NoGps show={!!line.truck_id && !master.trucks.find((t) => t.id === line.truck_id)?.gps} />
+                          {line.truck_id && <GpsLine info={props.gps?.[line.truck_id]} isToday={date === props.today} />}
                         </span>
                         <button
                           type="button"

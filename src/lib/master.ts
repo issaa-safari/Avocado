@@ -31,7 +31,7 @@ export const SELECT: Record<MasterKind, string> = {
   truck: "id, plate, base_id, type, ownership, usual_driver_id, usual_trailer_id, wialon_unit_id, active, added_by_staff, merged_into_id, created_at",
   trailer: "id, plate, type, active, added_by_staff, merged_into_id, created_at",
   driver: "id, full_name, phone, licence_no, base_id, first_name_only, active, added_by_staff, merged_into_id, created_at",
-  client: "id, name, active, added_by_staff, merged_into_id, created_at",
+  client: "id, name, free_hours, active, added_by_staff, merged_into_id, created_at",
   place: "id, name, active, added_by_staff, merged_into_id, created_at",
   cargo_type: "id, name, default_unit_type, active, added_by_staff, merged_into_id, created_at",
 };
@@ -54,6 +54,8 @@ export type MasterRow = {
   licence_no?: string | null;
   first_name_only?: boolean;
   default_unit_type?: string | null;
+  /** clients: hours at the customer before waiting time counts */
+  free_hours?: number | string | null;
 };
 
 type Parsed = { ok: true; values: Record<string, string | null> } | { ok: false; error: string };
@@ -104,6 +106,15 @@ export function parseMaster(kind: MasterKind, form: FormData, bases: string[]): 
     case "driver":
       Object.assign(values, { phone: orNull(text(form, "phone")), licence_no: orNull(text(form, "licence_no")), base_id: orNull(base) });
       break;
+    case "client": {
+      const raw = text(form, "free_hours").replace(",", ".");
+      if (raw) {
+        const h = Number(raw);
+        if (!Number.isFinite(h) || h < 0 || h > 240) return { ok: false, error: "Free hours: a number of hours, e.g. 3 or 4.5." };
+        values.free_hours = String(Math.round(h * 100) / 100);
+      }
+      break;
+    }
     case "cargo_type": {
       const u = text(form, "default_unit_type");
       if (u && !["containers", "coils", "bags"].includes(u)) return { ok: false, error: "Choose how it is counted." };

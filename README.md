@@ -202,6 +202,27 @@ Home → **History**. Choose **Trips** (shift reports) or **Allocations**, the d
 client or a DN / gate pass / container number. The newest 200 rows show on screen; **Download Excel** or
 **Download CSV** gets every matching row (up to a year at a time). Dates are dd/mm/yyyy in both.
 
+### GPS (Wialon) and the Control page
+
+GPS comes from Wialon by itself: positions every 15 minutes, today's km, site visits, speeding and long stops
+every hour, and the whole of yesterday again at 00:30. Nothing to type.
+
+- **Allocation**: under each truck, km that day and (today) where it was last seen, with a map link. A yellow box
+  warns of trucks **allocated but not moving** (under 2 km, from 12:00) and trucks **moving with no allocation**
+  (over 20 km).
+- **Shift report**: each truck shows the GPS sites it was at during the shift. A trip on the road shows where GPS
+  saw it arrive, to help decide when to tap **Arrived**.
+- **Control** (home screen, for managers and admins): per base and day — waiting time exceeded, moved with no
+  allocation, allocated and didn't move, tracker silent over 6 hours, speeding over 80 and 100 km/h, stops over
+  2 hours outside geofences, client visits over 8 hours.
+- **Waiting time**: a visit to a customer geofence longer than the client's **free hours** (3 unless changed in
+  Master data → Clients) shows as *"KDX565S at Roofings: 7.5 h, 4.5 h over"* on Control and the Dashboard.
+- **Monthly statement**: Control → *Client waiting-time statement*: pick the client and month → **Download PDF**
+  or **Download Excel**.
+- **Link customer sites to clients** (admin, once per new geofence): Master data → Clients → *GPS sites*.
+
+Trucks without a GPS unit are not checked. The Wialon token is a Supabase secret (`WIALON_TOKEN`), never in the code.
+
 ### Dates and times
 
 Everything uses **Nairobi time**. Dates are shown as **dd/mm/yyyy**.
@@ -220,6 +241,7 @@ Everything uses **Nairobi time**. Dates are shown as **dd/mm/yyyy**.
 | 5b | Locked allocation with change reasons, change log, WhatsApp updates; shift close / reopen, NIL reasons | ✅ live |
 | 5c | Shift reports for Mombasa shunting only; allocations per shift (Mombasa) | ✅ live |
 | 5d | Permissions per person (tick boxes and bases) instead of fixed roles; trips still on the road | ✅ live |
+| GPS 1–2 | Trucks linked to Wialon; GPS km, positions, site visits, Control page, waiting time and statement | ✅ live |
 | 6 | Import from the Google Sheet | next |
 | 7 | Offline drafts, hardening, backups | |
 

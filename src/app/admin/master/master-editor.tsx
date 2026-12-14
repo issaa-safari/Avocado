@@ -130,6 +130,22 @@ function Fields({ list, row, bases, drivers, trailers }: Omit<Props, "rows" | "i
           </div>
         </>
       )}
+      {list.kind === "client" && (
+        <div>
+          <label className="label" htmlFor="free_hours">
+            Free hours at the customer
+          </label>
+          <input
+            id="free_hours"
+            name="free_hours"
+            className="input"
+            inputMode="decimal"
+            defaultValue={row?.free_hours != null ? String(Number(row.free_hours)) : "3"}
+            placeholder="3"
+          />
+          <p className="mt-1 text-xs text-slate-500">Time on site before waiting time counts (GPS).</p>
+        </div>
+      )}
       {list.kind === "cargo_type" && (
         <div>
           <label className="label">Counted in</label>
@@ -349,6 +365,7 @@ export function MasterEditor({ list, rows, bases, drivers, trailers, initialRevi
                         r.usual_driver_id ? `Usually ${drivers.find((d) => d.id === r.usual_driver_id)?.label ?? "?"}` : null,
                         r.phone,
                         r.default_unit_type ? `Counted in ${r.default_unit_type}` : null,
+                        list.kind === "client" && r.free_hours != null && Number(r.free_hours) !== 3 ? `${Number(r.free_hours)} h free` : null,
                         `Added ${formatDate(r.created_at)}`,
                       ]
                         .filter(Boolean)

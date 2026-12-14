@@ -22,7 +22,7 @@ const BRAND_LIGHT = rgb(0xdb / 255, 0xea / 255, 0xfe / 255);
 const GREY = rgb(0.45, 0.47, 0.5);
 const LINE = rgb(0.85, 0.87, 0.9);
 const ZEBRA = rgb(0.97, 0.975, 0.98);
-const AMBER = rgb(0.71, 0.33, 0.04);
+export const AMBER = rgb(0.71, 0.33, 0.04);
 const BLACK = rgb(0.06, 0.09, 0.16);
 
 /**
@@ -40,9 +40,9 @@ export function pdfSafe(s: string | null | undefined): string {
     .replace(/[^\x20-\x7E -ÿ–—•…€]/g, "?");
 }
 
-type Col = { title: string; width: number; align?: "left" | "right"; bold?: boolean };
+export type Col = { title: string; width: number; align?: "left" | "right"; bold?: boolean };
 
-class Writer {
+export class Writer {
   doc: PDFDocument;
   page!: PDFPage;
   y = 0;

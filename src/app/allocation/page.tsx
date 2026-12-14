@@ -7,6 +7,7 @@ import { newKey, type BusyEntry, type JobDraft, type MasterData } from "@/lib/al
 import { createClient } from "@/lib/supabase/server";
 import { SLOTS, isSlot, type Slot } from "@/lib/shift";
 import type { LoggedChange } from "@/lib/allocation-changes";
+import { allocationFlags, nairobiHour, shortTime, type GpsInfo } from "@/lib/gps";
 import { AllocationScreen } from "./allocation-screen";
 
 export const metadata: Metadata = { title: "Allocation" };
@@ -55,7 +56,8 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
   const slot: Slot = hasShifts ? (isSlot(sp.slot) ? sp.slot : (liveSlots[liveSlots.length - 1] ?? "day")) : "day";
 
   const prevDate = addDays(date, -1);
-  const [trucks, trailers, drivers, clients, places, jobTypes, cargoTypes, statuses, jobs, busyRows, changeRows, saveRow, lastReport, prevJobs] = await Promise.all([
+  const isToday = date === today;
+  const [trucks, trailers, drivers, clients, places, jobTypes, cargoTypes, statuses, jobs, busyRows, changeRows, saveRow, lastReport, prevJobs, gpsDaily, gpsPos, dayAllocs, lastSync] = await Promise.all([
     supabase.from("trucks").select("id, plate, base_id, usual_driver_id, usual_trailer_id, wialon_unit_id").eq("active", true).is("merged_into_id", null).order("plate"),
     supabase.from("trailers").select("id, plate").eq("active", true).is("merged_into_id", null).order("plate"),
     supabase.from("drivers").select("id, full_name, first_name_only").eq("active", true).is("merged_into_id", null).order("full_name"),
@@ -100,6 +102,14 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
       .in("date", [prevDate, date])
       .eq("base_id", base)
       .order("created_at"),
+    // GPS: km that day, and where each truck is now (today only)
+    supabase.from("gps_daily").select("truck_id, km").eq("date", date),
+    isToday
+      ? supabase.from("gps_last_position").select("truck_id, at, place, speed, lat, lon")
+      : Promise.resolve({ data: [] as { truck_id: string; at: string; place: string | null; speed: number; lat: number; lon: number }[] }),
+    // every truck allocated that day, any base and shift (for "moving with no allocation")
+    supabase.from("allocation_trucks").select("truck_id, base_id, allocation_jobs(statuses(name))").eq("date", date).eq("status", "active"),
+    supabase.from("gps_sync_log").select("at").eq("ok", true).neq("mode", "positions").order("at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
   const master: MasterData = {
@@ -167,6 +177,28 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
       label: `${baseName(r.base_id)}: ${what}${to ? ` → ${to}` : ""}`,
     };
   });
+
+  // GPS
+  const gps: Record<string, GpsInfo> = {};
+  for (const d of gpsDaily.data ?? []) gps[d.truck_id] = { km: Number(d.km) };
+  for (const p of gpsPos.data ?? []) gps[p.truck_id] = { ...(gps[p.truck_id] ?? { km: null }), at: p.at, place: p.place, speed: p.speed, lat: p.lat, lon: p.lon };
+  const liveAllocs = (dayAllocs.data ?? []).filter((r) => {
+    const j = (Array.isArray(r.allocation_jobs) ? r.allocation_jobs[0] : r.allocation_jobs) as { statuses: unknown } | null;
+    const st = (Array.isArray(j?.statuses) ? j?.statuses[0] : j?.statuses) as { name: string } | null | undefined;
+    return st?.name !== "Cancelled";
+  });
+  const flags = (gpsDaily.data ?? []).length
+    ? allocationFlags({
+        date,
+        today,
+        hour: nairobiHour(),
+        base,
+        trucks: (trucks.data ?? []).map((t) => ({ id: t.id, plate: t.plate, base_id: t.base_id, gps: !!t.wialon_unit_id })),
+        allocatedHere: new Set(liveAllocs.filter((r) => r.base_id === base).map((r) => r.truck_id)),
+        allocatedAnywhere: new Set(liveAllocs.map((r) => r.truck_id)),
+        km: new Map((gpsDaily.data ?? []).map((d) => [d.truck_id, Number(d.km)])),
+      })
+    : { idle: [], unallocated: [] };
 
   const currentBase = (bases ?? []).find((b) => b.id === base);
   // the change log of this allocation's jobs only
@@ -240,6 +272,9 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
         saved={saveRow.data ? { at: saveRow.data.saved_at, by: saveRow.data.saved_by_name } : null}
         lastSharedAt={lastReport.data?.created_at ?? null}
         copyFrom={copyJobs.length ? { label: copyLabel, jobs: copyJobs } : undefined}
+        gps={gps}
+        gpsFlags={{ ...flags, updatedAt: lastSync.data?.at ?? null }}
+        gpsUpdated={lastSync.data?.at ? shortTime(lastSync.data.at) : null}
       />
     </>
   );

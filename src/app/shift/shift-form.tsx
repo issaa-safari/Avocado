@@ -1,5 +1,6 @@
 "use client";
 import { NoGps } from "@/components/no-gps";
+import { arrivalSuggestion, shortTime, siteName, visitsText, type GpsVisit } from "@/lib/gps";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Combobox, type ComboOption } from "@/components/combobox";
@@ -85,6 +86,8 @@ type Props = {
   jobs: { id: string; label: string }[];
   /** which allocation this shift works to ("1st shift allocation"); null = nothing allocated */
   allocationLabel?: string | null;
+  /** GPS site visits during the shift, per truck id */
+  gpsVisits?: Record<string, GpsVisit[]>;
 };
 
 type CardErrors = {
@@ -584,6 +587,11 @@ export function ShiftForm(props: Props) {
                       {t.plate}
                       <NoGps show={!t.gps} />
                     </span>
+                    {(props.gpsVisits?.[t.truck_id]?.length ?? 0) > 0 && (
+                      <span className="block text-xs text-slate-500" data-testid="gps-visits">
+                        📍 GPS: {visitsText(props.gpsVisits![t.truck_id])}
+                      </span>
+                    )}
                     {t.allocation_truck_id ? (
                       <span className="block text-sm text-slate-600">
                         {[t.driver, t.trailer].filter(Boolean).join(" · ") || "No driver entered"}
@@ -636,6 +644,15 @@ export function ShiftForm(props: Props) {
                             {[summaryText(r.trips, r.units, r.unitType), r.dn ? `DN ${r.dn}` : null, r.client].filter(Boolean).join(" · ")}
                           </span>
                         </span>
+                        {!r.done && (() => {
+                          const g = arrivalSuggestion(props.gpsVisits?.[t.truck_id] ?? []);
+                          return g ? (
+                            <span className="basis-full text-xs text-sky-900" data-testid="gps-arrival">
+                              📍 GPS: arrived {siteName(g.site)} at {shortTime(g.arrived_at)}
+                              {g.ongoing ? " (still there)" : ""}
+                            </span>
+                          ) : null;
+                        })()}
                         {!locked && !r.done && (
                           <button
                             type="button"

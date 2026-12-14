@@ -20,6 +20,7 @@ import {
 } from "@/lib/shift";
 import { roadDuring } from "@/lib/road";
 import { createClient } from "@/lib/supabase/server";
+import { shiftWindow, type GpsVisit } from "@/lib/gps";
 import { ShiftForm, type ShiftStatus, type ShiftTruck } from "./shift-form";
 
 export const metadata: Metadata = { title: "Shift report" };
@@ -88,6 +89,19 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
     roadDuring(supabase, base, date, shift),
   ]);
   const road = roadRows;
+
+  // GPS: where each truck was during the shift (to check and to suggest arrivals)
+  const win = shiftWindow(date, shift);
+  const { data: visitRows } = await supabase
+    .from("site_visits")
+    .select("truck_id, geofence_name, site_type, arrived_at, left_at, ongoing")
+    .lt("arrived_at", win.to)
+    .gt("left_at", win.from)
+    .order("arrived_at");
+  const gpsVisits: Record<string, GpsVisit[]> = {};
+  for (const v of visitRows ?? []) {
+    (gpsVisits[v.truck_id] ??= []).push({ site: v.geofence_name, type: v.site_type, arrived_at: v.arrived_at, left_at: v.left_at, ongoing: v.ongoing });
+  }
 
   const byId = <T extends { id: string }>(rows: T[] | null) => new Map((rows ?? []).map((r) => [r.id, r]));
   const J = byId(jobs.data);
@@ -213,6 +227,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
             : null
         }
         fleet={(trucks.data ?? []).map((t) => ({ id: t.id, label: t.plate, base: baseName(t.base_id) ?? null, gps: !!t.wialon_unit_id }))}
+        gpsVisits={gpsVisits}
       />
     </>
   );

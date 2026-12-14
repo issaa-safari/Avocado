@@ -20,7 +20,8 @@
     "test:e2e:allocation": "node tests/e2e/allocation.e2e.mjs",
     "test:e2e:shift": "node tests/e2e/shift.e2e.mjs",
     "test:e2e:reports": "node tests/e2e/reports.e2e.mjs",
-    "test:e2e:dashboard": "node tests/e2e/dashboard.e2e.mjs"
+    "test:e2e:dashboard": "node tests/e2e/dashboard.e2e.mjs",
+    "test:e2e:gps": "node tests/e2e/gps.e2e.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

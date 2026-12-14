@@ -2,6 +2,28 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## GPS phase 2: Wialon sync, Control page, waiting time (14/12/2026)
+
+### Added
+- **GPS sync** (Supabase Edge Function `gps-sync`, run by pg_cron): last positions every 15 minutes; today's km,
+  driving / engine / idle hours, top speed, first and last move, night km (20:00–05:00), site visits, speeding and
+  stops over 2 hours every hour at :05; the whole previous day at 00:30 Nairobi. Backfilled from 01/12/2026.
+- New tables (RLS + audit like the others, written only by the sync): `gps_daily`, `site_visits`, `gps_events`
+  (speeding, long stops), `gps_last_position`, `gps_geofences`, `client_geofences`, `gps_sync_log`.
+  Visits split at midnight or by a short GPS gap are merged; visits under 15 minutes are dropped.
+- **Allocation**: km and last position under each truck; warnings for allocated trucks under 2 km (from 12:00)
+  and trucks over 20 km with no allocation.
+- **Shift report**: GPS site visits during the shift per truck; arrival suggestion for trips on the road.
+- **Control** page (Dashboard or Users permission): waiting time exceeded, moved with no allocation, allocated
+  and didn't move, tracker silent over 6 h, speeding over 80 / 100 km/h, stops over 2 h outside geofences, client
+  visits over 8 h.
+- **Waiting time**: `clients.free_hours` (default 3, set in Master data → Clients); flags on Control and Dashboard;
+  monthly per-client statement as PDF and Excel; Master data → Clients → GPS sites links geofences to clients.
+- `wialon-check` function: admin-only connection test.
+
+### Not done (by request)
+- Fuel and revenue / rates.
+
 ## GPS phase 1: trucks linked to Wialon (14/12/2026)
 
 ### Added

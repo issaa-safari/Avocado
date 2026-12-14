@@ -5,6 +5,7 @@ import { Combobox, type ComboOption } from "@/components/combobox";
 import { ReasonPicker } from "@/components/reason-picker";
 import { ReportPanel } from "@/components/report-panel";
 import { NoGps } from "@/components/no-gps";
+import { GpsLine } from "@/components/gps";
 import { buildPayload, type JobDraft, type LineDraft, type SaveError } from "@/lib/allocation";
 import {
   CHANGE_REASONS,
@@ -208,6 +209,7 @@ export function SavedView(props: Props) {
                         </span>
                       )}
                       {l.remarks && <span className="block text-xs text-slate-500">{l.remarks}</span>}
+                      <GpsLine info={l.truck_id ? props.gps?.[l.truck_id] : undefined} isToday={props.date === props.today} />
                       {props.canEdit && (
                         <>
                           <label className="sr-only" htmlFor={`${l.key}-tstatus`}>

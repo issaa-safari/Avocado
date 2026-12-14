@@ -21,6 +21,8 @@ import {
 import { formatDate, todayISO } from "@/lib/dates";
 import { summaryText } from "@/lib/shift";
 import { createClient } from "@/lib/supabase/server";
+import { waitingRows } from "@/lib/gps-data";
+import { hoursText, shortTime, siteName, waitingText } from "@/lib/gps";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -50,11 +52,13 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const base = (bases ?? []).find((b) => b.id === sp.base)?.id ?? null;
   const baseName = (id: string | null) => (bases ?? []).find((b) => b.id === id)?.name ?? id ?? "";
 
-  const [fleet, trends, noGpsRows] = await Promise.all([
+  const [fleet, trends, noGpsRows, waiting] = await Promise.all([
     supabase.rpc("fleet_status", { p_date: date, p_base: base }),
     supabase.rpc("dashboard_trends", { p_from: rangeStart(date, range), p_to: date, p_base: base }),
     supabase.from("trucks").select("id").is("wialon_unit_id", null),
+    waitingRows(supabase, { from: date, to: date, base, onlyOver: true }),
   ]);
+  waiting.sort((a, b) => b.over - a.over);
   const noGps = new Set((noGpsRows.data ?? []).map((r) => r.id as string));
   const error = fleet.error?.message ?? trends.error?.message;
   const rows = (fleet.data ?? []) as FleetRow[];
@@ -140,6 +144,28 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
             </div>
           ))}
         </section>
+
+        {waiting.length > 0 && (
+          <section aria-label="Waiting time exceeded" className="mt-6 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-semibold">Waiting time exceeded ({waiting.length})</h2>
+              <Link href={`/control?date=${date}${base ? `&base=${base}` : ""}`} className="text-sm font-medium text-brand-700">
+                GPS control →
+              </Link>
+            </div>
+            <ul className="mt-1 space-y-0.5 text-sm">
+              {waiting.map((v) => (
+                <li key={v.id}>
+                  {waitingText({ plate: v.plate, site: v.client ?? v.site, hours: v.hours, over: v.over, ongoing: v.ongoing })}
+                  <span className="text-xs text-amber-800">
+                    {" "}
+                    · {siteName(v.site)} from {shortTime(v.arrived_at)} · free {hoursText(v.free_hours)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <section aria-labelledby="fleet-h" className="mt-8">
           <h2 id="fleet-h" className="text-lg font-semibold">
