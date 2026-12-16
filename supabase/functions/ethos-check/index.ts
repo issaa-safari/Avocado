@@ -35,6 +35,7 @@ Deno.serve(async (req) => {
 
   const body = await req.json().catch(() => ({}));
   try {
+    if (body?.mode === "counts") return json(await counts(Array.isArray(body.dns) ? body.dns.map(String).slice(0, 40) : []));
     if (body?.mode === "refs") return json(await refs(Array.isArray(body.dns) ? body.dns.map(String).slice(0, 40) : []));
     const doctype = DOCTYPES.includes(body?.doctype) ? (body.doctype as string) : "Delivery Note";
     const path = "/api/resource/" + encodeURIComponent(doctype);
@@ -102,4 +103,66 @@ async function refs(dns: string[]) {
     hits[field] = found;
   }
   return { ok: true, sample: recent.data.length, posting_dates: [dates[0], dates[dates.length - 1]], formats, slip_numbers_tried: dns.length, slip_numbers_found_in: hits };
+}
+
+// Coverage counts only (no values): how often the fields the flags would rely on are filled.
+type F = [string, string, unknown?][];
+const count = (doctype: string, filters: F) =>
+  ethosGet<{ message: number }>("/api/method/frappe.client.get_count", { doctype, filters }).then((r) => r.message);
+async function byStatus(doctype: string, base: F) {
+  const r = await ethosGet<{ data: { status: string; n: number }[] }>("/api/resource/" + encodeURIComponent(doctype), {
+    fields: ["status", "count(name) as n"], filters: base, group_by: "status", limit_page_length: 50,
+  }).catch((e) => ({ data: [], error: String(e) }));
+  return Object.fromEntries(r.data.map((x) => [x.status ?? "(empty)", x.n]));
+}
+async function counts(dns: string[]) {
+  const day = (n: number) => new Date(Date.now() + 3 * 3600e3 - n * 86400e3).toISOString().slice(0, 10);
+  const d90 = day(90), d3 = day(3);
+  const DT = "Delivery Trip", DN = "Delivery Note", SO = "Sales Order";
+  const t: F = [["creation", ">=", d90], ["docstatus", "<", 2]];
+  const n: F = [["posting_date", ">=", d90], ["docstatus", "=", 1]];
+  const set = (f: string): [string, string, unknown] => [f, "is", "set"];
+  const trips = {
+    since: d90,
+    total: await count(DT, t),
+    by_docstatus: { draft: await count(DT, [...t, ["docstatus", "=", 0]]), submitted: await count(DT, [...t, ["docstatus", "=", 1]]) },
+    with_vehicle: await count(DT, [...t, set("vehicle")]),
+    with_custom_vehicles: await count(DT, [...t, set("custom_vehicles")]),
+    with_sales_order: await count(DT, [...t, set("custom_so")]),
+    with_departure_time: await count(DT, [...t, set("departure_time")]),
+    with_vehicle_so_and_departure: await count(DT, [...t, set("vehicle"), set("custom_so"), set("departure_time")]),
+    with_delivery_note_link: await count(DT, [...t, set("custom_dn")]),
+    with_dn_number_link: await count(DT, [...t, set("custom_dn_number")]),
+    with_slip_ref: await count(DT, [...t, set("custom_delivery_note_ref")]),
+    completed: await count(DT, [...t, ["status", "=", "Completed"]]),
+    by_status: await byStatus(DT, t),
+  };
+  const notes = {
+    since: d90,
+    total_submitted: await count(DN, n),
+    with_vehicle: await count(DN, [...n, set("custom_vehicles")]),
+    with_sales_order: await count(DN, [...n, set("custom_so")]),
+    with_vehicle_and_so: await count(DN, [...n, set("custom_vehicles"), set("custom_so")]),
+    with_slip_refs: await count(DN, [...n, set("custom_delivery_note_refs")]),
+    older_than_3_days: await count(DN, [...n, ["posting_date", "<", d3]]),
+    older_than_3_days_fully_billed: await count(DN, [...n, ["posting_date", "<", d3], ["per_billed", ">=", 99.99]]),
+    older_than_3_days_not_billed: await count(DN, [...n, ["posting_date", "<", d3], ["per_billed", "<", 0.01]]),
+    by_status: await byStatus(DN, n),
+  };
+  const s: F = [["docstatus", "=", 1]];
+  const orders = {
+    submitted: await count(SO, s),
+    drafts: await count(SO, [["docstatus", "=", 0]]),
+    open: await count(SO, [...s, ["status", "not in", ["Completed", "Closed", "Cancelled"]]]),
+    with_consignee: await count(SO, [...s, set("custom_consignee")]),
+    with_bl: await count(SO, [...s, set("custom_bl_number")]),
+    by_status: await byStatus(SO, s),
+  };
+  const found: Record<string, number> = {};
+  for (const [dt, field, op] of [[DN, "custom_delivery_note_refs", "="], [DN, "custom_delivery_note_refs", "like"], [DT, "custom_delivery_note_ref", "="], [DT, "custom_delivery_note_ref", "like"]] as const) {
+    let k = 0;
+    for (const dn of dns) if ((await count(dt, [[field, op, op === "like" ? `%${dn}%` : dn]])) > 0) k++;
+    found[`${dt}.${field} (${op === "=" ? "exact" : "contains"})`] = k;
+  }
+  return { ok: true, trips, notes, orders, slip_numbers: { tried: dns.length, found } };
 }
