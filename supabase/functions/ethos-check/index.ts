@@ -5,6 +5,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { DN_PATH, ETHOS_URL, ethosConfigured, ethosGet } from "../_shared/ethos.ts";
 
+// Document types this check may read (GET only). Field names, never values.
+const DOCTYPES = ["Delivery Note", "Sales Order", "Delivery Trip"];
+
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b, null, 1), { status, headers: { "Content-Type": "application/json" } });
 
@@ -33,10 +36,12 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => ({}));
   try {
     if (body?.mode === "refs") return json(await refs(Array.isArray(body.dns) ? body.dns.map(String).slice(0, 40) : []));
-    const list = await ethosGet<{ data: { name: string }[] }>(DN_PATH, { limit_page_length: 1, order_by: "modified desc" });
+    const doctype = DOCTYPES.includes(body?.doctype) ? (body.doctype as string) : "Delivery Note";
+    const path = "/api/resource/" + encodeURIComponent(doctype);
+    const list = await ethosGet<{ data: { name: string }[] }>(path, { limit_page_length: 1, order_by: "modified desc" });
     const name = list.data?.[0]?.name;
-    if (!name) return json({ ok: true, host: ETHOS_URL, notes: 0 });
-    const full = await ethosGet<{ data: Doc }>(`${DN_PATH}/${encodeURIComponent(name)}`);
+    if (!name) return json({ ok: true, host: ETHOS_URL, doctype, records: 0 });
+    const full = await ethosGet<{ data: Doc }>(`${path}/${encodeURIComponent(name)}`);
     const doc = full.data;
     const children: Record<string, Record<string, string | null>> = {};
     for (const [k, v] of Object.entries(doc)) {
@@ -45,15 +50,16 @@ Deno.serve(async (req) => {
     // doctype meta: labels and which fields are custom (not standard ERPNext)
     const meta = await ethosGet<{ docs?: { name: string; fields: { fieldname: string; label?: string; fieldtype: string; options?: string; is_custom_field?: number }[] }[] }>(
       "/api/method/frappe.desk.form.load.getdoctype",
-      { doctype: "Delivery Note" },
+      { doctype },
     ).catch((e) => ({ error: String(e) }) as { docs?: undefined; error: string });
     const labels: Record<string, string> = {};
     for (const d of meta.docs ?? []) for (const f of d.fields) labels[`${d.name}.${f.fieldname}`] = `${f.label ?? ""} [${f.fieldtype}${f.options && f.fieldtype === "Link" ? `→${f.options}` : ""}]${f.is_custom_field ? " CUSTOM" : ""}`;
-    const total = await ethosGet<{ message: number }>("/api/method/frappe.client.get_count", { doctype: "Delivery Note" }).catch(() => ({ message: null }));
+    const total = await ethosGet<{ message: number }>("/api/method/frappe.client.get_count", { doctype }).catch(() => ({ message: null }));
     return json({
       ok: true,
       host: ETHOS_URL,
-      total_notes: total.message,
+      doctype,
+      total: total.message,
       note_fields: shape(doc),
       child_table_fields: children,
       labels,
