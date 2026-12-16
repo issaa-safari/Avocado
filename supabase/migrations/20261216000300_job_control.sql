@@ -1,4 +1,4 @@
--- Job control (16/12/2026). NOT applied to production until approved.
+-- Job control (16/12/2026). Approved and applied to production 16/12/2026.
 --
 --  1. Permission job_control: all job-control flags and lists, and the Ethos copies. Not in the
 --     Admin preset. Only someone who has it can give it or take it away (checked in the database).
