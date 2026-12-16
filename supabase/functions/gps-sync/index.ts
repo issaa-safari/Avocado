@@ -108,7 +108,7 @@ async function day(w: Wialon, date: string) {
   const now = Math.floor(Date.now() / 1000);
   const { from, to: dayEnd } = dayBounds(date);
   const to = Math.min(dayEnd, now);
-  if (to <= from) return { geofences: [], daily: [], visits: [], events: [], from, to };
+  if (to <= from) return { geofences: [], daily: [], visits: [], events: [], stops: [], trips: [], from, to };
 
   const list = await units(w, false);
   const unitIdByName = new Map(list.map((u) => [u.nm.trim(), String(u.id)]));

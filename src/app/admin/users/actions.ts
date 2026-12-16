@@ -1,6 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { requirePerm } from "@/lib/auth";
+import { keepJobControl } from "@/lib/permissions";
 import { isPhoneLoginEmail } from "@/lib/phone";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -21,9 +22,10 @@ function friendly(msg: string): string {
 }
 
 export async function createUser(_prev: FormState, form: FormData): Promise<FormState> {
-  await requirePerm("users");
+  const me = await requirePerm("users");
   const input = parseUserInput(form, await baseIds());
   if (!input.ok) return { error: input.error };
+  input.value.permissions = keepJobControl(input.value.permissions, [], me.permissions.includes("job_control"));
   const pw = parsePassword(form);
   if (!pw.ok) return { error: pw.error };
 
@@ -70,8 +72,9 @@ export async function updateUser(_prev: FormState, form: FormData): Promise<Form
     return { error: "You can't take away your own Users permission or block yourself. Ask another admin." };
 
   const supabase = await createClient();
-  const { data: current } = await supabase.from("profiles").select("email").eq("id", id).maybeSingle();
+  const { data: current } = await supabase.from("profiles").select("email, permissions").eq("id", id).maybeSingle();
   if (!current) return { error: "User not found." };
+  u.permissions = keepJobControl(u.permissions, current.permissions ?? [], me.permissions.includes("job_control"));
 
   // Keep the login address in step with the phone / email the admin typed.
   const admin = createAdminClient();

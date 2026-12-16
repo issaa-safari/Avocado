@@ -80,6 +80,9 @@ export function dayTemplate(geozones: string) {
       table("unit_group_zones_visit", ["zone_name", "time_begin", "time_end", "duration_in"], JSON.stringify({ geozones })),
       table("unit_group_stays", ["time_begin", "time_end", "duration", "location"], JSON.stringify({ duration: { min: 7200, flags: 1 } })),
       table("unit_group_speedings", ["time_begin", "location_begin", "duration", "max_speed", "speed_limit"]),
+      // job control: stops of 30 minutes or more, and each trip with its km
+      table("unit_group_stays", ["time_begin", "time_end", "duration", "location"], JSON.stringify({ duration: { min: 1800, flags: 1 } })),
+      table("unit_group_trips", ["time_begin", "time_end", "mileage"]),
     ],
   };
 }
@@ -103,7 +106,7 @@ export function parseDay(
   zoneIdByName: Map<string, number>,
   window: { to: number; now: number },
 ) {
-  const [gen, trips, zones, stays, speeds] = tables;
+  const [gen, trips, zones, stays, speeds, stays30, tripList] = tables;
   const unitOf = (r: Row) => unitIdByName.get(text(r.c[1]).trim()) ?? null;
 
   const firstLast = new Map<string, { first: string | null; last: string | null }>();
@@ -136,6 +139,7 @@ export function parseDay(
   const live = window.now - window.to < 15 * 60;
   const visits: Visit[] = [];
   const spans = new Map<string, { from: number; to: number }[]>();
+  const zoneSpans = new Map<string, { id: number; from: number; to: number }[]>();
   for (const r of zones ?? []) {
     const u = unitOf(r);
     if (!u) continue;
@@ -149,6 +153,8 @@ export function parseDay(
       spans.get(u)!.push({ from, to });
       const id = zoneIdByName.get(name);
       if (id == null) continue;
+      if (!zoneSpans.has(u)) zoneSpans.set(u, []);
+      zoneSpans.get(u)!.push({ id, from, to });
       visits.push({
         unit: u,
         geofence_id: id,
@@ -194,7 +200,41 @@ export function parseDay(
       });
     }
   }
-  return { daily, visits, events };
+  // job control: 30-minute stops with the geofences covering half of each stop or more, and trips with km
+  const stops = [];
+  for (const r of stays30 ?? []) {
+    const u = unitOf(r);
+    if (!u) continue;
+    for (const s of r.r ?? []) {
+      const a = s.c[2], b = s.c[3];
+      const from = typeof a === "object" && a ? a.v ?? 0 : 0;
+      const to = typeof b === "object" && b ? b.v ?? 0 : 0;
+      if (!from || !to || to - from < 1800) continue;
+      const p = position(s.c[5]);
+      stops.push({ unit: u, started_at: iso(from), ended_at: iso(to), geofence_ids: coveringZones({ from, to }, zoneSpans.get(u) ?? []), place: text(s.c[5]) || null, lat: p?.lat ?? null, lon: p?.lon ?? null });
+    }
+  }
+  const tripRows = [];
+  for (const r of tripList ?? []) {
+    const u = unitOf(r);
+    if (!u) continue;
+    for (const s of r.r ?? []) {
+      const a = s.c[2], b = s.c[3];
+      const from = typeof a === "object" && a ? a.v ?? 0 : 0;
+      const to = typeof b === "object" && b ? b.v ?? 0 : 0;
+      if (!from || !to) continue;
+      tripRows.push({ unit: u, started_at: iso(from), ended_at: iso(to), km: num(s.c[4]) });
+    }
+  }
+  return { daily, visits, events, stops, trips: tripRows };
+}
+
+/** Geofences (ids) that cover half of a stop or more. */
+export function coveringZones(stop: { from: number; to: number }, spans: { id: number; from: number; to: number }[]): number[] {
+  const len = Math.max(stop.to - stop.from, 1);
+  const byId = new Map<number, number>();
+  for (const v of spans) byId.set(v.id, (byId.get(v.id) ?? 0) + Math.max(0, Math.min(stop.to, v.to) - Math.max(stop.from, v.from)));
+  return [...byId].filter(([, t]) => t / len >= 0.5).map(([id]) => id).sort((a, b) => a - b);
 }
 
 /** night km per unit from the night template's rows, summed over its intervals */

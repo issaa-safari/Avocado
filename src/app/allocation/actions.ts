@@ -35,6 +35,27 @@ export async function setTruckStatus(lineId: string, statusId: string | null): P
   return data as { ok: boolean; error?: string };
 }
 
+export type JobFileHit = { name: string; customer_name: string | null; consignee: string | null; bl_number: string | null; job_location: string | null; created: string | null };
+
+/** Open Job Files (Ethos Sales Orders) by number, customer, consignee or BL. Nothing else from Ethos. */
+export async function searchJobFiles(q: string): Promise<{ ok: boolean; items: JobFileHit[]; error?: string }> {
+  await requirePerm("allocation.edit", "job_control");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("job_file_search", { p_q: q.slice(0, 60) });
+  if (error) return { ok: false, items: [], error: error.message };
+  return { ok: true, items: (data ?? []) as JobFileHit[] };
+}
+
+/** Set or clear the Job File of one truck, or of every truck on its job. Logged in the change log. */
+export async function setJobFile(lineId: string, jobFile: string | null, wholeJob: boolean): Promise<{ ok: boolean; error?: string; changed?: number }> {
+  await requirePerm("allocation.edit", "job_control");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_job_file", { p_line: lineId, p_job_file: jobFile, p_whole_job: wholeJob });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/allocation");
+  return data as { ok: boolean; error?: string; changed?: number };
+}
+
 /** A truck that reported trips but wasn't allocated: add it to a job of that day. */
 export async function addTruckToJob(jobId: string, truckId: string): Promise<{ ok: boolean; error?: string; linked?: number }> {
   await requirePerm("allocation.edit");

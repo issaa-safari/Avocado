@@ -13,6 +13,7 @@ export const PERMISSIONS = [
   "master_data",
   "users",
   "any_date",
+  "job_control",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const isPermission = (p: unknown): p is Permission => typeof p === "string" && (PERMISSIONS as readonly string[]).includes(p);
@@ -45,6 +46,16 @@ export const PERMISSION_GROUPS: { title: string; items: { key: Permission; label
     ],
   },
   {
+    title: "Job control",
+    items: [
+      {
+        key: "job_control",
+        label: "Job control: Job File flags, Ethos lists",
+        help: "Only someone who has Job control can give it or take it away. Not part of any preset.",
+      },
+    ],
+  },
+  {
     title: "Dates",
     items: [
       {
@@ -62,7 +73,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = Object.fromEntries(
 
 /** The old roles, kept as quick presets (same as app.role_preset). */
 export const PRESETS = {
-  admin: { label: "Admin", permissions: [...PERMISSIONS], allBases: true },
+  admin: { label: "Admin", permissions: PERMISSIONS.filter((p) => p !== "job_control"), allBases: true },
   manager: { label: "Manager", permissions: ["allocation.view", "reports", "dashboard", "history"], allBases: true },
   dispatcher: {
     label: "Dispatcher",
@@ -76,7 +87,8 @@ export const isPreset = (p: unknown): p is Preset => typeof p === "string" && p 
 
 /** The preset these permissions match exactly, or null (custom). */
 export function matchingPreset(permissions: readonly string[], allBases: boolean): Preset | null {
-  const have = [...permissions].sort().join(",");
+  // job_control is never part of a preset: an admin who also has it is still "Admin"
+  const have = permissions.filter((p) => p !== "job_control").sort().join(",");
   for (const [k, v] of Object.entries(PRESETS)) {
     if ([...v.permissions].sort().join(",") === have && (v.allBases === allBases || !v.allBases)) return k as Preset;
   }
@@ -98,4 +110,14 @@ export function accessSummary(a: Access, baseName: (id: string) => string): stri
   const what = preset ? PRESETS[preset].label : `${a.permissions.length} permission${a.permissions.length === 1 ? "" : "s"}`;
   const where = a.all_bases ? "All bases" : a.bases.map(baseName).join(", ") || "no base";
   return `${what} · ${where}`;
+}
+
+/**
+ * Job control can only be given or taken away by someone who has it (the database checks the same).
+ * For an editor without it, the person's current Job control stays as it is.
+ */
+export function keepJobControl(requested: readonly Permission[], current: readonly string[], editorHasIt: boolean): Permission[] {
+  if (editorHasIt) return [...requested];
+  const rest = requested.filter((p) => p !== "job_control");
+  return current.includes("job_control") ? [...rest, "job_control"] : rest;
 }

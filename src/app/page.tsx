@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
 import { accessLabel, requireProfile } from "@/lib/auth";
 import { formatDate, todayISO } from "@/lib/dates";
+import { jobControlData } from "@/lib/job-control-data";
 import { LISTS } from "@/lib/master";
 import { can, myBases, type Permission } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
@@ -39,6 +40,8 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const tiles = TILES.filter((t) => can(profile, ...t.perms));
   const isAdmin = can(profile, "users", "master_data");
   const toCheck = can(profile, "master_data") ? await reviewCount(supabase) : 0;
+  // Job control alerts are in the app only, for people with job_control
+  const jobAlerts = can(profile, "job_control") ? (await jobControlData(supabase).catch(() => null))?.count ?? null : null;
 
   return (
     <>
@@ -79,6 +82,20 @@ export default async function Home({ searchParams }: PageProps<"/">) {
               )}
             </div>
           </section>
+        )}
+
+        {can(profile, "job_control") && (
+          <Link href="/jobs" className="card mt-6 block border-2 hover:border-brand-600" data-testid="job-control-tile">
+            <h2 className="font-semibold text-brand-700">
+              Job control →
+              {jobAlerts != null && (
+                <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${jobAlerts ? "bg-red-600 text-white" : "bg-green-100 text-green-800"}`}>
+                  {jobAlerts ? `${jobAlerts} to check` : "all clear"}
+                </span>
+              )}
+            </h2>
+            <p className="text-sm text-slate-600">Job Files, unauthorised jobs, delivery notes and invoicing from Ethos</p>
+          </Link>
         )}
 
         <div className="mt-6 grid gap-3 sm:grid-cols-2">

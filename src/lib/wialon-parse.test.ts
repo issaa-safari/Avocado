@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addNightKm,
+  coveringZones,
   dayBounds,
   hours,
   nairobiDate,
@@ -103,5 +104,19 @@ describe("parseDay", () => {
       ["speeding", "Naivasha Rd", 99],
     ]);
     expect(p.events[1].ended_at).toBe(new Date((1797151035 + 160) * 1000).toISOString());
+  });
+});
+
+describe("coveringZones (30-minute stops)", () => {
+  it("lists the sites that cover half the stop or more", () => {
+    const stop = { from: 1000, to: 2800 };
+    const spans = [
+      { id: 7, from: 0, to: 5000 }, // whole stop
+      { id: 8, from: 2000, to: 2500 }, // 28%
+      { id: 9, from: 1000, to: 1500 },
+      { id: 9, from: 2400, to: 2900 }, // 500 + 400 = 50%
+    ];
+    expect(coveringZones(stop, spans)).toEqual([7, 9]);
+    expect(coveringZones(stop, [])).toEqual([]);
   });
 });

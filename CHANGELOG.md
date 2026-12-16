@@ -2,6 +2,25 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Job control (16/12/2026, on the branch, not live yet)
+
+### Added
+- **Job Files**: each allocated truck has a Job File (Ethos Sales Order, SAL-ORD-…) or "No job file yet". Dispatchers
+  search open files by number, customer, consignee or BL and set one truck or the whole job; every change is logged.
+- **Ethos copy** (Edge Function `ethos-sync`, GET only, every 30 min, changed records only): Sales Orders with item
+  quantities and Ethos's delivered quantity, Delivery Notes and Delivery Trips. No rates, amounts or totals.
+  Readable only with the new `job_control` permission; not in the audit log.
+- **/jobs** (job_control only) and a count on the home screen: unauthorised jobs, no Job File (amber/red), wrong Job
+  File, no delivery note, client delay, truck not used, Job File with no truck, slip not in Ethos, delivered not
+  invoiced (from 01/12, by Job File; older ones listed separately), active Job Files with delivered vs remaining,
+  old jobs to close, trucks without GPS.
+- **Job start / end from GPS**: start = left the yard, then reached a customer, loading site or border, or stopped
+  30 min outside known sites ("Nairobi" doesn't count), or drove 50 km. End = yard after the customer, back at the
+  starting yard, or allocated to a new job. A delivery note doesn't end a job. Limits in `src/lib/job-control-settings.ts`.
+- **job_control permission**: not in the Admin preset; only someone who has it can give it or take it away
+  (checked in the database). Given to Issa only.
+- GPS sync also stores stops of 30 min+ (`gps_stops`) and trips with km (`gps_trips`); the 2-hour long-stop report is unchanged.
+
 ## GPS phase 2: Wialon sync, Control page, waiting time (14/12/2026)
 
 ### Added

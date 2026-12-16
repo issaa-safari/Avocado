@@ -17,6 +17,7 @@ import {
 import { formatDateTime } from "@/lib/dates";
 import { saveAllocations, setJobStatus, setTruckStatus } from "./actions";
 import { FLASH_KEY } from "./allocation-form";
+import { JobFilePicker } from "./job-file-picker";
 import type { ScreenProps } from "./allocation-screen";
 
 type Props = ScreenProps & { baseName: string; dayLabel: string; onAmend: () => void };
@@ -209,6 +210,16 @@ export function SavedView(props: Props) {
                         </span>
                       )}
                       {l.remarks && <span className="block text-xs text-slate-500">{l.remarks}</span>}
+                      {l.id && (
+                        <JobFilePicker
+                          lineId={l.id}
+                          value={props.jobFiles?.[l.id] ?? null}
+                          plate={name(master.trucks, l.truck_id) ?? "truck"}
+                          canEdit={!!props.canJobFile}
+                          othersOnJob={j.trucks.filter((x) => x.id && x.id !== l.id).length}
+                          othersHaveFile={j.trucks.some((x) => x.id && x.id !== l.id && props.jobFiles?.[x.id])}
+                        />
+                      )}
                       <GpsLine info={l.truck_id ? props.gps?.[l.truck_id] : undefined} isToday={props.date === props.today} />
                       {props.canEdit && (
                         <>

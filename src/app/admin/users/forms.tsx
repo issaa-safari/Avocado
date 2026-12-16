@@ -29,7 +29,7 @@ function Message({ state }: { state: FormState }) {
 }
 
 /** Permissions (tick boxes, with the old roles as quick presets) and bases. */
-function Access({ bases, user }: { bases: Base[]; user?: UserRow }) {
+function Access({ bases, user, jobControl }: { bases: Base[]; user?: UserRow; jobControl: boolean }) {
   const [perms, setPerms] = useState<string[]>(user?.permissions ?? [...PRESETS.clerk.permissions]);
   const [allBases, setAllBases] = useState(user?.all_bases ?? false);
   const [mine, setMine] = useState<string[]>(user?.bases ?? []);
@@ -65,7 +65,7 @@ function Access({ bases, user }: { bases: Base[]; user?: UserRow }) {
         <p className="mt-1 text-xs text-slate-500">Choosing one ticks its boxes. Then tick or untick anything.</p>
       </div>
 
-      {PERMISSION_GROUPS.map((g) => (
+      {PERMISSION_GROUPS.filter((g) => jobControl || !g.items.some((i) => i.key === "job_control")).map((g) => (
         <div key={g.title} role="group" aria-label={g.title}>
           <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">{g.title}</p>
           <ul className="mt-1 space-y-1">
@@ -125,7 +125,7 @@ function Access({ bases, user }: { bases: Base[]; user?: UserRow }) {
   );
 }
 
-function UserFields({ bases, user }: { bases: Base[]; user?: UserRow }) {
+function UserFields({ bases, user, jobControl }: { bases: Base[]; user?: UserRow; jobControl: boolean }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="sm:col-span-2">
@@ -141,17 +141,17 @@ function UserFields({ bases, user }: { bases: Base[]; user?: UserRow }) {
         <input name="email" type="email" className="input" defaultValue={user?.email ?? ""} />
       </div>
       <div className="sm:col-span-2">
-        <Access bases={bases} user={user} />
+        <Access bases={bases} user={user} jobControl={jobControl} />
       </div>
     </div>
   );
 }
 
-export function CreateUserForm({ bases }: { bases: Base[] }) {
+export function CreateUserForm({ bases, jobControl }: { bases: Base[]; jobControl: boolean }) {
   const [state, action, pending] = useActionState<FormState, FormData>(createUser, {});
   return (
     <form action={action} className="space-y-3">
-      <UserFields bases={bases} />
+      <UserFields bases={bases} jobControl={jobControl} />
       <div>
         <label className="label">First password (8+ characters)</label>
         <input name="password" className="input" minLength={8} required autoComplete="new-password" />
@@ -164,14 +164,14 @@ export function CreateUserForm({ bases }: { bases: Base[] }) {
   );
 }
 
-export function EditUserForm({ bases, user }: { bases: Base[]; user: UserRow }) {
+export function EditUserForm({ bases, user, jobControl }: { bases: Base[]; user: UserRow; jobControl: boolean }) {
   const [state, action, pending] = useActionState<FormState, FormData>(updateUser, {});
   const [pwState, pwAction, pwPending] = useActionState<FormState, FormData>(resetPassword, {});
   return (
     <div className="space-y-4">
       <form action={action} className="space-y-3">
         <input type="hidden" name="id" value={user.id} />
-        <UserFields bases={bases} user={user} />
+        <UserFields bases={bases} user={user} jobControl={jobControl} />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" name="active" defaultChecked={user.active} className="h-5 w-5" />
           Active (untick to block this person from logging in)

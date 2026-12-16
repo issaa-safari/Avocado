@@ -35,6 +35,7 @@ Deno.serve(async (req) => {
 
   const body = await req.json().catch(() => ({}));
   try {
+    if (body?.mode === "rows") return json(await rows(String(body.doctype ?? ""), String(body.since ?? "")));
     if (body?.mode === "counts") return json(await counts(Array.isArray(body.dns) ? body.dns.map(String).slice(0, 40) : []));
     if (body?.mode === "refs") return json(await refs(Array.isArray(body.dns) ? body.dns.map(String).slice(0, 40) : []));
     const doctype = DOCTYPES.includes(body?.doctype) ? (body.doctype as string) : "Delivery Note";
@@ -165,4 +166,25 @@ async function counts(dns: string[]) {
     found[`${dt}.${field} (${op === "=" ? "exact" : "contains"})`] = k;
   }
   return { ok: true, trips, notes, orders, slip_numbers: { tried: dns.length, found } };
+}
+
+// Rows for read-only analysis: identifying fields, dates, status and billing/delivery percentages.
+// Never rates, amounts or totals.
+const ROW_FIELDS: Record<string, string[]> = {
+  "Delivery Note": ["name", "custom_vehicles", "vehicle_no", "custom_so", "posting_date", "posting_time", "creation", "status", "per_billed", "custom_delivery_note_refs", "customer_name", "docstatus"],
+  "Delivery Trip": ["name", "vehicle", "custom_so", "custom_dn", "custom_delivery_note_ref", "departure_time", "creation", "status", "docstatus"],
+  "Sales Order": ["name", "status", "per_billed", "per_delivered", "billing_status", "delivery_status", "customer_name", "custom_consignee", "transaction_date", "creation", "docstatus"],
+};
+async function rows(doctype: string, since: string) {
+  const fields = ROW_FIELDS[doctype];
+  if (!fields || !/^\d{4}-\d{2}-\d{2}$/.test(since)) return { ok: false, error: "doctype and since (yyyy-mm-dd) needed" };
+  const out: Record<string, unknown>[] = [];
+  for (let start = 0; ; start += 500) {
+    const r = await ethosGet<{ data: Record<string, unknown>[] }>("/api/resource/" + encodeURIComponent(doctype), {
+      fields, filters: [["creation", ">=", since], ["docstatus", "<", 2]], order_by: "creation asc", limit_start: start, limit_page_length: 500,
+    });
+    out.push(...r.data);
+    if (r.data.length < 500 || out.length >= 20000) break;
+  }
+  return { ok: true, doctype, since, rows: out };
 }

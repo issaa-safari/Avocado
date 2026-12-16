@@ -26,6 +26,10 @@ export type ScreenProps = {
   canEdit: boolean;
   /** permission "Reports" (make the PDF) */
   canReport: boolean;
+  /** may set Job Files (allocation.edit or job_control) */
+  canJobFile?: boolean;
+  /** Job File per allocation line id */
+  jobFiles?: Record<string, string | null>;
   master: MasterData;
   initialJobs: JobDraft[];
   busy: BusyEntry[];

@@ -69,7 +69,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
     supabase
         .from("allocation_jobs")
         .select(
-          "id, job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, allocation_trucks(id, truck_id, trailer_id, driver_id, remarks, status, truck_status_id, created_at)",
+          "id, job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, allocation_trucks(id, truck_id, trailer_id, driver_id, remarks, status, truck_status_id, created_at, job_file)",
         )
         .eq("date", date)
         .eq("base_id", base)
@@ -157,6 +157,11 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
           status_id: t.truck_status_id,
         })),
     }));
+
+  // Job File (Ethos Sales Order) of each allocated truck, by allocation line
+  const jobFiles: Record<string, string | null> = Object.fromEntries(
+    (jobs.data ?? []).flatMap((j) => (j.allocation_trucks ?? []).map((t) => [t.id, (t as { job_file?: string | null }).job_file ?? null])),
+  );
 
   const name = (list: { id: string; label: string }[], id: string | null | undefined) =>
     id ? list.find((x) => x.id === id)?.label : undefined;
@@ -263,6 +268,8 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
         canPickBase={bases.length > 1}
         canEdit={can(profile, "allocation.edit")}
         canReport={can(profile, "reports")}
+        canJobFile={can(profile, "allocation.edit", "job_control")}
+        jobFiles={jobFiles}
         master={master}
         initialJobs={initialJobs}
         busy={busy}

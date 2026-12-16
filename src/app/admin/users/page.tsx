@@ -26,7 +26,7 @@ export default async function UsersPage() {
 
         <section className="card">
           <h2 className="mb-3 font-semibold">Add a user</h2>
-          <CreateUserForm bases={(bases ?? []) as Base[]} />
+          <CreateUserForm bases={(bases ?? []) as Base[]} jobControl={profile.permissions.includes("job_control")} />
         </section>
 
         <section className="space-y-2">
@@ -47,7 +47,7 @@ export default async function UsersPage() {
                 <span className="text-sm text-brand-700">Edit</span>
               </summary>
               <div className="mt-4">
-                <EditUserForm bases={(bases ?? []) as Base[]} user={u} />
+                <EditUserForm bases={(bases ?? []) as Base[]} user={u} jobControl={profile.permissions.includes("job_control")} />
               </div>
             </details>
           ))}
