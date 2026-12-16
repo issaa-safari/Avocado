@@ -30,5 +30,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "supabase/functions/*/index.ts", "supabase/functions/_shared/wialon.ts"]
+  "exclude": ["node_modules", "supabase/functions/*/index.ts", "supabase/functions/_shared/wialon.ts", "supabase/functions/_shared/ethos.ts"]
 }
