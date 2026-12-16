@@ -64,7 +64,7 @@ describe("GPS ingest", () => {
       await c.query("reset role"); // read the audit log as the owner
       const log = await c.query(`select count(*)::int n from public.audit_log where table_name = 'gps_daily' and row_id in
                                   (select id::text from public.gps_daily where truck_id = $1)`, [T.KGQ201A]);
-      expect(log.rows[0].n).toBe(2); // insert + one real update
+      expect(log.rows[0].n).toBe(0); // GPS sync tables are not audited (since 16/12)
     });
   });
 
