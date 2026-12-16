@@ -37,6 +37,7 @@ export type JcLine = {
   to_place: string | null;
   /** Wialon geofence of the job's "from" place, when it has one (Autoport CFS = loading for its jobs). */
   from_geofence_id: number | null;
+  base_id: string | null;
 };
 export type JcNote = {
   name: string;
@@ -206,7 +207,16 @@ export function detectJobs(input: Pick<JcInput, "now" | "trucks" | "visits" | "s
       }
       const start = cands.sort((a, b) => a.at - b.at)[0];
       const startIso = iso(start.at);
-      const startLines = linesFor(lines, truck.id, startIso, s);
+      // the allocation on the day the job started; else the one on the day the truck left the yard (a truck that
+      // leaves in the evening and arrives after midnight, or days later, is on the allocation it left on)
+      let startLines = linesFor(lines, truck.id, startIso, s);
+      if (!startLines.length) {
+        const depDay = nbDate(dep.at);
+        const firstDay = nbHour(dep.at) < s.nightGraceHour ? shiftDate(depDay, -1) : depDay;
+        const between = lines.filter((l) => l.date >= firstDay && l.date <= nbDate(start.at));
+        const last = between.length ? between[between.length - 1].date : null;
+        startLines = last ? between.filter((l) => l.date === last) : [];
+      }
       const main = startLines.length ? mainLine(startLines) : null;
 
       const cust = start.customer ? { at: start.at, name: start.place } : (() => {
@@ -352,8 +362,19 @@ export function jobControl(input: JcInput, s: JobControlSettings = JOB_CONTROL):
   });
   const shown = jobs.filter((j) => nbDate(j.started_at) >= shiftDate(today, -s.showDays));
 
-  // Unauthorised: a job with no allocation (a truck still out on an earlier job never starts a new one)
-  const unauthorised = shown.filter((j) => !j.lines.length);
+  // Unauthorised: a job with no allocation (a truck still out on an earlier job never starts a new one).
+  // Only from the day the truck's base started entering allocations in the app.
+  const firstAlloc = new Map<string, string>();
+  for (const l of input.lines) {
+    const b = l.base_id ?? "";
+    if (!firstAlloc.has(b) || l.date < firstAlloc.get(b)!) firstAlloc.set(b, l.date);
+  }
+  const anyFirst = [...firstAlloc.values()].sort()[0];
+  const baseStarted = (j: JobRow) => {
+    const from = (j.base_id && firstAlloc.get(j.base_id)) || (j.base_id ? undefined : anyFirst);
+    return !!from && nbDate(j.started_at) >= from;
+  };
+  const unauthorised = shown.filter((j) => !j.lines.length && baseStarted(j));
 
   // No Job File: amber from the start, red at 18:00 (or 09:00 next day when it started after 18:00).
   // One flag per allocation line, from its first job.

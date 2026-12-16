@@ -58,6 +58,7 @@ const line = (date: string, over: Partial<JcLine> = {}): JcLine => ({
   to_place_id: "p1",
   to_place: "Bamburi",
   from_geofence_id: null,
+  base_id: "MSA",
   ...over,
 });
 const note = (over: Partial<JcNote> = {}): JcNote => ({
@@ -211,9 +212,22 @@ describe("flags", () => {
   const atCust = visit(CUST, "customer", t("10", "08:00"), t("10", "10:00"));
 
   it("unauthorised: a job with no allocation", () => {
-    const r = jobControl(input({ visits: [out, atCust] }));
+    const r = jobControl(input({ visits: [out, atCust], lines: [line(d("09"), { truck_id: "other" })] }));
     expect(r.unauthorised).toHaveLength(1);
     expect(r.unauthorised[0].plate).toBe("KDK114Z");
+  });
+
+  it("unauthorised only counts from the day the truck's base started entering allocations", () => {
+    expect(jobControl(input({ visits: [out, atCust] })).unauthorised).toEqual([]); // base never used the app
+    expect(jobControl(input({ visits: [out, atCust], lines: [line(d("11"), { truck_id: "other" })] })).unauthorised).toEqual([]);
+    expect(jobControl(input({ visits: [out, atCust], lines: [line(d("10"), { truck_id: "other", base_id: "NBI" })] })).unauthorised).toEqual([]);
+  });
+
+  it("a truck that left on an allocated day and reached the customer a day later is on that allocation", () => {
+    const visits = [visit(YARD, "yard", t("08", "06:00"), t("08", "18:10")), visit(CUST, "customer", t("09", "06:03"), t("09", "09:00"))];
+    const r = jobControl(input({ now: new Date(t("09", "12:00")), visits, lines: [line(d("08"))] }));
+    expect(r.unauthorised).toEqual([]);
+    expect(r.jobs[0].lines[0].date).toBe(d("08"));
   });
 
   it("a job started before 06:00 belongs to the previous day's allocation", () => {
@@ -360,7 +374,7 @@ describe("flags", () => {
   });
 
   it("the home count adds up the flags", () => {
-    const r = jobControl(input({ visits: [out, atCust] }));
+    const r = jobControl(input({ visits: [out, atCust], lines: [line(d("09"), { truck_id: "other" })] }));
     expect(r.count).toBe(1);
   });
 });
