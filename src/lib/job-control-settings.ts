@@ -39,6 +39,11 @@ export const JOB_CONTROL = {
   lookbackDays: 10,
   /** Jobs shown on the page: started within this many days. */
   showDays: 7,
+  /** Test allocations (base, date) that don't count as the day a base started using allocations. */
+  testAllocations: [
+    { base: "mombasa", date: "2026-12-06" },
+    { base: "nairobi", date: "2026-12-09" },
+  ] as readonly { base: string; date: string }[],
 } as const;
 
 export type JobControlSettings = typeof JOB_CONTROL;

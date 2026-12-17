@@ -365,7 +365,9 @@ export function jobControl(input: JcInput, s: JobControlSettings = JOB_CONTROL):
   // Unauthorised: a job with no allocation (a truck still out on an earlier job never starts a new one).
   // Only from the day the truck's base started entering allocations in the app.
   const firstAlloc = new Map<string, string>();
+  const isTest = (l: JcLine) => s.testAllocations.some((x) => x.base === l.base_id && x.date === l.date);
   for (const l of input.lines) {
+    if (isTest(l)) continue;
     const b = l.base_id ?? "";
     if (!firstAlloc.has(b) || l.date < firstAlloc.get(b)!) firstAlloc.set(b, l.date);
   }

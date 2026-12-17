@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { JOB_CONTROL } from "./job-control-settings";
 import {
   detectJobs,
   departures,
@@ -221,6 +222,14 @@ describe("flags", () => {
     expect(jobControl(input({ visits: [out, atCust] })).unauthorised).toEqual([]); // base never used the app
     expect(jobControl(input({ visits: [out, atCust], lines: [line(d("11"), { truck_id: "other" })] })).unauthorised).toEqual([]);
     expect(jobControl(input({ visits: [out, atCust], lines: [line(d("10"), { truck_id: "other", base_id: "NBI" })] })).unauthorised).toEqual([]);
+  });
+
+  it("test allocations don't count as the day a base started", () => {
+    const visits = [visit(YARD, "yard", t("06", "06:00"), t("06", "07:00")), visit(CUST, "customer", t("06", "08:00"), t("06", "10:00"))];
+    const i = input({ now: new Date(t("06", "12:00")), visits, lines: [line(d("06"), { truck_id: "other", base_id: "MSA" })] });
+    const settings = { ...JOB_CONTROL, testAllocations: [{ base: "MSA", date: d("06") }] };
+    expect(jobControl(i).unauthorised).toHaveLength(1);
+    expect(jobControl(i, settings).unauthorised).toEqual([]);
   });
 
   it("a truck that left on an allocated day and reached the customer a day later is on that allocation", () => {
