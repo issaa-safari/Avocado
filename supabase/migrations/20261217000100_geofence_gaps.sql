@@ -63,7 +63,6 @@ declare
   n_trips  int := 0;
   n_skip   int := 0;
 begin
-  -- geofences
   -- geofences, with their shape when the sync sends one (a run without shapes keeps the stored shape)
   insert into public.gps_geofences (wialon_id, name, site_type, shape, lat, lon, radius_m, points)
   select (g ->> 'id')::bigint, g ->> 'name', app.geofence_site_type(g ->> 'name'),
