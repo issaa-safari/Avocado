@@ -59,9 +59,14 @@ export default async function ControlPage({ searchParams }: PageProps<"/control"
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 pt-4 pb-24">
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-xl font-bold">Control</h1>
-          <Link href="/control/statement" className="text-sm font-semibold text-brand-700 underline">
-            Client waiting-time statement
-          </Link>
+          <span className="flex flex-wrap justify-end gap-x-3 gap-y-1">
+            <Link href="/gaps" className="text-sm font-semibold text-brand-700 underline">
+              Geofence gaps
+            </Link>
+            <Link href="/control/statement" className="text-sm font-semibold text-brand-700 underline">
+              Client waiting-time statement
+            </Link>
+          </span>
         </div>
         <form className="mt-3 flex flex-wrap items-end gap-3" action="/control">
           <div className="min-w-40 flex-1">

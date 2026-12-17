@@ -12,6 +12,8 @@ import {
   nightTemplate,
   parseDay,
   type Row,
+  type WialonZone,
+  zoneShape,
 } from "../_shared/wialon-parse.ts";
 
 const RESOURCE = 28609794;
@@ -112,7 +114,8 @@ async function day(w: Wialon, date: string) {
 
   const list = await units(w, false);
   const unitIdByName = new Map(list.map((u) => [u.nm.trim(), String(u.id)]));
-  const zones = await w.call<{ id: number; n: string; ct: number }[]>("resource/get_zone_data", { itemId: RESOURCE, flags: 17 });
+  // 0x1f: name and type, points, bounds (the shapes are kept for the Geofence gaps page)
+  const zones = await w.call<WialonZone[]>("resource/get_zone_data", { itemId: RESOURCE, flags: 0x1f });
   const zoneIdByName = new Map<string, number>();
   for (const z of zones) if (!zoneIdByName.has(z.n.trim())) zoneIdByName.set(z.n.trim(), z.id);
   const geozones = zones.map((z) => `gz${RESOURCE}_${z.id}:${z.ct}`).join(",") + ",";
@@ -124,7 +127,7 @@ async function day(w: Wialon, date: string) {
     addNightKm(night, t ?? [], unitIdByName);
   }
   const parsed = parseDay(date, tables, night, unitIdByName, zoneIdByName, { to, now });
-  return { geofences: zones.map((z) => ({ id: z.id, name: z.n })), ...parsed, from, to };
+  return { geofences: zones.map(zoneShape), ...parsed, from, to };
 }
 
 Deno.serve(async (req) => {

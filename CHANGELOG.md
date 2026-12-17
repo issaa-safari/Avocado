@@ -2,6 +2,23 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Geofence gaps (17/12/2026)
+
+### Added
+- **/gaps** (dashboard or users permission; home tile and a link on Control): stops of 30 min+ outside known sites
+  (the same rule as Job control's "30-min stop") and 2-hour long stops, grouped when within 300 m, ranked by
+  truck-hours, last 3 / 7 / 14 / 30 days, per base of the trucks. Each place: trucks, stops, hours, days, last seen,
+  trucks there now, distance to the nearest known site, and a suggestion: **New** (radius from the spread),
+  **Bigger** (within 500 m of a known site) or **Site type** (inside a geofence that isn't a known site, e.g. the
+  Mlolongo weighbridges). Directions link, map (Leaflet from its CDN, OpenStreetMap), **Ignore** with a reason.
+  Also lists duplicate geofences (one wholly inside another) and geofences Wialon no longer sends. Limits in
+  `GAPS` (`src/lib/geofence-gaps.ts`).
+- `gps_geofences` keeps each geofence's shape (circle centre and radius, polygon / line points); the GPS sync asks
+  Wialon for shapes (`get_zone_data` flags 0x1f) and sends them. A run without shapes keeps the stored ones.
+- `gps_gap_ignores`: ignored places with who and why (RLS: read for active users, add / remove with dashboard or
+  users; audited).
+- Tests: 12 unit tests, 6 database tests. Migration applied to production and gps-sync deployed (v6) on 17/12/2026.
+
 ## Job control (16/12/2026, on the branch, not live yet)
 
 ### Added
