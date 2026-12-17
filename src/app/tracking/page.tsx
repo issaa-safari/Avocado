@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
 import { requirePerm } from "@/lib/auth";
 import { addDays, todayISO } from "@/lib/dates";
-import { controlData, waitingRows } from "@/lib/gps-data";
+import { waitingRows } from "@/lib/gps-data";
 import { formatDateTime } from "@/lib/dates";
 import { hoursText, mapLink, siteName } from "@/lib/gps";
 import { can, myBases } from "@/lib/permissions";
@@ -28,10 +28,12 @@ export default async function TrackingPage() {
   const profile = await requirePerm("tracking");
   const supabase = await createClient();
   const today = todayISO();
-  const [{ data: allBases }, { data: allTrucks }, { data: positions }] = await Promise.all([
+  const [{ data: allBases }, { data: allTrucks }, { data: positions }, { data: daily }, { data: sync }] = await Promise.all([
     supabase.from("bases").select("id, name").eq("active", true).order("sort_order"),
     supabase.from("trucks").select("id, plate, base_id, wialon_unit_id").eq("active", true).is("merged_into_id", null).order("plate"),
     supabase.from("gps_last_position").select("truck_id, at, lat, lon, place, speed"),
+    supabase.from("gps_daily").select("truck_id, date, last_move").gte("date", addDays(today, -3)),
+    supabase.from("gps_sync_log").select("at, ok, detail").neq("mode", "positions").order("at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const bases = myBases(profile, allBases ?? []);
   const baseIds = new Set(bases.map((b) => b.id));
@@ -40,21 +42,26 @@ export default async function TrackingPage() {
   const gpsTrucks = trucks.filter((t) => !!t.wialon_unit_id);
   const positionByTruck = new Map((positions ?? []).filter((p) => truckIds.has(p.truck_id)).map((p) => [p.truck_id as string, p]));
   const now = Date.now();
+  const lastMoveByTruck = new Map<string, string>();
+  for (const row of daily ?? []) {
+    if (!row.last_move) continue;
+    const previous = lastMoveByTruck.get(row.truck_id as string);
+    if (!previous || Date.parse(row.last_move) > Date.parse(previous)) lastMoveByTruck.set(row.truck_id as string, row.last_move as string);
+  }
   const gpsRows = gpsTrucks.map((t) => {
     const p = positionByTruck.get(t.id as string);
     const age = p?.at ? Math.max(0, (now - Date.parse(p.at)) / 3600000) : null;
-    return { truck: t, position: p, age };
+    const lastMoveAt = lastMoveByTruck.get(t.id as string) ?? null;
+    const movementAge = lastMoveAt ? Math.max(0, (now - Date.parse(lastMoveAt)) / 3600000) : null;
+    return { truck: t, position: p, age, lastMoveAt, movementAge };
   });
   const stale = gpsRows.filter((r) => r.age == null || r.age > 6).sort((a, b) => (b.age ?? 1e9) - (a.age ?? 1e9));
-  const inactive28 = gpsRows.filter((r) => r.age != null && r.age >= 28).sort((a, b) => (b.age ?? 0) - (a.age ?? 0));
+  const inactive28 = gpsRows.filter((r) => r.movementAge != null && r.movementAge >= 28).sort((a, b) => (b.movementAge ?? 0) - (a.movementAge ?? 0));
 
-  const [control, waiting] = await Promise.all([
-    controlData(supabase, { date: today, today, base: profile.all_bases ? null : (bases.length === 1 ? bases[0].id : null) }),
-    waitingRows(supabase, { from: addDays(today, -1), to: today, onlyOver: true, ...(profile.all_bases || bases.length !== 1 ? {} : { base: bases[0].id }) }),
-  ]);
-  const activeWaits = waiting.filter((v) => v.ongoing);
-  const syncText = control.synced
-    ? control.synced.ok ? `Last GPS data sync: ${formatDateTime(control.synced.at)}` : `Last GPS sync failed: ${control.synced.error ?? "check sync log"}`
+  const rawWaiting = await waitingRows(supabase, { from: addDays(today, -1), to: today, onlyOver: true });
+  const waiting = rawWaiting.filter((v) => profile.all_bases || (!!v.base_id && baseIds.has(v.base_id)));
+  const syncText = sync
+    ? sync.ok ? `Last GPS data sync: ${formatDateTime(sync.at)}` : `Last GPS sync failed: ${(sync.detail as { error?: string } | null)?.error ?? "check sync log"}`
     : "GPS sync status unavailable";
 
   return (
@@ -73,7 +80,7 @@ export default async function TrackingPage() {
         <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Metric label="Fleet with GPS" value={gpsTrucks.length} note={`of ${trucks.length} active trucks in your base scope`} />
           <Metric label="GPS stale over 6h" value={stale.length} note="Includes trucks with no recorded position" alert />
-          <Metric label="Inactive over 28h" value={inactive28.length} note="Based on last GPS position timestamp" alert />
+          <Metric label="Inactive over 28h" value={inactive28.length} note="Based on last recorded movement, not position age" alert />
           <Metric label="Customer delays" value={waiting.length} note="Visits exceeding configured free hours" alert />
         </div>
 
@@ -83,12 +90,12 @@ export default async function TrackingPage() {
               <h2 className="font-bold">Priority exceptions</h2>
               <p className="text-xs text-slate-500">Items requiring tracker verification. GPS evidence is not proof of delivery.</p>
             </div>
-            <span className="text-xs text-slate-500">{stale.length + inactive28.length + waiting.length + control.idle.length} signals</span>
+            <span className="text-xs text-slate-500">{stale.length + inactive28.length + waiting.length} signals</span>
           </div>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             <div className="rounded-lg border border-slate-200 p-3">
               <p className="font-semibold">Inactive trucks · 28h+</p>
-              {inactive28.length ? <ul className="mt-2 space-y-1 text-sm">{inactive28.slice(0, 8).map((r) => <li key={r.truck.id}><span className="font-semibold">{r.truck.plate}</span> · {hoursText(r.age ?? 0)} since last position</li>)}</ul> : <p className="mt-2 text-sm text-slate-500">No trucks currently meet this threshold.</p>}
+              {inactive28.length ? <ul className="mt-2 space-y-1 text-sm">{inactive28.slice(0, 8).map((r) => <li key={r.truck.id}><span className="font-semibold">{r.truck.plate}</span> · {hoursText(r.movementAge ?? 0)} since last movement</li>)}</ul> : <p className="mt-2 text-sm text-slate-500">No trucks currently meet this threshold.</p>}
             </div>
             <div className="rounded-lg border border-slate-200 p-3">
               <p className="font-semibold">Customer waiting time exceeded</p>
@@ -108,7 +115,7 @@ export default async function TrackingPage() {
                   <tr key={r.truck.id} className="border-t border-slate-100">
                     <td className={td}><span className="font-semibold">{r.truck.plate}</span><span className="block text-xs text-slate-500">{(allBases ?? []).find((b) => b.id === r.truck.base_id)?.name ?? "No base"}</span></td>
                     <td className={td}>{r.position?.place ?? (r.position?.lat != null && r.position?.lon != null ? <a className="text-brand-700 underline" href={mapLink(r.position.lat,r.position.lon)} target="_blank" rel="noreferrer">View coordinates</a> : "No position recorded")}{r.position?.lat != null && r.position?.lon != null && r.position.place && <a className="ml-2 text-xs text-brand-700 underline" href={mapLink(r.position.lat,r.position.lon)} target="_blank" rel="noreferrer">Map</a>}</td>
-                    <td className={td}>{r.position?.at ? formatDateTime(r.position.at) : "Never"}</td>
+                    <td className={td}>{r.position?.at ? formatDateTime(r.position.at) : "Never"}{r.lastMoveAt && <span className="block text-xs text-slate-500">Last movement: {formatDateTime(r.lastMoveAt)}</span>}</td>
                     <td className={td}>{r.age == null ? <span className="font-semibold text-red-700">No GPS fix</span> : r.age >= 28 ? <span className="font-semibold text-red-700">Inactive 28h+</span> : r.age > 6 ? <span className="font-semibold text-amber-700">Stale {hoursText(r.age)}</span> : <span className="font-semibold text-green-700">Recent · {hoursText(r.age)}</span>}</td>
                   </tr>
                 ))}
