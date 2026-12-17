@@ -84,7 +84,7 @@ export const PERMISSION_LABEL: Record<Permission, string> = Object.fromEntries(
 
 /** The old roles, kept as quick presets (same as app.role_preset). */
 export const PRESETS = {
-  admin: { label: "Admin", permissions: PERMISSIONS.filter((p) => p !== "job_control" && p !== "tracking"), allBases: true },
+  admin: { label: "Admin", permissions: PERMISSIONS.filter((p) => p !== "job_control"), allBases: true },
   manager: { label: "Manager", permissions: ["allocation.view", "reports", "dashboard", "history"], allBases: true },
   dispatcher: {
     label: "Dispatcher",
