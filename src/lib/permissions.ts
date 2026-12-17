@@ -101,7 +101,7 @@ export function matchingPreset(permissions: readonly string[], allBases: boolean
   // job_control and tracking are never part of a preset: an admin with either remains "Admin"
   const have = permissions.filter((p) => p !== "job_control" && p !== "tracking").sort().join(",");
   for (const [k, v] of Object.entries(PRESETS)) {
-    if ([...v.permissions].sort().join(",") === have && (v.allBases === allBases || !v.allBases)) return k as Preset;
+    if (v.permissions.filter((p) => p !== "tracking").sort().join(",") === have && (v.allBases === allBases || !v.allBases)) return k as Preset;
   }
   return null;
 }
