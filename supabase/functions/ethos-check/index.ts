@@ -6,7 +6,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { DN_PATH, ETHOS_URL, ethosConfigured, ethosGet } from "../_shared/ethos.ts";
 
 // Document types this check may read (GET only). Field names, never values.
-const DOCTYPES = ["Delivery Note", "Sales Order", "Delivery Trip"];
+const DOCTYPES = ["Delivery Note", "Sales Order", "Delivery Trip", "Customer", "Sales Invoice"];
 
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b, null, 1), { status, headers: { "Content-Type": "application/json" } });
@@ -35,6 +35,7 @@ Deno.serve(async (req) => {
 
   const body = await req.json().catch(() => ({}));
   try {
+    if (body?.mode === "access") return json(await access());
     if (body?.mode === "rows") return json(await rows(String(body.doctype ?? ""), String(body.since ?? "")));
     if (body?.mode === "counts") return json(await counts(Array.isArray(body.dns) ? body.dns.map(String).slice(0, 40) : []));
     if (body?.mode === "refs") return json(await refs(Array.isArray(body.dns) ? body.dns.map(String).slice(0, 40) : []));
@@ -173,6 +174,8 @@ async function counts(dns: string[]) {
 const ROW_FIELDS: Record<string, string[]> = {
   "Delivery Note": ["name", "custom_vehicles", "vehicle_no", "custom_so", "posting_date", "posting_time", "creation", "status", "per_billed", "custom_delivery_note_refs", "customer_name", "docstatus"],
   "Delivery Trip": ["name", "vehicle", "custom_so", "custom_dn", "custom_delivery_note_ref", "departure_time", "creation", "status", "docstatus"],
+  "Customer": ["name", "customer_name", "customer_group", "customer_type", "disabled", "creation", "modified"],
+  "Sales Invoice": ["name", "customer", "customer_name", "posting_date", "due_date", "status", "docstatus", "is_return", "amended_from", "creation", "modified"],
   "Sales Order": ["name", "status", "per_billed", "per_delivered", "billing_status", "delivery_status", "customer_name", "custom_consignee", "transaction_date", "creation", "docstatus"],
 };
 async function rows(doctype: string, since: string) {
@@ -187,4 +190,33 @@ async function rows(doctype: string, since: string) {
     if (r.data.length < 500 || out.length >= 20000) break;
   }
   return { ok: true, doctype, since, rows: out };
+}
+
+// Can the key read each document type? Counts and yes/no only, no values.
+async function access() {
+  const out: Record<string, unknown> = {};
+  for (const doctype of ["Customer", "Sales Invoice", "Sales Order", "Delivery Note", "Delivery Trip"]) {
+    try {
+      const n = await ethosGet<{ message: number }>("/api/method/frappe.client.get_count", { doctype });
+      const one = await ethosGet<{ data: { name: string }[] }>("/api/resource/" + encodeURIComponent(doctype), { limit_page_length: 1 });
+      out[doctype] = { list: true, count: n.message, sample_rows: one.data.length };
+    } catch (e) {
+      out[doctype] = { list: false, error: String((e as Error).message ?? e) };
+    }
+  }
+  // Sales Invoice items carry the linked order and note; read only those link fields.
+  try {
+    const r = await ethosGet<{ data: Record<string, unknown>[] }>("/api/resource/" + encodeURIComponent("Sales Invoice"), {
+      fields: ["name", "`tabSales Invoice Item`.sales_order", "`tabSales Invoice Item`.delivery_note"],
+      filters: [["docstatus", "=", 1]], order_by: "modified desc", limit_page_length: 200,
+    });
+    out["Sales Invoice item links (200 newest item rows)"] = {
+      with_sales_order: r.data.filter((x) => x.sales_order).length,
+      with_delivery_note: r.data.filter((x) => x.delivery_note).length,
+      rows: r.data.length,
+    };
+  } catch (e) {
+    out["Sales Invoice item links"] = { error: String((e as Error).message ?? e) };
+  }
+  return { ok: true, host: ETHOS_URL, access: out };
 }

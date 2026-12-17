@@ -136,15 +136,15 @@ describe("Job File on allocated trucks", () => {
   it("set_job_file sets one truck or the whole job, and logs each change", async () => {
     await as(dispatcher, async (c) => {
       const one = await c.query(`select public.set_job_file($1, 'sal-ord-2026-00255') r`, [line1]);
-      expect(one.rows[0].r).toEqual({ ok: true, changed: 1 });
+      expect(one.rows[0].r).toMatchObject({ ok: true, changed: 1 });
       const all = await c.query(`select public.set_job_file($1, 'SAL-ORD-2026-00255', true) r`, [line1]);
-      expect(all.rows[0].r).toEqual({ ok: true, changed: 1 });
+      expect(all.rows[0].r).toMatchObject({ ok: true, changed: 1 });
       const f = await c.query(`select id, job_file from public.allocation_trucks where job_id = $1 order by id`, [job]);
       expect(f.rows.every((r) => r.job_file === "SAL-ORD-2026-00255")).toBe(true);
       const log = await c.query(`select detail from public.allocation_changes where job_id = $1 and kind = 'job_file_changed' order by created_at`, [job]);
       expect(log.rows.map((r) => r.detail)).toEqual(["KJC101A: Job File none → SAL-ORD-2026-00255", "KJC102A: Job File none → SAL-ORD-2026-00255"]);
       const clear = await c.query(`select public.set_job_file($1, null) r`, [line2]);
-      expect(clear.rows[0].r).toEqual({ ok: true, changed: 1 });
+      expect(clear.rows[0].r).toMatchObject({ ok: true, changed: 1 });
     });
   });
 

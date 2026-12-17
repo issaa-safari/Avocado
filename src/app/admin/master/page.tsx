@@ -63,6 +63,12 @@ export default async function MasterPage({ searchParams }: PageProps<"/admin/mas
           ))}
         </nav>
 
+        <p className="mt-3 text-sm">
+          <Link href="/admin/master/ethos" className="font-semibold text-brand-700 underline" data-testid="ethos-names-link">
+            Ethos names: cargo owners, drivers and trailers →
+          </Link>
+        </p>
+
         {list.kind === "client" && (
           <p className="mt-3 text-sm">
             <Link href="/admin/master/gps-sites" className="font-semibold text-brand-700 underline">
