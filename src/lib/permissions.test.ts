@@ -10,8 +10,14 @@ describe("permissions", () => {
   it("matches presets whatever the order, else custom", () => {
     expect(matchingPreset(["reports", "shift.close", "shift.enter"], false)).toBe("clerk");
     expect(matchingPreset([...PRESETS.manager.permissions], true)).toBe("manager");
+    expect(matchingPreset([...PRESETS.admin.permissions], true)).toBe("admin");
+    expect(matchingPreset([...PRESETS.admin.permissions, "tracking"], true)).toBe("admin");
     expect(matchingPreset([...PRESETS.manager.permissions], false)).toBeNull();
     expect(matchingPreset(["shift.enter"], false)).toBeNull();
+  });
+  it("registers a dedicated tracking permission", () => {
+    expect(PERMISSIONS).toContain("tracking");
+    expect(PERMISSION_LABEL.tracking).toBe("Tracking workspace");
   });
   it("needs any one of the given permissions", () => {
     const a = { permissions: ["allocation.view"], bases: ["nairobi"], all_bases: false };
