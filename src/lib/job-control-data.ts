@@ -2,6 +2,7 @@
 import type { createClient } from "./supabase/server";
 import { waitingRows } from "./gps-data";
 import { JOB_CONTROL } from "./job-control-settings";
+import { indexVisits, stopGeofences } from "./stop-visits";
 import {
   departures,
   jobControl,
@@ -39,6 +40,8 @@ const toNote = (n: NoteRow): JcNote => ({ ...n, per_billed: n.per_billed == null
 
 export type JobControlData = JcResult & {
   synced: { at: string; ok: boolean; error?: string } | null;
+  /** Sales orders Ethos would not give us: still retrying, and deleted in Ethos (404). */
+  ethosFailing: { retry: number; notFound: number };
   now: string;
 };
 
@@ -48,7 +51,7 @@ export async function jobControlData(supabase: Supabase, now = new Date()): Prom
   const since = new Date(now.getTime() - s.lookbackDays * 86400_000).toISOString();
   const fileFrom = shiftDate(today, -(s.activeFileDays + 5));
 
-  const [trucks, geofences, visits, stops, lines, notes, unbilled, orders, daily, trips, sync] = await Promise.all([
+  const [trucks, geofences, visits, stops, lines, notes, unbilled, orders, daily, trips, sync, failing] = await Promise.all([
     all((a, b) => supabase.from("trucks").select("id, plate, base_id, wialon_unit_id").eq("active", true).is("merged_into_id", null).order("plate").range(a, b)),
     all((a, b) => supabase.from("gps_geofences").select("wialon_id, name, site_type").order("wialon_id").range(a, b)),
     all((a, b) =>
@@ -73,6 +76,7 @@ export async function jobControlData(supabase: Supabase, now = new Date()): Prom
       supabase.from("trip_lines").select("id, truck_id, date, shift, dn_or_gate_pass, trucks(plate)")
         .gte("date", shiftDate(today, -s.lookbackDays)).not("dn_or_gate_pass", "is", null).order("date").range(a, b)),
     supabase.from("ethos_sync_log").select("at, ok, detail").order("at", { ascending: false }).limit(1).maybeSingle(),
+    all((a, b) => supabase.from("ethos_retry").select("state").order("name").range(a, b)),
   ]);
 
   const jcLines: JcLine[] = lines
@@ -106,6 +110,8 @@ export async function jobControlData(supabase: Supabase, now = new Date()): Prom
     ongoing: !!v.ongoing,
   }));
 
+  const visitIdx = indexVisits(jcVisits.map((v) => ({ ...v, left_at: v.left_at ?? null })), now);
+
   // when each truck passed startKm after each yard departure
   const deps = departures(jcVisits);
   const kmReached = new Map<string, string>();
@@ -123,12 +129,17 @@ export async function jobControlData(supabase: Supabase, now = new Date()): Prom
     trucks: trucks.map((t) => ({ id: t.id as string, plate: t.plate as string, base_id: t.base_id as string | null, gps: !!t.wialon_unit_id })),
     geofences: geofences.map((g) => ({ wialon_id: Number(g.wialon_id), name: g.name as string, type: g.site_type as string })),
     visits: jcVisits,
+    // shared rule (stop-visits.ts): a stop at least half inside a visit is in that geofence
     stops: stops.map((p) => ({
       truck_id: p.truck_id as string,
       started_at: p.started_at as string,
       ended_at: p.ended_at as string,
       minutes: Number(p.minutes),
-      geofence_ids: ((p.geofence_ids as (number | string)[] | null) ?? []).map(Number),
+      geofence_ids: stopGeofences(
+        { truck_id: p.truck_id as string, started_at: p.started_at as string, ended_at: p.ended_at as string,
+          geofence_ids: ((p.geofence_ids as (number | string)[] | null) ?? []).map(Number) },
+        visitIdx,
+      ),
       place: (p.place as string | null) ?? null,
     })),
     lines: jcLines,
@@ -166,6 +177,10 @@ export async function jobControlData(supabase: Supabase, now = new Date()): Prom
   return {
     ...jobControl(input, s),
     synced: st ? { at: st.at as string, ok: !!st.ok, error: (st.detail as { error?: string } | null)?.error } : null,
+    ethosFailing: {
+      retry: failing.filter((f) => f.state === "retry").length,
+      notFound: failing.filter((f) => f.state === "not_found").length,
+    },
     now: now.toISOString(),
   };
 }

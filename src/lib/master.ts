@@ -132,6 +132,10 @@ const squash = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
  * dots ("M.S.C" ~ "MSC"), a small typo ("Lenjo" ~ "Lejo"), or one name inside
  * the other ("Charles" ~ "Charles Lejo"). Closest first.
  */
+/** Two trucks that both have a GPS unit, with different numbers, are two real trucks: never "Looks like". */
+export const differentGpsUnits = (a: { wialon_unit_id?: string | null }, b: { wialon_unit_id?: string | null }) =>
+  !!a.wialon_unit_id && !!b.wialon_unit_id && a.wialon_unit_id !== b.wialon_unit_id;
+
 export function likelyDuplicates(name: string, others: { id: string; name: string }[], max = 3): { id: string; name: string }[] {
   const a = squash(name);
   if (a.length < 2) return [];

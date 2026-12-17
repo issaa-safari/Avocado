@@ -6,7 +6,7 @@ import { formatDate } from "@/lib/dates";
 import { hoursText, shortTime, siteName } from "@/lib/gps";
 import { jobControlData } from "@/lib/job-control-data";
 import { JOB_CONTROL } from "@/lib/job-control-settings";
-import type { ActiveFile, UnbilledGroup } from "@/lib/job-control";
+import { COUNTED_SECTIONS, type ActiveFile, type UnbilledGroup } from "@/lib/job-control";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Job control" };
@@ -123,22 +123,28 @@ export default async function JobsPage() {
               ? `Ethos copied ${shortTime(d.synced.at)} (read only).`
               : `⚠ The last Ethos copy failed (${shortTime(d.synced.at)}): ${d.synced.error ?? "unknown error"}.`
             : "Nothing copied from Ethos yet."}{" "}
+          {d.ethosFailing.retry > 0 && (
+            <span className="font-semibold text-amber-800">
+              ⚠ {d.ethosFailing.retry} sales order{d.ethosFailing.retry === 1 ? "" : "s"} still failing to copy (retried every run).{" "}
+            </span>
+          )}
+          {d.ethosFailing.notFound > 0 && `${d.ethosFailing.notFound} deleted in Ethos (not retried). `}
           A job starts when a truck leaves the yard and reaches a customer, loading site or border, stops {s.stopMinutes} min outside known
           sites, or drives {s.startKm} km. Jobs from the last {s.showDays} days.
         </p>
 
-        <nav className="mt-3 flex flex-wrap gap-2 text-sm" aria-label="Summary">
-          {[
-            ["Unauthorised", d.unauthorised.length, "#unauthorised"],
-            ["No Job File", d.noJobFile.length, "#no-file"],
-            ["No delivery note", d.noDeliveryNote.length, "#no-note"],
-            ["File, no truck", d.fileNoTruck.length, "#file-no-truck"],
-            ["Not invoiced", d.unbilled.length, "#unbilled"],
-          ].map(([label, n, href]) => (
-            <a key={label as string} href={href as string} className={`rounded-full px-3 py-1 font-semibold ${n ? "bg-amber-100 text-amber-900" : "bg-green-100 text-green-800"}`}>
-              {label} {n || "✓"}
-            </a>
-          ))}
+        <p className="mt-3 text-sm font-semibold" data-testid="to-check">
+          {d.count ? `${d.count} to check` : "Nothing to check ✓"}
+        </p>
+        <nav className="mt-2 flex flex-wrap gap-2 text-sm" aria-label="Summary">
+          {COUNTED_SECTIONS.map(({ key, label, href }) => {
+            const n = d[key].length;
+            return (
+              <a key={key} href={href} className={`rounded-full px-3 py-1 font-semibold ${n ? "bg-amber-100 text-amber-900" : "bg-green-100 text-green-800"}`}>
+                {label} {n || "✓"}
+              </a>
+            );
+          })}
         </nav>
 
         <Section id="unauthorised" title="Unauthorised" tone="red" help="A job started with no allocation for the truck that day. A truck still out on an earlier allocation is not counted." count={d.unauthorised.length}>

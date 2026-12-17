@@ -3,10 +3,11 @@ import { flagCounts, idleText, niceScale, parseRange, rangeStart } from "./dashb
 
 describe("dashboard helpers", () => {
   it("counts flags", () => {
-    expect(flagCounts([{ flags: ["idle"] }, { flags: ["idle", "no_shift_report"] }, { flags: [] }])).toEqual({
+    expect(flagCounts([{ flags: ["idle"] }, { flags: ["idle", "no_shift_report"] }, { flags: ["moving_unallocated"] }, { flags: [] }])).toEqual({
       no_shift_report: 1,
       allocated_zero_trips: 0,
       trips_not_allocated: 0,
+      moving_unallocated: 1,
       on_road: 0,
       idle: 2,
     });

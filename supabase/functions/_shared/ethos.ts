@@ -14,7 +14,7 @@ export async function ethosGet<T>(path: string, params: Record<string, unknown> 
   for (const [k, v] of Object.entries(params)) qs.set(k, typeof v === "string" ? v : JSON.stringify(v));
   const url = `${ETHOS_URL}${path}${qs.size ? `?${qs}` : ""}`;
   const res = await fetch(url, { method: "GET", headers: { Authorization: `token ${key}:${secret}`, Accept: "application/json" } });
-  if (!res.ok) throw new Error(`Ethos ${path.split("?")[0]} answered ${res.status} ${res.statusText}`);
+  if (!res.ok) throw Object.assign(new Error(`Ethos ${path.split("?")[0]} answered ${res.status} ${res.statusText}`), { status: res.status });
   return (await res.json()) as T;
 }
 

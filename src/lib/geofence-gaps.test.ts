@@ -10,6 +10,7 @@ import {
   metres,
   newRadius,
   suggestionText,
+  suggestFix,
   type GapGeofence,
   type GapStop,
 } from "./geofence-gaps";
@@ -164,5 +165,23 @@ describe("zoneShape (GPS sync)", () => {
     expect(poly).toMatchObject({ shape: "polygon", lat: -1.44088, lon: 36.98617, radius_m: null });
     expect((poly as { points: number[][] }).points[0]).toEqual([-1.43904, 36.98555]);
     expect(zoneShape({ id: 1, n: "empty", t: 2, w: 0, p: [] })).toEqual({ id: 1, name: "empty" });
+  });
+});
+
+describe("never a negative size", () => {
+  const yard = { wialon_id: 900, name: "NFT YARD", type: "yard", locked: false, shape: "circle" as const, lat: -1.35, lon: 36.9, radius_m: 300, points: null };
+  it("a place already inside a known geofence: check its shape, not 'bigger by -120 m'", () => {
+    const r = suggestFix({ lat: -1.35, lon: 36.9005 }, 60, [yard], new Set([900]));
+    expect(r.suggestion).toEqual({ kind: "bigger", geofence: "NFT YARD", metres: 0, radius: null, inside: true });
+    expect(suggestionText(r.suggestion)).toBe("Inside NFT YARD: check its shape in Wialon");
+    expect(r.nearest).toEqual({ name: "NFT YARD", metres: 0 });
+  });
+  it("a place just outside still says how much bigger, never below 0", () => {
+    const r = suggestFix({ lat: -1.35, lon: 36.9037 }, 40, [yard], new Set([900]));
+    expect(r.suggestion.kind).toBe("bigger");
+    if (r.suggestion.kind === "bigger") {
+      expect(r.suggestion.inside).toBeUndefined();
+      expect(r.suggestion.metres).toBeGreaterThan(0);
+    }
   });
 });

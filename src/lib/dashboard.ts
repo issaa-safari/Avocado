@@ -1,7 +1,7 @@
 // Dashboard helpers shared by the screen and the tests.
 import { addDays } from "./dates";
 
-export const FLAGS = ["no_shift_report", "allocated_zero_trips", "trips_not_allocated", "on_road", "idle"] as const;
+export const FLAGS = ["no_shift_report", "allocated_zero_trips", "trips_not_allocated", "moving_unallocated", "on_road", "idle"] as const;
 export type Flag = (typeof FLAGS)[number];
 export const isFlag = (s: unknown): s is Flag => typeof s === "string" && (FLAGS as readonly string[]).includes(s);
 
@@ -9,6 +9,7 @@ export const FLAG_LABEL: Record<Flag, string> = {
   no_shift_report: "No shift report",
   allocated_zero_trips: "Allocated, 0 trips",
   trips_not_allocated: "Trips but not allocated",
+  moving_unallocated: "Moving, not allocated",
   on_road: "On the road",
   idle: "Idle 2+ days",
 };
@@ -17,8 +18,9 @@ export const FLAG_HELP: Record<Flag, string> = {
   no_shift_report: "On a shunting job but no shift report line for the day.",
   allocated_zero_trips: "On the allocation, reported NIL.",
   trips_not_allocated: "Trips reported, but the truck was not on the allocation.",
+  moving_unallocated: "Not on the allocation, but GPS shows it drove over 20 km that day (not on the road).",
   on_road: "A trip that hadn't reached its destination by the end of the day (counts when it arrives).",
-  idle: "No allocation and no trips for 2 days or more.",
+  idle: "No allocation, no trips and 20 km or less by GPS, for 2 days or more.",
 };
 
 /** One row of public.fleet_status. */

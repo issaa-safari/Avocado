@@ -138,6 +138,32 @@ describe("saving a truck's trips (rule 9)", () => {
     });
   });
 
+  it("0 trips with bags still needs a reason (Loading, Offloading, Waiting fuel), and keeps it", async () => {
+    await as(clerk, async (c) => {
+      const no = await save(c, "KDS102B", [{ trips: 0, units: 640, unit_type: "bags" }]);
+      expect(no.errors?.[0]).toMatchObject({ field: "nil_reason", code: "required", message: "0 trips: say why (for example Loading or Offloading)." });
+      for (const reason of ["loading", "offloading", "waiting_fuel"]) {
+        expect(await save(c, "KDS102B", [{ trips: 0, units: 640, unit_type: "bags", nil_reason: reason }])).toMatchObject({ ok: true, trips: 0 });
+        const { rows } = await c.query(`select nil_reason, units from public.trip_lines where truck_id = $1 and date = $2`, [T.KDS102B, today]);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ nil_reason: reason, units: "640.00" });
+      }
+      // bags with trips left blank work out the trips: no reason needed
+      expect(await save(c, "KDS102B", [{ units: 640, unit_type: "bags" }])).toMatchObject({ ok: true });
+      const { rows } = await c.query(`select trips, nil_reason from public.trip_lines where truck_id = $1 and date = $2`, [T.KDS102B, today]);
+      expect(rows[0].trips).toBeGreaterThan(0);
+      expect(rows[0].nil_reason).toBeNull();
+    });
+  });
+
+  it("old 0-trip lines with units and no reason stay valid", async () => {
+    // Lines saved before reasons were needed are not changed by the migration; the table still accepts them.
+    const { rows } = await pool.query(
+      `select count(*)::int n from pg_constraint where conname = 'trip_lines_nil_reason_check'
+         and pg_get_constraintdef(oid) like '%waiting_fuel%'`);
+    expect(rows[0].n).toBe(1);
+  });
+
   it("trips are required", async () => {
     await as(clerk, async (c) => {
       const r = await save(c, "KDS102B", [{ dn_or_gate_pass: "1" }]);

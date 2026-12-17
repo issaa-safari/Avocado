@@ -14,6 +14,7 @@ import {
   type JcNote,
   type JcOrder,
   type JcVisit,
+  COUNTED_SECTIONS,
 } from "./job-control";
 
 // Nairobi local time helper: t("10", "08:00") = 10/12/2026 08:00 EAT
@@ -385,6 +386,13 @@ describe("flags", () => {
   it("the home count adds up the flags", () => {
     const r = jobControl(input({ visits: [out, atCust], lines: [line(d("09"), { truck_id: "other" })] }));
     expect(r.count).toBe(1);
+  });
+
+  it("Home and the page add up the same 9 sections", () => {
+    const r = jobControl(input({ visits: [out, atCust], lines: [line(d("09"), { truck_id: "other" })] }));
+    expect(COUNTED_SECTIONS).toHaveLength(9);
+    expect(new Set(COUNTED_SECTIONS.map((x) => x.key)).size).toBe(9);
+    expect(COUNTED_SECTIONS.reduce((n, x) => n + r[x.key].length, 0)).toBe(r.count);
   });
 });
 

@@ -65,7 +65,7 @@ function GapRow({ g, n, days, base }: { g: Gap; n: number; days: number; base: s
           {g.now.length > 0 && <p className="mt-0.5 text-xs font-semibold text-red-700">There now: {g.now.join(", ")}</p>}
           <p className="mt-0.5 text-xs text-slate-500">
             {g.trucks.join(", ")}
-            {g.nearest ? ` · ${g.nearest.metres} m from ${g.nearest.name}` : ""}
+            {g.nearest ? (g.nearest.metres > 0 ? ` · ${g.nearest.metres} m from ${g.nearest.name}` : ` · inside ${g.nearest.name}`) : ""}
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <a href={directions(g)} target="_blank" rel="noreferrer" className="btn-primary min-h-9 px-3 py-1 text-sm">

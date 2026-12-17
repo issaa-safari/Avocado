@@ -280,12 +280,12 @@ export function linePayload(d: TripLineDraft): TripLinePayload {
   };
 }
 
-/** A line with no trips and no units: the truck didn't work (needs a NIL reason). */
+/** A line with 0 trips (with or without units, not on the road): needs a NIL reason, e.g. Loading or Offloading. */
 export function isNilLine(d: TripLineDraft): boolean {
   if (d.on_road) return false;
   const p = linePayload(d);
   const t = tripsAndUnits(d.unit_type, p.trips != null && p.trips >= 0 ? p.trips : null, p.units != null && p.units >= 0 ? p.units : null);
-  return t.trips === 0 && !t.units && (p.trips === 0 || p.units === 0);
+  return t.trips === 0 && (p.trips === 0 || p.units === 0);
 }
 
 /** Totals for a truck's lines while typing (rule 8). */

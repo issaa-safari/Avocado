@@ -6,6 +6,7 @@ import {
   bagsPerLoadWarning,
   loadsForBags,
   isOvernight,
+  isNilLine,
   effectiveSlot,
   slotLabel,
   nightShiftStarted,
@@ -125,5 +126,15 @@ describe("whole-day shift report (bases without shifts)", () => {
   it("orders shifts across days", () => {
     expect(shiftKey("2026-12-09", "3rd")).toBeLessThan(shiftKey("2026-12-10", "1st"));
     expect(shiftKey("2026-12-10", "Day")).toBe(shiftKey("2026-12-10", "1st"));
+  });
+});
+
+describe("0 trips needs a reason", () => {
+  it("0 trips with bags asks for a reason; bags with trips left to the database do not", () => {
+    expect(isNilLine({ ...emptyTripLine("bags"), trips: "0", tripsTyped: true, units: "640" })).toBe(true);
+    expect(isNilLine({ ...emptyTripLine("bags"), units: "640" })).toBe(false);
+    expect(isNilLine({ ...emptyTripLine(null), trips: "0" })).toBe(true);
+    expect(isNilLine({ ...emptyTripLine(null), trips: "1" })).toBe(false);
+    expect(isNilLine({ ...emptyTripLine(null), trips: "0", on_road: true })).toBe(false);
   });
 });

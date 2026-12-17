@@ -1,6 +1,7 @@
 // Server-side GPS queries for the Control page, the Dashboard and the client statement.
 import type { createClient } from "./supabase/server";
 import { addDays } from "./dates";
+import { indexVisits, stopGeofences } from "./stop-visits";
 import {
   ALLOCATED_MIN_KM,
   LONG_VISIT_HOURS,
@@ -144,8 +145,22 @@ export async function controlData(supabase: Supabase, opts: { date: string; toda
     speedMap.set(e.truck_id, s);
   }
   const speeding = [...speedMap.values()].sort((a, b) => b.over100 - a.over100 || b.top - a.top);
+  // shared rule (stop-visits.ts): a long stop at least half inside a site visit is not "outside every geofence"
+  // visits of the trucks with long stops, around the day (a stop can run past midnight)
+  const stopTrucks = [...new Set(events.filter((e) => e.kind === "long_stop").map((e) => e.truck_id as string))];
+  const visitsQ = stopTrucks.length
+    ? await supabase.from("site_visits").select("truck_id, geofence_id, arrived_at, left_at, ongoing")
+        .in("truck_id", stopTrucks).gte("left_at", day.from).lt("arrived_at", new Date(Date.parse(day.to) + 2 * 86400_000).toISOString())
+        .order("arrived_at").limit(1000)
+    : { data: [] };
+  const visitIdx = indexVisits(
+    (visitsQ.data ?? []).map((v) => ({ truck_id: v.truck_id as string, geofence_id: Number(v.geofence_id), arrived_at: v.arrived_at as string,
+      left_at: v.left_at as string, ongoing: !!v.ongoing })),
+    now,
+  );
   const stops = events
     .filter((e) => e.kind === "long_stop")
+    .filter((e) => !stopGeofences({ truck_id: e.truck_id as string, started_at: e.started_at as string, ended_at: e.ended_at as string }, visitIdx).length)
     .map((e) => ({
       ...byId.get(e.truck_id)!,
       started_at: e.started_at as string,

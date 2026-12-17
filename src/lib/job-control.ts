@@ -285,6 +285,27 @@ export function quantities(items: JcOrderItem[]): { uom: string; qty: number; de
 // ---------------------------------------------------------------------------
 export type Level = "red" | "amber";
 export type JobRow = Job & { plate: string; base_id: string | null; job_file: string | null; file_from_note: string | null };
+/**
+ * The sections that count as "to check": the Home tile and the Job control page both use this list,
+ * so their totals are always the same. Order = order on the page.
+ */
+export const COUNTED_SECTIONS = [
+  { key: "unauthorised", label: "Unauthorised", href: "#unauthorised" },
+  { key: "noJobFile", label: "No Job File", href: "#no-file" },
+  { key: "wrongJobFile", label: "Wrong Job File", href: "#wrong-file" },
+  { key: "noDeliveryNote", label: "No delivery note", href: "#no-note" },
+  { key: "clientDelay", label: "Client delay", href: "#delay" },
+  { key: "truckNotUsed", label: "Truck not used", href: "#not-used" },
+  { key: "fileNoTruck", label: "Job File, no truck", href: "#file-no-truck" },
+  { key: "slipNotInEthos", label: "Slip not in Ethos", href: "#slips" },
+  { key: "unbilled", label: "Not invoiced", href: "#unbilled" },
+] as const;
+export type CountedKey = (typeof COUNTED_SECTIONS)[number]["key"];
+
+export function countToCheck(r: Pick<JcResult, CountedKey>): number {
+  return COUNTED_SECTIONS.reduce((n, s) => n + r[s.key].length, 0);
+}
+
 export type JcResult = {
   jobs: JobRow[];
   unauthorised: JobRow[];
@@ -485,9 +506,8 @@ export function jobControl(input: JcInput, s: JobControlSettings = JOB_CONTROL):
     .filter((l) => l.date === today && truckById.get(l.truck_id) && !truckById.get(l.truck_id)!.gps)
     .map((l) => ({ truck_id: l.truck_id, plate: plate(l.truck_id), base_id: truckById.get(l.truck_id)!.base_id, job_file: l.job_file }));
 
-  const count =
-    unauthorised.length + noJobFile.length + wrongJobFile.length + noDeliveryNote.length + truckNotUsed.length +
-    fileNoTruck.length + unbilled.length + slipNotInEthos.length + clientDelay.length;
+  const counted = { unauthorised, noJobFile, wrongJobFile, noDeliveryNote, clientDelay, truckNotUsed, fileNoTruck, slipNotInEthos, unbilled };
+  const count = countToCheck(counted);
 
   return {
     jobs: shown,

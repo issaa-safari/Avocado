@@ -111,7 +111,9 @@ try {
     await shot("shift-03b-nil");
     await c.getByRole("button", { name: "Save KDX572R" }).click();
     await flash().getByText("KDX572R saved ✓ NIL").waitFor();
-    await card("KDX572R").getByText("✓ NIL · Breakdown").waitFor();
+    // 0 trips is amber with its reason, never a green tick
+    await card("KDX572R").getByText("NIL · Breakdown", { exact: true }).waitFor();
+    if (await card("KDX572R").getByText("✓ NIL").count()) throw new Error("0 trips must not show a green tick");
   });
 
   await step("Close shift lists the trucks not reported yet", async () => {
@@ -151,7 +153,7 @@ try {
   await step("saved trucks show as done after a reload", async () => {
     await page.reload();
     await card("KDX563S").getByText("✓ 2 trips · 2 containers").waitFor();
-    await card("KDX572R").getByText("✓ NIL").waitFor();
+    await card("KDX572R").getByText("NIL · Breakdown", { exact: true }).waitFor();
     await card("KDX566S").getByText("Not on allocation").waitFor();
   });
 

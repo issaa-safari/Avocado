@@ -49,7 +49,7 @@ beforeAll(async () => {
   D = await day(-50);
   D1 = await day(-51);
   D3 = await day(-53);
-  for (const p of ["KZD101A", "KZD102A", "KZD103A", "KZD104A", "KZD105A", "KZD106A", "KZD107A", "KZD108A"])
+  for (const p of ["KZD101A", "KZD102A", "KZD103A", "KZD104A", "KZD105A", "KZD106A", "KZD107A", "KZD108A", "KZD109A", "KZD110A", "KZD111A"])
     T[p] = await addTruck(p, "naivasha");
   shunting = await idOf("job_types", "Container Shunting");
   transport = await idOf("job_types", "Transport / Delivery");
@@ -72,6 +72,20 @@ beforeAll(async () => {
   await put(await job(D, transport), "KZD107A");
   // KZD108A on a cancelled job         -> counts as not allocated -> idle (never worked)
   await put(await job(D, shunting, cancelled), "KZD108A");
+  // GPS km that day (gps_daily): 20 km or more with no allocation -> moving_unallocated
+  const km = (plate: string, n: number) =>
+    pool.query(`insert into public.gps_daily (truck_id, date, km) values ($1, $2, $3)`, [T[plate], D, n]);
+  await km("KZD109A", 45);  // no allocation, 45 km            -> moving_unallocated (not idle)
+  await km("KZD110A", 12);  // no allocation, 12 km            -> idle (under 20 km)
+  await km("KZD104A", 60);  // trips, no allocation, 60 km     -> trips_not_allocated + moving_unallocated
+  await km("KZD103A", 80);  // allocated                       -> no flag
+  await km("KZD111A", 300); // on the road, no allocation      -> on_road only
+  const { rows: sr } = await pool.query(
+    `insert into public.shift_reports (date, shift, base_id) values ($1, 'Day', 'naivasha')
+       on conflict (date, shift, base_id) do update set shift = excluded.shift returning id`, [D]);
+  await pool.query(
+    `insert into public.trip_lines (shift_report_id, truck_id, trips, on_road, road_trips, started_date, started_shift)
+       values ($1, $2, 0, true, 1, $3, 'Day')`, [sr[0].id, T.KZD111A, D]);
 });
 
 describe("fleet status", () => {
@@ -83,17 +97,21 @@ describe("fleet status", () => {
     expect(s.KZD103A.trips).toBe(3);
     expect(s.KZD103A.shifts).toEqual(["Night"]);
     expect(s.KZD103A.client).toBe("MSC");
-    expect(s.KZD104A.flags).toEqual(["trips_not_allocated"]);
+    expect(s.KZD104A.flags).toEqual(["trips_not_allocated", "moving_unallocated"]);
     expect(s.KZD105A.flags).toEqual([]);
     expect(s.KZD106A.flags).toEqual(["idle"]);
     expect(s.KZD106A.idle_days).toBe(3);
     expect(s.KZD107A.flags).toEqual([]);
     expect(s.KZD108A.flags).toEqual(["idle"]);
     expect(s.KZD108A.client).toBeNull();
+    expect(s.KZD109A.flags).toEqual(["moving_unallocated"]);
+    expect(s.KZD109A.idle_days).toBe(0);
+    expect(s.KZD110A.flags).toEqual(["idle"]);
+    expect(s.KZD111A.flags).toEqual(["on_road"]);
   });
 
   it("filters by base (truck's base or the base it worked at)", async () => {
-    expect(Object.keys(await status(admin, D, "naivasha"))).toHaveLength(8);
+    expect(Object.keys(await status(admin, D, "naivasha"))).toHaveLength(11);
     expect(Object.keys(await status(admin, D, "nairobi"))).toHaveLength(0);
   });
 
@@ -120,6 +138,21 @@ describe("trends", () => {
     const clients = Object.fromEntries(r.clients.map((t: { client: string; trips: number }) => [t.client, t.trips]));
     expect(clients.MSC).toBeGreaterThanOrEqual(3);
     expect(clients["Not on allocation"]).toBeGreaterThanOrEqual(4);
+  });
+
+  it("idle per day leaves out trucks that drove 20 km or more", async () => {
+    const r = await as(manager, async (c) => (await c.query(`select public.dashboard_trends($1, $1, 'naivasha') t`, [D])).rows[0].t);
+    const { rows } = await pool.query(
+      `select count(*)::int n from public.trucks k
+        where k.active and k.merged_into_id is null and k.base_id = 'naivasha'
+          and not exists (select 1 from public.allocation_trucks a where a.truck_id = k.id and a.date = $1 and a.status = 'active')
+          and not exists (select 1 from public.trip_lines t where t.truck_id = k.id and t.date = $1 and t.trips > 0)
+          and not exists (select 1 from public.gps_daily g where g.truck_id = k.id and g.date = $1 and g.km > 20)`, [D]);
+    expect(r.days[0].idle).toBe(rows[0].n);
+    // KZD109A (45 km) and KZD111A (300 km) are not idle; KZD110A (12 km) is
+    const plates = await pool.query(
+      `select k.plate from public.trucks k join public.gps_daily g on g.truck_id = k.id and g.date = $1 where g.km > 20 and k.plate in ('KZD109A','KZD111A')`, [D]);
+    expect(plates.rows).toHaveLength(2);
   });
 
   it("counts changes of plan per day", async () => {

@@ -14,6 +14,7 @@ import {
   mapDeliveryTrip,
   mapSalesOrder,
 } from "../_shared/ethos-map.ts";
+import { afterFailure, namesToRead, readWithRetry, type RetryRow } from "../_shared/ethos-retry.ts";
 
 const PAGE = 500;
 const json = (b: unknown, status = 200) =>
@@ -55,14 +56,38 @@ async function list(doctype: Doctype, filters: unknown[][]): Promise<Doc[]> {
   }
 }
 
-/** Full Sales Orders, for their item lines (quantity, unit, Ethos's own delivered quantity). */
-async function ordersWithItems(names: string[]) {
+/**
+ * Full Sales Orders, for their item lines (quantity, unit, Ethos's own delivered quantity).
+ * Each read is retried twice. Orders that still fail are kept in ethos_retry (tried first next run;
+ * 404 = deleted in Ethos, not tried again) so they are never lost when "last modified" moves on.
+ */
+async function ordersWithItems(listed: string[], referenced: string[] = []) {
+  const db = admin();
+  const now = new Date();
+  const { data: savedRows, error } = await db.from("ethos_retry").select("*");
+  if (error) throw new Error(`ethos_retry: ${error.message}`);
+  const saved = (savedRows ?? []) as RetryRow[];
+  const byName = new Map(saved.map((r) => [r.name, r]));
   const out = [];
-  for (const name of [...new Set(names)]) {
-    const r = await ethosGet<{ data: Doc }>(`${path("Sales Order")}/${encodeURIComponent(name)}`).catch(() => null);
-    if (r?.data) out.push(mapSalesOrder(r.data));
+  const failed: string[] = [], notFound: string[] = [], recovered: string[] = [];
+  for (const name of namesToRead(listed, referenced, saved, now)) {
+    const r = await readWithRetry(() => ethosGet<{ data: Doc }>(`${path("Sales Order")}/${encodeURIComponent(name)}`));
+    if (r.ok && r.doc?.data) {
+      out.push(mapSalesOrder(r.doc.data));
+      if (byName.has(name)) recovered.push(name);
+      continue;
+    }
+    const fail = r.ok ? { notFound: false, error: "Ethos sent no data" } : r;
+    const row = afterFailure(byName.get(name) ?? null, name, fail, now);
+    const { error: e } = await db.from("ethos_retry").upsert(row);
+    if (e) throw new Error(`ethos_retry: ${e.message}`);
+    (row.state === "not_found" ? notFound : failed).push(name);
   }
-  return out;
+  if (recovered.length) {
+    const { error: e } = await db.from("ethos_retry").delete().in("name", recovered);
+    if (e) throw new Error(`ethos_retry: ${e.message}`);
+  }
+  return { orders: out, retry: { failed, not_found: notFound, recovered } };
 }
 
 const maxModified = (docs: Doc[]) =>
@@ -81,14 +106,15 @@ async function changed() {
   const dn = await list("Delivery Note", [["modified", ">=", since("Delivery Note")]]);
   const dt = await list("Delivery Trip", [["modified", ">=", since("Delivery Trip")]]);
   // A new note changes its Sales Order's delivered quantity; read those orders again too.
-  const soNames = [...so.map((d) => String(d.name)), ...dn.map((d) => d.custom_so).filter((x): x is string => typeof x === "string" && !!x)];
+  const listed = so.map((d) => String(d.name));
+  const referenced = dn.map((d) => d.custom_so).filter((x): x is string => typeof x === "string" && !!x);
   const state: Record<string, string> = {};
   for (const [k, docs] of [["Sales Order", so], ["Delivery Note", dn], ["Delivery Trip", dt]] as const) {
     const m = maxModified(docs as Doc[]);
     if (m) state[k] = m;
   }
   return {
-    orders: await ordersWithItems(soNames),
+    ...(await ordersWithItems(listed, referenced)),
     notes: dn.map(mapDeliveryNote),
     trips: dt.map(mapDeliveryTrip),
     state,
@@ -99,15 +125,15 @@ async function backfill(part: string, days: number) {
   if (part === "orders") {
     const open = await list("Sales Order", [["docstatus", "=", 1], ["status", "not in", ["Completed", "Closed", "Cancelled"]]]);
     const recent = await list("Sales Order", [["creation", ">=", ethosLocal(days)]]);
-    return { orders: await ordersWithItems([...open, ...recent].map((d) => String(d.name))), notes: [], trips: [], state: {} };
+    return { ...(await ordersWithItems([...open, ...recent].map((d) => String(d.name)))), notes: [], trips: [], state: {} };
   }
   if (part === "notes") {
     const dn = await list("Delivery Note", [["posting_date", ">=", ethosLocal(days).slice(0, 10)]]);
-    return { orders: [], notes: dn.map(mapDeliveryNote), trips: [], state: {} };
+    return { orders: [], retry: null, notes: dn.map(mapDeliveryNote), trips: [], state: {} };
   }
   if (part === "trips") {
     const dt = await list("Delivery Trip", [["creation", ">=", ethosLocal(days)]]);
-    return { orders: [], notes: [], trips: dt.map(mapDeliveryTrip), state: {} };
+    return { orders: [], retry: null, notes: [], trips: dt.map(mapDeliveryTrip), state: {} };
   }
   throw new Error('part must be "orders", "notes" or "trips"');
 }
@@ -125,12 +151,17 @@ Deno.serve(async (req) => {
     const got = mode === "backfill" ? await backfill(part, days) : await changed();
     // Ingest in slices so one call never carries thousands of rows.
     const results = [];
+    // orders that could not be read (kept in ethos_retry), written to the sync log with the last slice
+    const r = got.retry;
+    const retryLog = r && (r.failed.length || r.not_found.length || r.recovered.length)
+      ? { failed: r.failed, not_found: r.not_found, recovered: r.recovered }
+      : null;
     const n = Math.max(got.orders.length, got.notes.length, got.trips.length);
     for (let i = 0; i < Math.max(n, 1); i += 300) {
       const last = i + 300 >= n;
       const { data, error } = await db.rpc("ethos_ingest", {
         p: {
-          run: { mode: mode === "backfill" ? `backfill:${part}` : mode, detail: { slice: i / 300 } },
+          run: { mode: mode === "backfill" ? `backfill:${part}` : mode, detail: { slice: i / 300, ...(last && retryLog ? { retry: retryLog } : {}) } },
           orders: got.orders.slice(i, i + 300),
           notes: got.notes.slice(i, i + 300),
           trips: got.trips.slice(i, i + 300),
@@ -140,7 +171,10 @@ Deno.serve(async (req) => {
       if (error) throw new Error(error.message);
       results.push(data);
     }
-    return json({ ok: true, mode, part: part || undefined, orders: got.orders.length, notes: got.notes.length, trips: got.trips.length, slices: results.length });
+    return json({
+      ok: true, mode, part: part || undefined, orders: got.orders.length, notes: got.notes.length, trips: got.trips.length, slices: results.length,
+      ...(retryLog ? { orders_failed: retryLog.failed.length, orders_not_found: retryLog.not_found.length, orders_recovered: retryLog.recovered.length } : {}),
+    });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await db.rpc("ethos_log_failure", { p_mode: mode, p_error: msg });

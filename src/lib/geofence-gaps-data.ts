@@ -1,5 +1,6 @@
 // Server-side loader for the Geofence gaps page.
 import type { createClient } from "./supabase/server";
+import { indexVisits, stopGeofences } from "./stop-visits";
 import {
   duplicates,
   findGaps,
@@ -67,7 +68,7 @@ export async function gapsData(supabase: Supabase, opts: { days: number; base: s
   const since = new Date(now.getTime() - opts.days * 86400_000).toISOString();
   const inBase = (t: TruckJoin) => !opts.base || t?.base_id === opts.base;
 
-  const [zones, stops, longStops, ignores, positions] = await Promise.all([
+  const [zones, stops, longStops, ignores, positions, visits] = await Promise.all([
     geofences(supabase),
     all((a, b) =>
       supabase.from("gps_stops").select("truck_id, started_at, ended_at, minutes, geofence_ids, place, lat, lon, trucks(plate, base_id)")
@@ -78,7 +79,16 @@ export async function gapsData(supabase: Supabase, opts: { days: number; base: s
     supabase.from("gps_gap_ignores").select("id, lat, lon, radius_m, reason, created_at, profiles(full_name)").order("created_at"),
     supabase.from("gps_last_position").select("truck_id, lat, lon, speed, at, trucks(plate, base_id)")
       .gte("at", new Date(now.getTime() - 2 * 3600_000).toISOString()),
+    all((a, b) =>
+      supabase.from("site_visits").select("truck_id, geofence_id, arrived_at, left_at, ongoing")
+        .gte("left_at", since).order("arrived_at").range(a, b)),
   ]);
+  // shared rule (stop-visits.ts): a stop at least half inside a visit is in that geofence
+  const visitIdx = indexVisits(
+    (visits as Record<string, unknown>[]).map((v) => ({ truck_id: String(v.truck_id), geofence_id: Number(v.geofence_id),
+      arrived_at: String(v.arrived_at), left_at: String(v.left_at), ongoing: !!v.ongoing })),
+    now,
+  );
 
   const toStop = (r: Record<string, unknown>, ids: boolean): GapStop | null => {
     const t = one(r.trucks as TruckJoin | TruckJoin[]);
@@ -92,7 +102,11 @@ export async function gapsData(supabase: Supabase, opts: { days: number; base: s
       lat: Number(r.lat),
       lon: Number(r.lon),
       place: (r.place as string | null) ?? null,
-      geofence_ids: ids ? ((r.geofence_ids as (number | string)[] | null) ?? []).map(Number) : null,
+      geofence_ids: stopGeofences(
+        { truck_id: String(r.truck_id), started_at: String(r.started_at), ended_at: String(r.ended_at),
+          geofence_ids: ids ? ((r.geofence_ids as (number | string)[] | null) ?? []).map(Number) : [] },
+        visitIdx,
+      ),
     };
   };
   const notNull = <T,>(x: T | null): x is T => x != null;

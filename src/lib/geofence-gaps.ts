@@ -51,7 +51,8 @@ export type GapPosition = { truck_id: string; plate: string; lat: number; lon: n
 
 export type Suggestion =
   | { kind: "new"; radius: number }
-  | { kind: "bigger"; geofence: string; metres: number; radius: number | null }
+  /** inside: the place's centre is already inside the geofence (its shape in Wialon needs checking, not a bigger size). */
+  | { kind: "bigger"; geofence: string; metres: number; radius: number | null; inside?: boolean }
   | { kind: "type"; geofence: string; type: string };
 
 export type Gap = {
@@ -127,8 +128,9 @@ export function knownSiteIds(geofences: GapGeofence[], s = JOB_CONTROL): Set<num
 
 /**
  * Stops outside known sites. 30-minute stops count when none of their geofences is a known site (as in Job control);
- * a 2-hour long stop (outside every geofence) counts only where no 30-minute stop of the same truck overlaps it,
- * so the same stop is not counted twice. Stops with no position are left out.
+ * a 2-hour long stop counts only where no 30-minute stop of the same truck overlaps it, so the same stop is not
+ * counted twice. Both kinds carry the geofences from the shared rule (stop-visits.ts: at least half inside a visit),
+ * so a long stop inside a known site's visit is left out too. Stops with no position are left out.
  */
 export function gapStops(stops: GapStop[], longStops: GapStop[], known: Set<number>): GapStop[] {
   const ms = (t: string) => Date.parse(t);
@@ -136,7 +138,9 @@ export function gapStops(stops: GapStop[], longStops: GapStop[], known: Set<numb
   for (const s of stops) byTruck.set(s.truck_id, [...(byTruck.get(s.truck_id) ?? []), s]);
   const outside = stops.filter((s) => !(s.geofence_ids ?? []).some((g) => known.has(g)));
   const extra = longStops.filter(
-    (l) => !(byTruck.get(l.truck_id) ?? []).some((s) => ms(s.started_at) < ms(l.ended_at) && ms(s.ended_at) > ms(l.started_at)),
+    (l) =>
+      !(l.geofence_ids ?? []).some((g) => known.has(g)) &&
+      !(byTruck.get(l.truck_id) ?? []).some((s) => ms(s.started_at) < ms(l.ended_at) && ms(s.ended_at) > ms(l.started_at)),
   );
   return [...outside, ...extra].filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon));
 }
@@ -196,7 +200,9 @@ export function suggestFix(centre: P, spread: number, geofences: GapGeofence[], 
   if (nearKnown && nearKnown.d <= GAPS.biggerMetres) {
     const g = nearKnown.g;
     const radius = g.shape === "circle" && g.lat != null && g.lon != null ? roundUp(metres(centre, { lat: g.lat, lon: g.lon }) + spread + GAPS.marginMetres, 50) : null;
-    return { suggestion: { kind: "bigger", geofence: g.name, metres: Math.round(nearKnown.d + spread), radius }, nearest };
+    // centre already inside: never a negative size; ask to check the shape instead
+    if (nearKnown.d <= 0) return { suggestion: { kind: "bigger", geofence: g.name, metres: 0, radius: null, inside: true }, nearest };
+    return { suggestion: { kind: "bigger", geofence: g.name, metres: Math.max(0, Math.round(nearKnown.d + spread)), radius }, nearest };
   }
   return { suggestion: { kind: "new", radius: newRadius(spread) }, nearest };
 }
@@ -292,6 +298,7 @@ export function goneFromWialon(geofences: GapGeofence[]): string[] {
 /** "New geofence, about 250 m round" / "Make ICD - Embakasi bigger (+320 m)" / "Give Mlolongo a site type". */
 export function suggestionText(s: Suggestion): string {
   if (s.kind === "new") return `New geofence, about ${s.radius} m radius`;
+  if (s.kind === "bigger" && s.inside) return `Inside ${s.geofence}: check its shape in Wialon`;
   if (s.kind === "bigger") return `Make ${s.geofence} bigger${s.radius ? `: about ${s.radius} m radius` : ` (by about ${s.metres} m)`}`;
   return `Inside ${s.geofence}, which isn't a known site: give it a site type`;
 }

@@ -3,7 +3,7 @@ import { useActionState, useMemo, useState, useTransition } from "react";
 import { Combobox } from "@/components/combobox";
 import type { Option } from "@/lib/allocation";
 import { formatDate } from "@/lib/dates";
-import { likelyDuplicates, type MasterList, type MasterRow } from "@/lib/master";
+import { differentGpsUnits, likelyDuplicates, type MasterList, type MasterRow } from "@/lib/master";
 import { markReviewed, mergeMaster, saveMaster, setActive, type MasterState } from "./actions";
 
 type Props = {
@@ -340,7 +340,7 @@ export function MasterEditor({ list, rows, bases, drivers, trailers, initialRevi
           {shown.map((r) => {
             const dupes = likelyDuplicates(
               r.name,
-              rows.filter((o) => o.id !== r.id && o.active),
+              rows.filter((o) => o.id !== r.id && o.active && !differentGpsUnits(o, r)),
             );
             const isOpen = open?.id === r.id;
             return (

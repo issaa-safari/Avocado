@@ -19,6 +19,9 @@ export const NIL_REASONS = [
   { id: "no_cargo", label: "No cargo" },
   { id: "waiting", label: "Waiting at port" },
   { id: "driver_absent", label: "Driver absent" },
+  { id: "loading", label: "Loading" },
+  { id: "offloading", label: "Offloading" },
+  { id: "waiting_fuel", label: "Waiting fuel" },
   { id: "other", label: "Other (type it in Remarks)" },
 ] as const;
 export type NilReason = (typeof NIL_REASONS)[number]["id"];

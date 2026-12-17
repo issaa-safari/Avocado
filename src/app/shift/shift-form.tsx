@@ -560,12 +560,19 @@ export function ShiftForm(props: Props) {
           const onRoad = roadEarlier.length + roadHere.length > 0;
           const workedLines = savedLines.filter((l) => !l.on_road);
           const savedUnits = savedLines.reduce((s, l) => s + (l.units ?? 0), 0);
-          const nilWhy = savedTrips === 0 && !savedUnits ? nilReasonLabel(savedLines.find((l) => l.nil_reason)?.nil_reason) : "";
+          // 0 trips (not on the road) is never a green tick: amber, with the reason, or "no reason" on old lines saved before reasons were needed.
+          const zeroTrips = savedLines.length > 0 && savedTrips === 0 && !onRoad;
+          const nilWhy = zeroTrips ? nilReasonLabel(savedLines.find((l) => l.nil_reason)?.nil_reason) || "no reason given" : "";
           const missing = closeError?.missing.includes(t.plate);
           const status = isDirty
             ? { text: "Unsaved", cls: "bg-amber-100 text-amber-900" }
             : onRoad && !workedLines.length
               ? { text: "🚚 On the road", cls: "bg-sky-100 text-sky-900" }
+              : zeroTrips
+              ? {
+                  text: `${summaryText(savedTrips, savedUnits, savedLines[0]?.unit_type ?? null)} · ${nilWhy}`,
+                  cls: "bg-amber-100 text-amber-900",
+                }
               : savedLines.length
               ? {
                   text: `✓ ${summaryText(savedTrips, savedUnits, savedLines[0]?.unit_type ?? null)}${nilWhy ? ` · ${nilWhy}` : ""}${onRoad ? " · 🚚 on the road" : ""}`,
@@ -610,7 +617,7 @@ export function ShiftForm(props: Props) {
                       </span>
                     )}
                   </span>
-                  <span className={`shrink-0 rounded-full px-2 py-1 text-xs font-semibold ${status.cls}`}>{status.text}</span>
+                  <span className={`max-w-[55%] shrink-0 rounded-2xl px-2 py-1 text-right text-xs leading-tight font-semibold ${status.cls}`}>{status.text}</span>
                 </button>
 
                 {onRoad && (
@@ -1073,7 +1080,7 @@ function LineEditor({
       {isNilLine(line) ? (
         <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
           <ReasonPicker
-            label="NIL: why didn't the truck work?"
+            label={linePayload(line).units ? "0 trips: why? (e.g. still loading or offloading)" : "NIL: why didn't the truck work?"}
             options={NIL_REASONS}
             value={line.nil_reason ?? ""}
             note={line.remarks}

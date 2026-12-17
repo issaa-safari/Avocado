@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { friendlyMasterError, likelyDuplicates, listFor, parseMaster } from "./master";
+import { differentGpsUnits, friendlyMasterError, likelyDuplicates, listFor, parseMaster } from "./master";
 
 const form = (o: Record<string, string>) => {
   const f = new FormData();
@@ -61,4 +61,13 @@ it("explains database errors", () => {
   expect(friendlyMasterError("duplicate key value violates unique constraint", listFor("client"))).toBe(
     "There is already a client called that. Merge the two instead.",
   );
+});
+
+describe("trucks with different GPS units are not duplicates", () => {
+  it("skips the pair only when both have a unit and they differ", () => {
+    expect(differentGpsUnits({ wialon_unit_id: "101" }, { wialon_unit_id: "102" })).toBe(true);
+    expect(differentGpsUnits({ wialon_unit_id: "101" }, { wialon_unit_id: "101" })).toBe(false);
+    expect(differentGpsUnits({ wialon_unit_id: "101" }, { wialon_unit_id: null })).toBe(false);
+    expect(differentGpsUnits({}, {})).toBe(false);
+  });
 });
