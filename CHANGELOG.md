@@ -2,7 +2,7 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
-## Geofence gaps (17/12/2026, on the branch, not live yet)
+## Geofence gaps (17/12/2026)
 
 ### Added
 - **/gaps** (dashboard or users permission; home tile and a link on Control): stops of 30 min+ outside known sites
@@ -17,7 +17,7 @@ All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
   Wialon for shapes (`get_zone_data` flags 0x1f) and sends them. A run without shapes keeps the stored ones.
 - `gps_gap_ignores`: ignored places with who and why (RLS: read for active users, add / remove with dashboard or
   users; audited).
-- Tests: 12 unit tests, 6 database tests.
+- Tests: 12 unit tests, 6 database tests. Migration applied to production and gps-sync deployed (v6) on 17/12/2026.
 
 ## Job control (16/12/2026, on the branch, not live yet)
 
