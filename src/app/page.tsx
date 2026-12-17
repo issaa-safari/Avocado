@@ -17,6 +17,7 @@ const TILES: Tile[] = [
   { title: "Dashboard", text: "Fleet status, flags and trends", href: "/dashboard", perms: ["dashboard"] },
   { title: "Control", text: "GPS checks: moving without allocation, speeding, long stops, waiting time", href: "/control", perms: ["dashboard", "users"] },
   { title: "Geofence gaps", text: "Where trucks stop outside known sites: geofences to add or make bigger", href: "/gaps", perms: ["dashboard", "users"] },
+  { title: "Tracking", text: "Live fleet visibility, customer delays and 28-hour inactivity alerts", href: "/tracking", perms: ["tracking"] },
   { title: "History", text: "Search past trips and allocations, download Excel / CSV", href: "/history", perms: ["history"] },
 ];
 
