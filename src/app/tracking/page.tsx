@@ -2,9 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AppHeader } from "@/components/app-header";
 import { requirePerm } from "@/lib/auth";
-import { addDays, todayISO } from "@/lib/dates";
+import { addDays, formatDateTime, todayISO } from "@/lib/dates";
 import { waitingRows } from "@/lib/gps-data";
-import { formatDateTime } from "@/lib/dates";
 import { hoursText, mapLink, siteName } from "@/lib/gps";
 import { can, myBases } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
@@ -32,7 +31,7 @@ export default async function TrackingPage() {
     supabase.from("bases").select("id, name").eq("active", true).order("sort_order"),
     supabase.from("trucks").select("id, plate, base_id, wialon_unit_id").eq("active", true).is("merged_into_id", null).order("plate"),
     supabase.from("gps_last_position").select("truck_id, at, lat, lon, place, speed"),
-    supabase.from("gps_daily").select("truck_id, date, last_move").gte("date", addDays(today, -3)),
+    supabase.from("gps_daily").select("truck_id, date, last_move").not("last_move", "is", null).order("date", { ascending: false }).range(0, 4999),
     supabase.from("gps_sync_log").select("at, ok, detail").neq("mode", "positions").order("at", { ascending: false }).limit(1).maybeSingle(),
   ]);
   const bases = myBases(profile, allBases ?? []);
@@ -116,7 +115,7 @@ export default async function TrackingPage() {
                     <td className={td}><span className="font-semibold">{r.truck.plate}</span><span className="block text-xs text-slate-500">{(allBases ?? []).find((b) => b.id === r.truck.base_id)?.name ?? "No base"}</span></td>
                     <td className={td}>{r.position?.place ?? (r.position?.lat != null && r.position?.lon != null ? <a className="text-brand-700 underline" href={mapLink(r.position.lat,r.position.lon)} target="_blank" rel="noreferrer">View coordinates</a> : "No position recorded")}{r.position?.lat != null && r.position?.lon != null && r.position.place && <a className="ml-2 text-xs text-brand-700 underline" href={mapLink(r.position.lat,r.position.lon)} target="_blank" rel="noreferrer">Map</a>}</td>
                     <td className={td}>{r.position?.at ? formatDateTime(r.position.at) : "Never"}{r.lastMoveAt && <span className="block text-xs text-slate-500">Last movement: {formatDateTime(r.lastMoveAt)}</span>}</td>
-                    <td className={td}>{r.age == null ? <span className="font-semibold text-red-700">No GPS fix</span> : r.age >= 28 ? <span className="font-semibold text-red-700">Inactive 28h+</span> : r.age > 6 ? <span className="font-semibold text-amber-700">Stale {hoursText(r.age)}</span> : <span className="font-semibold text-green-700">Recent · {hoursText(r.age)}</span>}</td>
+                    <td className={td}>{r.age == null ? <span className="font-semibold text-red-700">No GPS fix</span> : r.movementAge != null && r.movementAge >= 28 ? <span className="font-semibold text-red-700">No movement 28h+</span> : r.age > 6 ? <span className="font-semibold text-amber-700">Stale {hoursText(r.age)}</span> : <span className="font-semibold text-green-700">Recent · {hoursText(r.age)}</span>}</td>
                   </tr>
                 ))}
               </tbody>
