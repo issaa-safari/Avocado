@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "autotrucks-ops",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    // Self-reference service binding; the service name must match the worker name.
+    { "binding": "WORKER_SELF_REFERENCE", "service": "autotrucks-ops" }
+  ],
+  // ops.autotrucks.co.ke is attached as a Workers custom domain (DNS + certificate are created by Cloudflare).
+  "routes": [{ "pattern": "ops.autotrucks.co.ke", "custom_domain": true }],
+  "observability": { "enabled": true },
+  // Non-secret settings. Secrets (SUPABASE_SERVICE_ROLE_KEY) are set with `wrangler secret put`.
+  "vars": {
+    "APP_TIME_ZONE": "Africa/Nairobi"
+  }
+}
