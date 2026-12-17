@@ -57,8 +57,12 @@ export default async function TrackingPage() {
   const stale = gpsRows.filter((r) => r.age == null || r.age > 6).sort((a, b) => (b.age ?? 1e9) - (a.age ?? 1e9));
   const inactive28 = gpsRows.filter((r) => r.movementAge != null && r.movementAge >= 28).sort((a, b) => (b.movementAge ?? 0) - (a.movementAge ?? 0));
 
-  const rawWaiting = await waitingRows(supabase, { from: addDays(today, -1), to: today, onlyOver: true });
-  const waiting = rawWaiting.filter((v) => profile.all_bases || (!!v.base_id && baseIds.has(v.base_id)));
+  const waiting = await waitingRows(supabase, {
+    from: addDays(today, -1),
+    to: today,
+    onlyOver: true,
+    ...(profile.all_bases ? {} : { bases: bases.map((b) => b.id) }),
+  });
   const syncText = sync
     ? sync.ok ? `Last GPS data sync: ${formatDateTime(sync.at)}` : `Last GPS sync failed: ${(sync.detail as { error?: string } | null)?.error ?? "check sync log"}`
     : "GPS sync status unavailable";
