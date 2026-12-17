@@ -248,3 +248,35 @@ export function addNightKm(into: Map<string, number>, rows: Row[], unitIdByName:
 const iso = (s: number) => new Date(s * 1000).toISOString();
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** A geofence as resource/get_zone_data returns it with flags 0x1f (t: 1 line, 2 polygon, 3 circle). */
+export type WialonZone = {
+  id: number;
+  n: string;
+  t: number;
+  w: number;
+  ct?: number;
+  p?: { x: number; y: number; r?: number }[];
+  b?: { min_x: number; min_y: number; max_x: number; max_y: number; cen_x: number; cen_y: number };
+};
+
+/** What gps_ingest stores for a geofence: name plus its shape (points as [lat, lon], 5 decimals = about 1 m). */
+export function zoneShape(z: WialonZone) {
+  const r5 = (v: number) => Math.round(v * 1e5) / 1e5;
+  const p = z.p ?? [];
+  const base = { id: z.id, name: z.n };
+  if (z.t === 3 && p[0]) return { ...base, shape: "circle", lat: r5(p[0].y), lon: r5(p[0].x), radius_m: Math.round(p[0].r ?? z.w) };
+  if ((z.t === 2 || z.t === 1) && p.length) {
+    const lat = z.b ? z.b.cen_y : p.reduce((s, q) => s + q.y, 0) / p.length;
+    const lon = z.b ? z.b.cen_x : p.reduce((s, q) => s + q.x, 0) / p.length;
+    return {
+      ...base,
+      shape: z.t === 2 ? "polygon" : "line",
+      lat: r5(lat),
+      lon: r5(lon),
+      radius_m: z.t === 1 ? Math.round(z.w) : null,
+      points: p.map((q) => [r5(q.y), r5(q.x)]),
+    };
+  }
+  return base;
+}

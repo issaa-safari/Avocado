@@ -220,6 +220,13 @@ every hour, and the whole of yesterday again at 00:30. Nothing to type.
 - **Monthly statement**: Control → *Client waiting-time statement*: pick the client and month → **Download PDF**
   or **Download Excel**.
 - **Link customer sites to clients** (admin, once per new geofence): Master data → Clients → *GPS sites*.
+- **Geofence gaps** (home screen or Control → *Geofence gaps*, for managers and admins): places where trucks
+  stopped 30 minutes or more outside known sites (customer, loading, yard, border), worst first. Each place says
+  what to do — **New** geofence (with a suggested radius), make the nearest one **Bigger**, or give a geofence a
+  **Site type** — with **Directions** for the phone. Trucks parked there now are shown in red. Fix the geofence in
+  Wialon; the place drops off the list after the next GPS update. A place that is fine as it is (a driver's home,
+  a fuel station): tap *Ignore this place…*, say why, **Ignore**. It moves to **Ignored** and can be brought back.
+  The page also lists geofences lying inside another (duplicates) and geofences Wialon no longer has.
 
 Trucks without a GPS unit are not checked. The Wialon token is a Supabase secret (`WIALON_TOKEN`), never in the code.
 
