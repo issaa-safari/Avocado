@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { AppHeader } from "@/components/app-header";
 import { requirePerm } from "@/lib/auth";
@@ -116,7 +117,10 @@ export default async function JobsPage() {
     <>
       <AppHeader profile={profile} />
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 pt-4 pb-24">
-        <h1 className="text-xl font-bold">Job control</h1>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-xl font-bold">Job control</h1>
+          <Link href="/jobs/matching" className="text-sm text-brand-700 underline" data-testid="matching-link">Ethos matching (preview)</Link>
+        </div>
         <p className="mt-1 text-xs text-slate-500">
           {d.synced
             ? d.synced.ok
