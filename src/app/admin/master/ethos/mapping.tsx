@@ -13,6 +13,7 @@ export type NameRow = {
 export type DriverRow = {
   ethos_id: string; ethos_name: string | null; notes: number; trips: number; last_seen: string | null; plates: string[] | null;
   truck_bases: string[] | null; driver_id: string | null; driver_name: string | null; linked_by_name: string | null; linked_at: string | null;
+  ethos_phone?: string | null; ethos_status?: string | null; // from the Ethos Driver list (null before it is synced)
 };
 export type TrailerRow = {
   ethos_id: string; notes: number; trips: number; last_seen: string | null; plates: string[] | null;
@@ -157,7 +158,7 @@ function DriverCard({ row, ops, bases, baseName }: { row: DriverRow; ops: OpsDri
   const [mode, setMode] = useState<"" | "other" | "import">("");
   const [other, setOther] = useState<string | null>(null);
   const [name, setName] = useState(row.ethos_name ?? "");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(row.ethos_phone ?? "");
   const [base, setBase] = useState("");
   const sug = useMemo(() => closest(row.ethos_name ?? "", ops, (d) => d.name), [row.ethos_name, ops]);
   const opts = useMemo(() => ops.map((d) => ({ id: d.id, label: d.name, hint: [d.phone, baseName(d.base)].filter(Boolean).join(" · ") })), [ops, baseName]);
@@ -167,6 +168,12 @@ function DriverCard({ row, ops, bases, baseName }: { row: DriverRow; ops: OpsDri
         <p className="font-semibold">{row.ethos_name ?? "(no name)"} <span className="text-xs font-normal text-slate-500">{row.ethos_id}</span></p>
         <p className="text-xs text-slate-500">{row.notes} notes · {row.trips} trips{row.last_seen && ` · last ${formatDate(row.last_seen)}`}</p>
       </div>
+      {(row.ethos_phone || row.ethos_status) && (
+        <p className="text-xs text-slate-600" data-testid="ethos-driver-info">
+          In Ethos: {row.ethos_phone ?? "no phone"}
+          {row.ethos_status && row.ethos_status !== "Active" ? <span className="ml-1 rounded bg-amber-100 px-1 text-amber-900">{row.ethos_status}</span> : row.ethos_status ? " · Active" : ""}
+        </p>
+      )}
       {!!row.plates?.length && (
         <p className="text-xs text-slate-600">
           Trucks: {row.plates.join(", ")}

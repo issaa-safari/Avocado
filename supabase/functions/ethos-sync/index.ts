@@ -5,13 +5,20 @@
 // Body: {mode: "changed"}                      records modified since the last run (default)
 //       {mode: "backfill", part: "orders"}     every open Sales Order, of any age
 //       {mode: "backfill", part: "notes"|"trips", days?: 90}
+//       {mode: "backfill", part: "invoices", days?: 90}   Sales Invoices created in the last days
+//       {mode: "backfill", part: "customers"|"drivers"}   Ethos's whole customer / driver list
+// Invoices, customers and drivers are saved after orders, notes and trips, through ethos_ingest_extra:
+// if that part fails, orders, notes and trips are already saved.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { ethosConfigured, ethosGet } from "../_shared/ethos.ts";
 import {
   ETHOS_FIELDS,
   type Doctype,
+  mapCustomer,
   mapDeliveryNote,
   mapDeliveryTrip,
+  mapDriver,
+  mapSalesInvoice,
   mapSalesOrder,
 } from "../_shared/ethos-map.ts";
 import { afterFailure, namesToRead, readWithRetry, type RetryRow } from "../_shared/ethos-retry.ts";
@@ -135,7 +142,68 @@ async function backfill(part: string, days: number) {
     const dt = await list("Delivery Trip", [["creation", ">=", ethosLocal(days)]]);
     return { orders: [], retry: null, notes: [], trips: dt.map(mapDeliveryTrip), state: {} };
   }
-  throw new Error('part must be "orders", "notes" or "trips"');
+  throw new Error('part must be "orders", "notes", "trips", "invoices", "customers" or "drivers"');
+}
+
+type Extra = { invoices: ReturnType<typeof mapSalesInvoice>[]; customers: ReturnType<typeof mapCustomer>[]; drivers: ReturnType<typeof mapDriver>[]; state: Record<string, string>; invoices_unread: string[] };
+const noExtra = (): Extra => ({ invoices: [], customers: [], drivers: [], state: {}, invoices_unread: [] });
+
+/** Full invoices (for their line links). An invoice that can't be read is sent without lines (its stored lines are kept). */
+async function invoicesWithItems(docs: Doc[]) {
+  const out = [], unread: string[] = [];
+  for (const d of docs) {
+    const name = String(d.name);
+    const r = await readWithRetry(() => ethosGet<{ data: Doc }>(`${path("Sales Invoice")}/${encodeURIComponent(name)}`));
+    if (r.ok && r.doc?.data) out.push(mapSalesInvoice(r.doc.data));
+    else { out.push(mapSalesInvoice(d)); unread.push(name); }
+  }
+  return { invoices: out, unread };
+}
+
+async function changedExtra(): Promise<Extra> {
+  const { data: st } = await admin().from("ethos_sync_state").select("doctype, last_modified");
+  const since = (d: string, dflt: string) => st?.find((s) => s.doctype === d)?.last_modified ?? dflt;
+  const si = await list("Sales Invoice", [["modified", ">=", since("Sales Invoice", ethosLocal(2))]]);
+  const cu = await list("Customer", [["modified", ">=", since("Customer", "2000-01-01 00:00:00")]]);
+  const dr = await list("Driver", [["modified", ">=", since("Driver", "2000-01-01 00:00:00")]]);
+  const { invoices, unread } = await invoicesWithItems(si);
+  const state: Record<string, string> = {};
+  // an invoice that could not be read is listed again next run
+  for (const [k, docs] of [["Sales Invoice", unread.length ? [] : si], ["Customer", cu], ["Driver", dr]] as const) {
+    const m = maxModified(docs as Doc[]);
+    if (m) state[k] = m;
+  }
+  return { invoices, customers: cu.map(mapCustomer), drivers: dr.map(mapDriver), state, invoices_unread: unread };
+}
+
+async function backfillExtra(part: string, days: number): Promise<Extra | null> {
+  if (part === "invoices") {
+    const si = await list("Sales Invoice", [["creation", ">=", ethosLocal(days)]]);
+    const { invoices, unread } = await invoicesWithItems(si);
+    return { ...noExtra(), invoices, invoices_unread: unread };
+  }
+  if (part === "customers") return { ...noExtra(), customers: (await list("Customer", [])).map(mapCustomer) };
+  if (part === "drivers") return { ...noExtra(), drivers: (await list("Driver", [])).map(mapDriver) };
+  return null;
+}
+
+async function ingestExtra(x: Extra) {
+  const db = admin();
+  const n = Math.max(x.invoices.length, x.customers.length, x.drivers.length);
+  const totals = { invoices: 0, invoice_items: 0, customers: 0, drivers: 0 };
+  for (let i = 0; i < Math.max(n, 1); i += 200) {
+    const last = i + 200 >= n;
+    const { data, error } = await db.rpc("ethos_ingest_extra", {
+      p: {
+        invoices: x.invoices.slice(i, i + 200), customers: x.customers.slice(i, i + 200), drivers: x.drivers.slice(i, i + 200),
+        state: last ? x.state : {},
+      },
+    });
+    if (error) throw new Error(`ethos_ingest_extra: ${error.message}`);
+    const r = data as typeof totals;
+    for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += r[k] ?? 0;
+  }
+  return { ...totals, invoices_unread: x.invoices_unread.length };
 }
 
 Deno.serve(async (req) => {
@@ -147,6 +215,16 @@ Deno.serve(async (req) => {
   const part = String(body?.part ?? "");
   const days = Math.min(Math.max(Number(body?.days) || 90, 1), 365);
   const db = admin();
+  if (mode === "backfill" && ["invoices", "customers", "drivers"].includes(part)) {
+    try {
+      const x = await backfillExtra(part, part === "invoices" ? Math.min(Math.max(Number(body?.days) || 90, 1), 730) : days);
+      return json({ ok: true, mode, part, ...(await ingestExtra(x!)) });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      await db.rpc("ethos_log_failure", { p_mode: `backfill:${part}`, p_error: msg });
+      return json({ ok: false, error: msg }, 500);
+    }
+  }
   try {
     const got = mode === "backfill" ? await backfill(part, days) : await changed();
     // Ingest in slices so one call never carries thousands of rows.
@@ -171,8 +249,19 @@ Deno.serve(async (req) => {
       if (error) throw new Error(error.message);
       results.push(data);
     }
+    // invoices, customers, drivers: after orders, notes and trips are saved
+    let extra: Record<string, unknown> = {};
+    if (mode === "changed") {
+      try {
+        extra = await ingestExtra(await changedExtra());
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        await db.rpc("ethos_log_failure", { p_mode: "changed:invoices", p_error: msg });
+        extra = { extra_error: msg };
+      }
+    }
     return json({
-      ok: true, mode, part: part || undefined, orders: got.orders.length, notes: got.notes.length, trips: got.trips.length, slices: results.length,
+      ok: true, mode, part: part || undefined, orders: got.orders.length, notes: got.notes.length, trips: got.trips.length, slices: results.length, ...extra,
       ...(retryLog ? { orders_failed: retryLog.failed.length, orders_not_found: retryLog.not_found.length, orders_recovered: retryLog.recovered.length } : {}),
     });
   } catch (e) {

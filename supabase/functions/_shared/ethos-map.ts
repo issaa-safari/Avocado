@@ -15,6 +15,11 @@ export const ETHOS_FIELDS = {
   "Delivery Trip": ["name", "docstatus", "status", "custom_so", "custom_dn", "custom_dn_number", "vehicle", "custom_vehicles",
     "custom_trailer", "driver", "driver_name", "departure_time", "custom_delivery_note_ref", "custom_bl_number",
     "creation", "modified"],
+  // Invoice header only: never rates, amounts, totals, taxes or outstanding.
+  "Sales Invoice": ["name", "docstatus", "status", "customer", "customer_name", "custom_consignee", "posting_date", "due_date",
+    "is_return", "is_debit_note", "return_against", "amended_from", "custom_bl_number", "custom_so", "creation", "modified"],
+  "Customer": ["name", "customer_name", "customer_group", "customer_type", "territory", "disabled", "creation", "modified"],
+  "Driver": ["name", "full_name", "status", "cell_number", "creation", "modified"],
 } as const;
 export type Doctype = keyof typeof ETHOS_FIELDS;
 
@@ -110,6 +115,67 @@ export function mapDeliveryTrip(d: Doc) {
     departure_time: ethosTime(d.departure_time),
     slip_ref: str(d.custom_delivery_note_ref),
     bl_number: str(d.custom_bl_number),
+    created_at: ethosTime(d.creation),
+    modified_at: ethosTime(d.modified),
+  };
+}
+
+/**
+ * One invoice. When the full document is given (with items), only each line's links are kept:
+ * Job File, delivery note, vehicle and slip reference. Rates and amounts are never read from it.
+ */
+export function mapSalesInvoice(d: Doc) {
+  const items = Array.isArray(d.items) ? (d.items as Doc[]) : null;
+  return {
+    name: str(d.name),
+    docstatus: Number(d.docstatus ?? 0),
+    status: str(d.status),
+    customer: str(d.customer),
+    customer_name: str(d.customer_name),
+    consignee: str(d.custom_consignee),
+    posting_date: day(d.posting_date),
+    due_date: day(d.due_date),
+    is_return: Number(d.is_return ?? 0) === 1,
+    is_debit_note: Number(d.is_debit_note ?? 0) === 1,
+    return_against: str(d.return_against),
+    amended_from: str(d.amended_from),
+    bl_number: str(d.custom_bl_number),
+    so_name: str(d.custom_so),
+    created_at: ethosTime(d.creation),
+    modified_at: ethosTime(d.modified),
+    ...(items
+      ? {
+          items: items.map((i) => ({
+            idx: Number(i.idx ?? 0),
+            so_name: str(i.sales_order),
+            dn_name: str(i.delivery_note),
+            plate: str(i.custom_vehicle),
+            slip_ref: str(i.custom_delivery_note_ref),
+          })),
+        }
+      : {}),
+  };
+}
+
+export function mapCustomer(d: Doc) {
+  return {
+    name: str(d.name),
+    customer_name: str(d.customer_name),
+    customer_group: str(d.customer_group),
+    customer_type: str(d.customer_type),
+    territory: str(d.territory),
+    disabled: Number(d.disabled ?? 0) === 1,
+    created_at: ethosTime(d.creation),
+    modified_at: ethosTime(d.modified),
+  };
+}
+
+export function mapDriver(d: Doc) {
+  return {
+    name: str(d.name),
+    full_name: str(d.full_name),
+    status: str(d.status),
+    phone: str(d.cell_number),
     created_at: ethosTime(d.creation),
     modified_at: ethosTime(d.modified),
   };

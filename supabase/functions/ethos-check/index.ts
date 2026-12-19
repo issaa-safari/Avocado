@@ -6,7 +6,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { DN_PATH, ETHOS_URL, ethosConfigured, ethosGet } from "../_shared/ethos.ts";
 
 // Document types this check may read (GET only). Field names, never values.
-const DOCTYPES = ["Delivery Note", "Sales Order", "Delivery Trip", "Customer", "Sales Invoice"];
+const DOCTYPES = ["Delivery Note", "Sales Order", "Delivery Trip", "Customer", "Sales Invoice", "Driver"];
 
 const json = (b: unknown, status = 200) =>
   new Response(JSON.stringify(b, null, 1), { status, headers: { "Content-Type": "application/json" } });
@@ -195,7 +195,7 @@ async function rows(doctype: string, since: string) {
 // Can the key read each document type? Counts and yes/no only, no values.
 async function access() {
   const out: Record<string, unknown> = {};
-  for (const doctype of ["Customer", "Sales Invoice", "Sales Order", "Delivery Note", "Delivery Trip"]) {
+  for (const doctype of ["Customer", "Sales Invoice", "Sales Order", "Delivery Note", "Delivery Trip", "Driver"]) {
     try {
       const n = await ethosGet<{ message: number }>("/api/method/frappe.client.get_count", { doctype });
       const one = await ethosGet<{ data: { name: string }[] }>("/api/resource/" + encodeURIComponent(doctype), { limit_page_length: 1 });
