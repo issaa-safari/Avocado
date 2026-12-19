@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   const body =
     format === "pdf"
       ? ((await statementPdf(s)) as Uint8Array<ArrayBuffer>)
-      : (toXlsx("Waiting time", STATEMENT_COLUMNS, statementCells(s.rows)) as Uint8Array<ArrayBuffer>);
+      : (toXlsx("Waiting time", STATEMENT_COLUMNS, statementCells([...s.rows, ...s.queue])) as Uint8Array<ArrayBuffer>);
   return new Response(body, {
     headers: {
       "content-type": format === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

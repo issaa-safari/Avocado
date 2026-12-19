@@ -41,7 +41,7 @@ const COLOUR = { new: "#dc2626", bigger: "#ea580c", type: "#ca8a04" } as const;
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** Geofences (blue = known sites, grey = others) and the numbered gaps. Tap a number for directions. */
-export function GapsMap({ zones, gaps }: { zones: MapZone[]; gaps: MapGap[] }) {
+export function GapsMap({ zones, gaps, legend, testId = "gaps-map" }: { zones: MapZone[]; gaps: MapGap[]; legend?: string; testId?: string }) {
   const el = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,7 +78,8 @@ export function GapsMap({ zones, gaps }: { zones: MapZone[]; gaps: MapGap[] }) {
               `<b>${g.n}. ${esc(g.label)}</b><br><a href="https://www.google.com/maps/dir/?api=1&destination=${g.lat},${g.lon}" target="_blank" rel="noreferrer">Directions</a>`,
             );
         }
-        const pts: [number, number][] = gaps.length ? gaps.map((g) => [g.lat, g.lon]) : zones.map((z) => [z.lat, z.lon]);
+        const known = zones.filter((z) => z.known);
+        const pts: [number, number][] = gaps.length ? gaps.map((g) => [g.lat, g.lon]) : (known.length ? known : zones).map((z) => [z.lat, z.lon]);
         if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], maxZoom: 15 });
         else map.setView([-1.3, 36.9], 7);
       })
@@ -91,9 +92,11 @@ export function GapsMap({ zones, gaps }: { zones: MapZone[]; gaps: MapGap[] }) {
 
   return (
     <div className="mt-2">
-      <div ref={el} className="h-80 w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-100" data-testid="gaps-map" />
+      <div ref={el} className="h-80 w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-100" data-testid={testId} />
       <p className="mt-1 text-xs text-slate-500">
-        {error ? `The map didn't load (${error}). The list below has every place.` : "Blue: known sites · grey dashed: other geofences · red: new · orange: make bigger · yellow: give a site type"}
+        {error
+          ? `The map didn't load (${error}). The list below has every place.`
+          : (legend ?? "Blue: known sites · grey dashed: other geofences · red: new · orange: make bigger · yellow: give a site type")}
       </p>
     </div>
   );

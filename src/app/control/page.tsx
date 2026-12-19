@@ -5,6 +5,7 @@ import { AppHeader } from "@/components/app-header";
 import { requirePerm } from "@/lib/auth";
 import { formatDate, todayISO } from "@/lib/dates";
 import { controlData } from "@/lib/gps-data";
+import { VISIT_STATUS } from "@/lib/sites";
 import { hoursText, kmText, mapLink, shortTime, siteName, waitingText } from "@/lib/gps";
 import { myBases } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
@@ -106,7 +107,7 @@ export default async function ControlPage({ searchParams }: PageProps<"/control"
                 {waitingText({ plate: v.plate, site: v.client ?? v.site, hours: v.hours, over: v.over, ongoing: v.ongoing })}
                 <span className="block text-xs text-slate-500">
                   {siteName(v.site)} · {shortTime(v.arrived_at)}–{v.ongoing ? "now" : shortTime(v.left_at)} · free {hoursText(v.free_hours)}
-                  {v.client ? "" : " · geofence not linked to a client"}
+                  {v.client ? "" : ` · ${VISIT_STATUS[v.status].label.toLowerCase()}`}
                 </span>
               </li>
             ))}
@@ -222,6 +223,8 @@ export default async function ControlPage({ searchParams }: PageProps<"/control"
                     {v.client ?? siteName(v.site)}
                     <span className="block text-xs text-slate-500">
                       {shortTime(v.arrived_at)}–{v.ongoing ? "now" : shortTime(v.left_at)}
+                      {!v.client && ` · ${VISIT_STATUS[v.status].label}`}
+                      {v.role === "queue" && " · queue outside the gate"}
                     </span>
                   </td>
                   <td className={`${td} text-right`}>{hoursText(v.hours)}</td>

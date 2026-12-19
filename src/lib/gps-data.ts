@@ -2,6 +2,7 @@
 import type { createClient } from "./supabase/server";
 import { addDays } from "./dates";
 import { indexVisits, stopGeofences } from "./stop-visits";
+import { isVisitStatus, type VisitStatus } from "./sites";
 import {
   ALLOCATED_MIN_KM,
   LONG_VISIT_HOURS,
@@ -30,6 +31,16 @@ export type WaitingRow = {
   free_hours: number;
   over: number;
   ongoing: boolean;
+  /** whose visit it was (Stage 1B); only job, site, confirmed and not_linked visits at a gate count for waiting */
+  status: VisitStatus;
+  /** "queue" = the queue outside the client's gate: shown apart, never charged */
+  role: "site" | "queue";
+  /** the smaller site the truck was inside at the same time, if any */
+  insideSite: string | null;
+  jobFiles: string[];
+  truck_id: string;
+  geofence_id: number;
+  arrived_date: string;
 };
 
 export type ControlData = {
@@ -45,14 +56,18 @@ export type ControlData = {
 
 const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null));
 
-/** Customer visits that arrived in [from, to] (dates, Nairobi), with each client's free hours. */
+/**
+ * Customer visits that arrived in [from, to] (dates, Nairobi), each charged to at most one client
+ * (client_site_visits decides: the truck's job, the site's only client or a person's choice).
+ * Hours over the free time only for visits that count for waiting.
+ */
 export async function waitingRows(
   supabase: Supabase,
   opts: { from: string; to: string; base?: string | null; clientId?: string | null; onlyOver?: boolean },
 ): Promise<WaitingRow[]> {
   let q = supabase
     .from("client_site_visits")
-    .select("id, plate, base_id, geofence_name, client_id, client_name, free_hours, arrived_at, left_at, hours, ongoing")
+    .select("id, truck_id, plate, base_id, geofence_id, geofence_name, client_id, client_name, free_hours, arrived_at, left_at, hours, ongoing, arrived_date, status, site_role, inside_site, job_files, counts_waiting")
     .eq("site_type", "customer")
     .gte("arrived_date", opts.from)
     .lte("arrived_date", opts.to)
@@ -63,6 +78,7 @@ export async function waitingRows(
   const rows = (data ?? []).map((v) => {
     const free = v.free_hours == null ? DEFAULT_FREE_HOURS : Number(v.free_hours);
     const hours = Number(v.hours);
+    const counts = v.counts_waiting !== false;
     return {
       id: v.id as string,
       plate: v.plate as string,
@@ -73,8 +89,15 @@ export async function waitingRows(
       left_at: v.left_at as string,
       hours,
       free_hours: free,
-      over: Math.max(0, Math.round((hours - free) * 100) / 100),
+      over: counts ? Math.max(0, Math.round((hours - free) * 100) / 100) : 0,
       ongoing: !!v.ongoing,
+      status: isVisitStatus(v.status) ? v.status : "not_linked",
+      role: v.site_role === "queue" ? ("queue" as const) : ("site" as const),
+      insideSite: (v.inside_site as string | null) ?? null,
+      jobFiles: (v.job_files as string[] | null) ?? [],
+      truck_id: v.truck_id as string,
+      geofence_id: Number(v.geofence_id),
+      arrived_date: v.arrived_date as string,
     };
   });
   return opts.onlyOver ? rows.filter((r) => r.over > 0) : rows;

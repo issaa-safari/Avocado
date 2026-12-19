@@ -4,13 +4,19 @@ import type { WaitingRow } from "./gps-data";
 import { formatDateTime } from "./dates";
 import { hoursText, siteName } from "./gps";
 import { AMBER, Writer } from "./report-pdf";
+import { VISIT_STATUS } from "./sites";
 import { PDFDocument } from "pdf-lib";
 
 export type Statement = {
   client: string;
   month: string; // YYYY-MM
   freeHours: number | null;
+  /** visits at the client's gates / yards (charged to this client; for "all sites", every customer visit) */
   rows: WaitingRow[];
+  /** time in the queue outside the gate: shown apart, not charged */
+  queue: WaitingRow[];
+  /** true for "All customer sites": each row says whose visit it was */
+  all?: boolean;
   generatedAt: string;
   generatedBy: string;
 };
@@ -36,7 +42,12 @@ export const STATEMENT_COLUMNS: Column[] = [
   { key: "hours", label: "Hours on site", type: "number", width: 13 },
   { key: "free_hours", label: "Free hours", type: "number", width: 11 },
   { key: "over", label: "Hours over", type: "number", width: 11 },
+  { key: "where", label: "Gate or queue", width: 13 },
+  { key: "whose", label: "Client / status", width: 26 },
 ];
+
+/** Whose visit it was, in words: the client, or why there is none. */
+export const whoseText = (r: WaitingRow) => r.client ?? VISIT_STATUS[r.status].label;
 
 export function statementCells(rows: WaitingRow[]) {
   return rows.map((r) => ({
@@ -47,6 +58,8 @@ export function statementCells(rows: WaitingRow[]) {
     hours: r.hours,
     free_hours: r.free_hours,
     over: r.over,
+    where: r.role === "queue" ? "Queue" : "Gate / yard",
+    whose: whoseText(r),
   }));
 }
 
@@ -86,7 +99,7 @@ export async function statementPdf(s: Statement): Promise<Uint8Array> {
     s.rows.map((r) => ({
       cells: [
         r.plate,
-        siteName(r.site),
+        s.all ? `${siteName(r.site)} (${whoseText(r)})` : siteName(r.site),
         fmt(r.arrived_at),
         r.ongoing ? "still there" : fmt(r.left_at),
         hoursText(r.hours),
@@ -97,5 +110,18 @@ export async function statementPdf(s: Statement): Promise<Uint8Array> {
     })),
   );
   if (!s.rows.length) w.para("No visits this month.");
+  if (s.queue.length) {
+    w.para(`Queue outside the gate (not charged): ${s.queue.length} visits, ${hoursText(s.queue.reduce((n, r) => n + r.hours, 0))}.`);
+    w.table(
+      [
+        { title: "TRUCK", width: W * 0.12, bold: true },
+        { title: "QUEUE", width: W * 0.34 },
+        { title: "ARRIVED", width: W * 0.2 },
+        { title: "LEFT", width: W * 0.2 },
+        { title: "IN QUEUE", width: W * 0.14, align: "right" },
+      ],
+      s.queue.map((r) => ({ cells: [r.plate, siteName(r.site), fmt(r.arrived_at), r.ongoing ? "still there" : fmt(r.left_at), hoursText(r.hours)] })),
+    );
+  }
   return w.doc.save();
 }

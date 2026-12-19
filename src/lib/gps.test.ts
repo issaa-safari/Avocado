@@ -74,13 +74,15 @@ describe("GPS text", () => {
 });
 
 describe("waiting-time statement", () => {
+  const extra = { status: "job" as const, role: "site" as const, insideSite: null, jobFiles: [], truck_id: "t", geofence_id: 1, arrived_date: "2026-12-13" };
   const rows = [
-    { id: "1", plate: "KDX565S", base_id: null, site: "ROOFINGS ROLLING MILLS, UG", client: "Roofings", arrived_at: "2026-12-13T05:00:00Z", left_at: "2026-12-13T12:30:00Z", hours: 7.5, free_hours: 3, over: 4.5, ongoing: false },
-    { id: "2", plate: "KDW380T", base_id: null, site: "ROOFINGS ROLLING MILLS, UG", client: "Roofings", arrived_at: "2026-12-14T05:00:00Z", left_at: "2026-12-14T07:00:00Z", hours: 2, free_hours: 3, over: 0, ongoing: true },
+    { id: "1", plate: "KDX565S", base_id: null, site: "ROOFINGS ROLLING MILLS, UG", client: "Roofings", arrived_at: "2026-12-13T05:00:00Z", left_at: "2026-12-13T12:30:00Z", hours: 7.5, free_hours: 3, over: 4.5, ongoing: false, ...extra },
+    { id: "2", plate: "KDW380T", base_id: null, site: "ROOFINGS ROLLING MILLS, UG", client: "Roofings", arrived_at: "2026-12-14T05:00:00Z", left_at: "2026-12-14T07:00:00Z", hours: 2, free_hours: 3, over: 0, ongoing: true, ...extra },
   ];
   it("totals, cells and file name", () => {
     expect(statementTotals(rows)).toEqual({ visits: 2, hours: 9.5, over: 4.5, visitsOver: 1 });
-    expect(statementCells(rows)[1]).toMatchObject({ site: "Roofings Rolling Mills", left_at: null, over: 0 });
+    expect(statementCells(rows)[1]).toMatchObject({ site: "Roofings Rolling Mills", left_at: null, over: 0, where: "Gate / yard", whose: "Roofings" });
+    expect(statementCells([{ ...rows[0], client: null, status: "client_to_confirm", role: "queue" }])[0]).toMatchObject({ where: "Queue", whose: "Client to confirm" });
     expect(statementFileName({ client: "Roofings Group (UG)", month: "2026-12" }, "pdf")).toBe("waiting-time-roofings-group-ug-2026-12.pdf");
   });
   it("month range", () => {

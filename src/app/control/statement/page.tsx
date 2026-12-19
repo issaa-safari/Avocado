@@ -4,7 +4,7 @@ import { AppHeader } from "@/components/app-header";
 import { requirePerm } from "@/lib/auth";
 import { todayISO } from "@/lib/dates";
 import { hoursText, shortTime, siteName } from "@/lib/gps";
-import { monthLabel, statementTotals } from "@/lib/statement";
+import { monthLabel, statementTotals, whoseText } from "@/lib/statement";
 import { ALL_SITES, MONTH_RE, loadStatement } from "@/lib/statement-data";
 import { createClient } from "@/lib/supabase/server";
 
@@ -66,7 +66,7 @@ export default async function StatementPage({ searchParams }: PageProps<"/contro
         </form>
         {!clients.length && (
           <p className="mt-2 text-sm text-amber-800">
-            No customer geofence is linked to a client yet. Link them in Master data → Clients (GPS sites).
+            No customer geofence is linked to a client yet. Link them in Master data → Sites and clients.
           </p>
         )}
 
@@ -76,8 +76,13 @@ export default async function StatementPage({ searchParams }: PageProps<"/contro
               {s.client} · {monthLabel(month)}
             </h2>
             <p className="text-sm text-slate-600">
-              {t.visits} visits · {hoursText(t.hours)} on site · <strong>{hoursText(t.over)} over the free time</strong> ({t.visitsOver}{" "}
-              visits){s.freeHours != null ? ` · free time ${hoursText(s.freeHours)} per visit` : ""}
+              {t.visits} {t.visits === 1 ? "visit" : "visits"} · {hoursText(t.hours)} on site · <strong>{hoursText(t.over)} over the free time</strong> ({t.visitsOver}{" "}
+              {t.visitsOver === 1 ? "visit" : "visits"}){s.freeHours != null ? ` · free time ${hoursText(s.freeHours)} per visit` : ""}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {s.all
+                ? "Every customer visit, with whose it was. Only visits that count for waiting have hours over."
+                : "Visits charged to this client: from the truck's job that day, the site's only client, or a confirmed choice. Each visit counts once."}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <a className="btn-primary min-h-10 py-2" href={`/control/statement/export?format=pdf&${q}`}>
@@ -94,6 +99,7 @@ export default async function StatementPage({ searchParams }: PageProps<"/contro
                     <tr className="text-left text-xs text-slate-500">
                       <th className="px-2 py-1">Truck</th>
                       <th className="px-2 py-1">Site</th>
+                      {s.all && <th className="px-2 py-1">Whose</th>}
                       <th className="px-2 py-1">Arrived – left</th>
                       <th className="px-2 py-1 text-right">On site</th>
                       <th className="px-2 py-1 text-right">Over</th>
@@ -104,6 +110,7 @@ export default async function StatementPage({ searchParams }: PageProps<"/contro
                       <tr key={r.id} className={`border-t border-slate-100 ${r.over > 0 ? "text-amber-900" : ""}`}>
                         <td className="px-2 py-1 font-semibold">{r.plate}</td>
                         <td className="px-2 py-1">{siteName(r.site)}</td>
+                        {s.all && <td className="px-2 py-1 text-xs">{whoseText(r)}</td>}
                         <td className="px-2 py-1 whitespace-nowrap">
                           {shortTime(r.arrived_at, new Date(0))} – {r.ongoing ? "still there" : shortTime(r.left_at, new Date(0))}
                         </td>
@@ -116,6 +123,22 @@ export default async function StatementPage({ searchParams }: PageProps<"/contro
               </div>
             ) : (
               <p className="mt-3 text-sm text-slate-600">No visits this month.</p>
+            )}
+            {s.queue.length > 0 && (
+              <div className="mt-4" data-testid="statement-queue">
+                <h3 className="text-sm font-bold">Queue outside the gate (not charged)</h3>
+                <p className="text-xs text-slate-600">
+                  {s.queue.length} {s.queue.length === 1 ? "visit" : "visits"} · {hoursText(s.queue.reduce((n, r) => n + r.hours, 0))} in the queue. Shown apart from the time inside.
+                </p>
+                <ul className="mt-1 text-sm">
+                  {s.queue.map((r) => (
+                    <li key={r.id} className="border-t border-slate-100 py-1">
+                      <span className="font-semibold">{r.plate}</span> · {siteName(r.site)} · {shortTime(r.arrived_at, new Date(0))} –{" "}
+                      {r.ongoing ? "still there" : shortTime(r.left_at, new Date(0))} · {hoursText(r.hours)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </section>
         )}

@@ -69,13 +69,11 @@ export default async function MasterPage({ searchParams }: PageProps<"/admin/mas
           </Link>
         </p>
 
-        {list.kind === "client" && (
-          <p className="mt-3 text-sm">
-            <Link href="/admin/master/gps-sites" className="font-semibold text-brand-700 underline">
-              GPS sites: link Wialon customer geofences to clients →
-            </Link>
-          </p>
-        )}
+        <p className="mt-2 text-sm">
+          <Link href="/admin/master/sites" className="font-semibold text-brand-700 underline" data-testid="sites-link">
+            Sites and clients: sites, places, free hours and checks →
+          </Link>
+        </p>
 
         {rowsRes.error && (
           <p role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">

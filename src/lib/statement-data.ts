@@ -22,6 +22,10 @@ export async function loadStatement(
     name = data.name;
     free = Number(data.free_hours);
   }
-  const rows = await waitingRows(supabase, { from, to, clientId: opts.client === ALL_SITES ? null : opts.client });
-  return { client: name, month: opts.month, freeHours: free, rows, generatedAt: new Date().toISOString(), generatedBy: opts.by };
+  const all = opts.client === ALL_SITES;
+  // a client's statement: only visits charged to it (each visit counts once, for one client)
+  const visits = await waitingRows(supabase, { from, to, clientId: all ? null : opts.client });
+  const rows = visits.filter((r) => r.role === "site");
+  const queue = visits.filter((r) => r.role === "queue");
+  return { client: name, month: opts.month, freeHours: free, rows, queue, all, generatedAt: new Date().toISOString(), generatedBy: opts.by };
 }

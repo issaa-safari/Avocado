@@ -1,5 +1,5 @@
 // End-to-end: GPS (Phase 2) on the allocation, shift report, Control page, Dashboard,
-// waiting-time statement and Master data GPS sites. GPS rows are seeded here (the real ones
+// waiting-time statement and Master data sites and clients. GPS rows are seeded here (the real ones
 // come from the gps-sync Edge Function, which needs the Wialon token).
 // LOCAL ONLY. Load tests/e2e/fixtures.sql then tests/e2e/shift-fixtures.sql first.
 //
@@ -71,14 +71,18 @@ try {
     await page.getByRole("link", { name: /Control/ }).waitFor();
   });
 
-  await step("Master data → GPS sites: link the customer geofence to MSC", async () => {
-    await page.goto(`${BASE}/admin/master?list=client`);
-    await page.getByRole("link", { name: /GPS sites/ }).click();
-    await page.waitForURL(/gps-sites/);
-    await page.getByLabel(/CUST - E2E Steel/).selectOption({ label: "MSC" });
-    const row = page.locator("li", { has: page.getByLabel(/CUST - E2E Steel/) });
-    await row.getByRole("button", { name: "Save" }).click();
-    await row.getByText("Linked.").waitFor();
+  await step("Master data → Sites and clients: add the customer geofence to MSC", async () => {
+    await page.goto(`${BASE}/admin/master`);
+    await page.getByTestId("sites-link").click();
+    await page.waitForURL(/\/admin\/master\/sites/);
+    const msc = sql(`select id from public.clients where name = 'MSC'`);
+    await page.getByLabel("Client", { exact: true }).selectOption(msc);
+    await page.getByRole("button", { name: "Show" }).click();
+    await page.waitForURL(new RegExp(`client=${msc}`));
+    const add = page.getByTestId("add-client-site");
+    await add.getByLabel("Add a site").selectOption({ label: "CUST - E2E Steel · customer" });
+    await add.getByRole("button", { name: "Add site" }).click();
+    await add.getByText("Site added.").waitFor();
     assert.equal(sql(`select c.name from public.client_geofences g join public.clients c on c.id = g.client_id where g.wialon_geofence_id = ${GEOFENCE}`), "MSC");
   });
 
