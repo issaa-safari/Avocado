@@ -19,7 +19,7 @@ async function custom(name: string, permissions: string[], bases: string[] = [],
 }
 const rpc = async (c: PoolClient, sql: string, params: unknown[]) => (await c.query(`select ${sql} r`, params)).rows[0].r;
 const allocate = (c: PoolClient, base: string, date: string, truck: string) =>
-  rpc(c, `public.save_allocations($1)`, [
+  rpc(c, `public.save_allocation_plan($1)`, [
     JSON.stringify({ date, base_id: base, jobs: [{ job_type_id: shunting, trucks: [{ truck_id: truck }] }], confirm_moves: [] }),
   ]);
 const report = (c: PoolClient, base: string, date: string, truck: string) =>

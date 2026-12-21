@@ -30,16 +30,6 @@ export async function setJobStatus(jobId: string, statusId: string): Promise<{ o
   return data as { ok: boolean; error?: string };
 }
 
-/** One tap: one truck's own status (null = back to the job's status). */
-export async function setTruckStatus(lineId: string, statusId: string | null): Promise<{ ok: boolean; error?: string }> {
-  await requirePerm("allocation.edit");
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("set_truck_status", { p_line: lineId, p_status: statusId });
-  if (error) return { ok: false, error: error.message };
-  revalidatePath("/allocation");
-  return data as { ok: boolean; error?: string };
-}
-
 /** Stage 2B: a truck's step (the next one, or a correction with a time and a reason). */
 export async function setTruckStep(
   lineId: string,
@@ -65,17 +55,6 @@ export async function setTruckProblem(lineId: string, statusId: string | null): 
   revalidatePath("/allocation");
   revalidatePath("/shift");
   return data as { ok: boolean; error?: string };
-}
-
-export type JobFileHit = { name: string; customer_name: string | null; consignee: string | null; bl_number: string | null; job_location: string | null; created: string | null };
-
-/** Open Job Files (Ethos Sales Orders) by number, customer, consignee or BL. Nothing else from Ethos. */
-export async function searchJobFiles(q: string): Promise<{ ok: boolean; items: JobFileHit[]; error?: string }> {
-  await requirePerm("allocation.edit", "job_control");
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("job_file_search", { p_q: q.slice(0, 60) });
-  if (error) return { ok: false, items: [], error: error.message };
-  return { ok: true, items: (data ?? []) as JobFileHit[] };
 }
 
 /** Set or clear the Job File of one truck, or of every truck on its job. Logged in the change log. */

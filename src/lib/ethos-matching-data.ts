@@ -16,7 +16,12 @@ async function all<T>(build: (from: number, to: number) => Page<T>): Promise<T[]
 }
 const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ? (x[0] ?? null) : (x ?? null));
 
-type Place = { name: string | null; wialon_geofence_id: number | null };
+type Place = { name: string | null; place_geofences: { wialon_geofence_id: number }[] | null };
+/** A place's site for GPS support (place_geofences; the lowest id when a place has several). */
+const siteOf = (p: Place | null) => {
+  const ids = (p?.place_geofences ?? []).map((g) => Number(g.wialon_geofence_id)).sort((a, b) => a - b);
+  return ids[0] ?? null;
+};
 type LineRow = {
   id: string; job_id: string; date: string; slot: string | null; base_id: string | null; truck_id: string; job_file: string | null;
   allocation_jobs: {
@@ -32,7 +37,7 @@ export async function ethosMatchingData(supabase: Supabase, from: string, to: st
     all((a, b) => supabase.from("trucks").select("id, plate, base_id, wialon_unit_id").order("plate").range(a, b)),
     all<LineRow>((a, b) =>
       supabase.from("allocation_trucks")
-        .select("id, job_id, date, slot, base_id, truck_id, job_file, allocation_jobs(to:places!allocation_jobs_to_place_id_fkey(name, wialon_geofence_id), from:places!allocation_jobs_from_place_id_fkey(name, wialon_geofence_id), clients(name), statuses(name), job_types(name, is_shunting))")
+        .select("id, job_id, date, slot, base_id, truck_id, job_file, allocation_jobs(to:places!allocation_jobs_to_place_id_fkey(name, place_geofences(wialon_geofence_id)), from:places!allocation_jobs_from_place_id_fkey(name, place_geofences(wialon_geofence_id)), clients(name), statuses(name), job_types(name, is_shunting))")
         .eq("status", "active").gte("date", linesFrom).lte("date", to).order("id").range(a, b) as unknown as Page<LineRow>),
     all((a, b) =>
       supabase.from("ethos_delivery_notes")
@@ -56,7 +61,7 @@ export async function ethosMatchingData(supabase: Supabase, from: string, to: st
     return {
       id: l.id, truck_id: l.truck_id, date: l.date, job_id: l.job_id, base_id: l.base_id, slot: l.slot, job_file: l.job_file,
       cancelled: one(j?.statuses)?.name === "Cancelled", job_type: jt?.name ?? null, shunting: !!jt?.is_shunting, client: one(j?.clients)?.name ?? null,
-      from: f?.name ?? null, to: t?.name ?? null, from_geo: f?.wialon_geofence_id ?? null, to_geo: t?.wialon_geofence_id ?? null,
+      from: f?.name ?? null, to: t?.name ?? null, from_geo: siteOf(f), to_geo: siteOf(t),
     };
   });
   return matchEthos({

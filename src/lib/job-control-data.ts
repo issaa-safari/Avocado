@@ -61,7 +61,7 @@ export async function jobControlData(supabase: Supabase, now = new Date()): Prom
       supabase.from("gps_stops").select("truck_id, started_at, ended_at, minutes, geofence_ids, place").gte("started_at", since).order("started_at").range(a, b)),
     all((a, b) =>
       supabase.from("allocation_trucks")
-        .select("id, job_id, truck_id, date, slot, base_id, job_file, allocation_jobs(client_id, to_place_id, clients(name), to:places!allocation_jobs_to_place_id_fkey(name), from:places!allocation_jobs_from_place_id_fkey(wialon_geofence_id), statuses(name))")
+        .select("id, job_id, truck_id, date, slot, base_id, job_file, allocation_jobs(client_id, to_place_id, clients(name), to:places!allocation_jobs_to_place_id_fkey(name), from:places!allocation_jobs_from_place_id_fkey(place_geofences(wialon_geofence_id)), statuses(name))")
         .eq("status", "active").gte("date", fileFrom).order("date").range(a, b)),
     all<NoteRow>((a, b) => supabase.from("ethos_delivery_notes").select(NOTE_COLS).gte("posting_date", fileFrom).order("name").range(a, b)),
     all<NoteRow>((a, b) =>
@@ -95,7 +95,8 @@ export async function jobControlData(supabase: Supabase, now = new Date()): Prom
         to_place_id: (j?.to_place_id as string | null) ?? null,
         to_place: one(j?.to as { name: string } | null)?.name ?? null,
         base_id: (l.base_id as string | null) ?? null,
-        from_geofence_id: one(j?.from as { wialon_geofence_id: number | null } | null)?.wialon_geofence_id ?? null,
+        from_geofence_ids: (one(j?.from as { place_geofences: { wialon_geofence_id: number }[] | null } | null)?.place_geofences ?? [])
+          .map((g) => Number(g.wialon_geofence_id)),
       };
     })
     .filter((l): l is JcLine => !!l);

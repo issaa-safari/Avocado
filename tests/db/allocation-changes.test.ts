@@ -17,7 +17,7 @@ type Reasons = Record<string, { reason: string; note?: string }>;
 const job = (trucks: Row[], extra: Record<string, unknown> = {}) => ({ job_type_id: transport, client_id: hanann, trucks, ...extra });
 
 async function save(c: PoolClient, jobs: unknown[], reasons: Reasons = {}, moves: string[] = []) {
-  const { rows } = await c.query(`select public.save_allocations($1) r`, [
+  const { rows } = await c.query(`select public.save_allocation_plan($1) r`, [
     JSON.stringify({ date: today, base_id: "naivasha", jobs, confirm_moves: moves, reasons }),
   ]);
   return rows[0].r;

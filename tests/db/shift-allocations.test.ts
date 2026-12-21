@@ -16,7 +16,7 @@ const claims = (c: PoolClient, id: string) =>
 const rpc = async (c: PoolClient, sql: string, params: unknown[]) => (await c.query(`select ${sql} r`, params)).rows[0].r;
 
 const allocate = (c: PoolClient, slot: string | undefined, plates: string[], base = "naivasha", confirm: string[] = []) =>
-  rpc(c, `public.save_allocations($1)`, [
+  rpc(c, `public.save_allocation_plan($1)`, [
     JSON.stringify({
       date,
       base_id: base,

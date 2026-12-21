@@ -15,7 +15,7 @@ import {
   updateText,
 } from "@/lib/allocation-changes";
 import { formatDateTime } from "@/lib/dates";
-import { saveAllocations, setJobStatus, setTruckStatus } from "./actions";
+import { saveAllocations, setJobStatus } from "./actions";
 import { FLASH_KEY } from "./allocation-form";
 import { JobFilePicker } from "./job-file-picker";
 import { StillOutDialog } from "./still-out";
@@ -89,14 +89,6 @@ export function SavedView(props: Props) {
     });
 
   const progressOf = (l: LineDraft) => (l.id ? props.progress?.[l.id] : undefined);
-
-  const moveTruck = (lineId: string, statusId: string | null) =>
-    startStatus(async () => {
-      setStatusError(null);
-      const r = await setTruckStatus(lineId, statusId);
-      if (!r.ok) setStatusError(r.error ?? "Could not change the status.");
-      else router.refresh();
-    });
 
   return (
     <div>
@@ -240,27 +232,6 @@ export function SavedView(props: Props) {
                       )}
                       <GpsLine info={l.truck_id ? props.gps?.[l.truck_id] : undefined} isToday={props.date === props.today} />
                       {progressOf(l) && <TruckProgressCard p={progressOf(l)!} problems={master.problems ?? []} canEdit={props.canEdit} />}
-                      {props.canEdit && !progressOf(l) && (
-                        <>
-                          <label className="sr-only" htmlFor={`${l.key}-tstatus`}>
-                            Status of {name(master.trucks, l.truck_id)}
-                          </label>
-                          <select
-                            id={`${l.key}-tstatus`}
-                            className="input mt-1 w-auto py-1 text-xs"
-                            value={l.status_id ?? ""}
-                            disabled={busyStatus}
-                            onChange={(e) => moveTruck(l.id!, e.target.value || null)}
-                          >
-                            <option value="">Same as job{status ? ` (${status})` : ""}</option>
-                            {statusOrder.map((s) => (
-                              <option key={s.id} value={s.id}>
-                                {s.label}
-                              </option>
-                            ))}
-                          </select>
-                        </>
-                      )}
                     </div>
                     {props.canEdit && (
                     <div className="flex flex-wrap gap-2">

@@ -18,7 +18,7 @@ const saveLines = (c: PoolClient, plate: string, lines: unknown[]) =>
   ]);
 
 async function allocate(c: PoolClient) {
-  const r = await rpc(c, `public.save_allocations($1)`, [
+  const r = await rpc(c, `public.save_allocation_plan($1)`, [
     JSON.stringify({
       date: today,
       base_id: "naivasha",
@@ -118,7 +118,7 @@ describe("reopening", () => {
       ]);
       expect(bad.errors[0].message).toBe("Nairobi has one shift report for the whole day.");
       // transport trucks are on the whole-day report: Close waits for them
-      const a = await rpc(c, `public.save_allocations($1)`, [
+      const a = await rpc(c, `public.save_allocation_plan($1)`, [
         JSON.stringify({
           date: today,
           base_id: "nairobi",

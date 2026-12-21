@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { PoolClient } from "pg";
-import { addTruck, as, createUser, day, idOf } from "./helpers";
+import { addTruck, as, asFails, createUser, day, idOf } from "./helpers";
 
 // Each truck on a job has its own status: the job's by default, and a truck can differ
 // (job On Way, one truck Arrived).
@@ -14,7 +14,7 @@ let transport: string;
 const rpc = async (c: PoolClient, sql: string, params: unknown[]) => (await c.query(`select ${sql} r`, params)).rows[0].r;
 type Line = { id?: string; truck_id: string; status_id?: string | null };
 const save = (c: PoolClient, job: { id?: string; status_id: string; trucks: Line[] }) =>
-  rpc(c, `public.save_allocations($1)`, [
+  rpc(c, `public.save_allocation_plan($1)`, [
     JSON.stringify({ date, base_id: "naivasha", jobs: [{ job_type_id: transport, ...job }], confirm_moves: [], reasons: {} }),
   ]);
 const lines = async (c: PoolClient) =>
@@ -91,20 +91,15 @@ describe("a status per truck", () => {
     });
   });
 
-  it("set_truck_status: one tap for one truck; null goes back to the job's status", async () => {
+  it("set_truck_status is retired (Stage 2C): one truck moves with set_truck_step, which keeps the history", async () => {
+    expect(await asFails(admin, `select public.set_truck_status(gen_random_uuid(), null)`)).toMatch(/permission denied/);
     await as(admin, async (c) => {
       await start(c);
       const l3 = (await lines(c)).find((l) => l.plate === "KTS103A")!;
-      expect(await rpc(c, `public.set_truck_status($1, $2)`, [l3.id, S["Arrived"]])).toEqual({ ok: true });
+      expect(await rpc(c, `public.set_truck_step($1, 'arrived')`, [l3.id])).toMatchObject({ ok: true });
       expect((await lines(c)).find((l) => l.plate === "KTS103A")?.status).toBe("Arrived");
-      expect(await log(c)).toContain("KTS103A: On Way → Arrived");
-
-      expect((await rpc(c, `public.set_truck_status($1, $2)`, [l3.id, S["Cancelled"]])).ok).toBe(false);
-      expect((await rpc(c, `public.set_truck_status($1, $2)`, [l3.id, S["Replaced"]])).ok).toBe(false);
-
-      expect(await rpc(c, `public.set_truck_status($1, $2)`, [l3.id, null])).toEqual({ ok: true });
-      const back = (await lines(c)).find((l) => l.plate === "KTS103A")!;
-      expect([back.status, back.truck_status_id]).toEqual(["On Way", null]);
+      const h = await c.query(`select step, source from public.truck_steps where line_id = $1 and voided_at is null`, [l3.id]);
+      expect(h.rows).toEqual([{ step: "arrived", source: "staff" }]);
     });
   });
 
@@ -131,7 +126,7 @@ describe("a status per truck", () => {
       });
       expect(bad.errors[0]).toMatchObject({ field: "status", code: "invalid", row: 0 });
 
-      await rpc(c, `public.set_truck_status($1, $2)`, [ls[0].id, S["Offloaded"]]);
+      await rpc(c, `public.set_truck_step($1, 'offloaded', null, 'Tapped the wrong step')`, [ls[0].id]);
       const fleet = await c.query(`select plate, status from public.fleet_status($1, 'naivasha') where plate like 'KTS10%' order by plate`, [date]);
       expect(fleet.rows).toEqual([
         { plate: "KTS101A", status: "Offloaded" },
@@ -142,8 +137,9 @@ describe("a status per truck", () => {
         `select truck, job_status, truck_status from public.history_allocations where date = $1 and base_id = 'naivasha' and plan = 'active' order by truck`,
         [date],
       );
-      expect(hist.rows[0]).toEqual({ truck: "KTS101A", job_status: "On Way Back", truck_status: "Offloaded" });
-      expect(hist.rows[1]).toEqual({ truck: "KTS102A", job_status: "On Way Back", truck_status: "On Way Back" });
+      // Stage 2B: the job follows its least-advanced truck, so correcting one truck back to Offloaded moves the job too
+      expect(hist.rows[0]).toEqual({ truck: "KTS101A", job_status: "Offloaded", truck_status: "Offloaded" });
+      expect(hist.rows[1]).toEqual({ truck: "KTS102A", job_status: "Offloaded", truck_status: "On Way Back" });
     });
   });
 });

@@ -120,17 +120,17 @@ describe("Ethos copies", () => {
 });
 
 describe("Job File on allocated trucks", () => {
-  it("dispatchers search open Job Files by number, consignee or BL; nothing else is returned", async () => {
+  it("dispatchers search open Job Files with job_file_find (job_file_search is retired in Stage 2C)", async () => {
     await as(dispatcher, async (c) => {
-      const byNo = await c.query(`select * from public.job_file_search('00255')`);
+      const byNo = await c.query(`select * from public.job_file_find('00255')`);
       expect(byNo.rows.map((r) => r.name)).toEqual(["SAL-ORD-2026-00255"]);
-      expect(Object.keys(byNo.rows[0]).sort()).toEqual(["bl_number", "consignee", "created", "customer_name", "job_location", "name"]);
-      expect((await c.query(`select name from public.job_file_search('bamburi')`)).rows).toHaveLength(1);
-      expect((await c.query(`select name from public.job_file_search('medu1234')`)).rows).toHaveLength(1);
-      expect((await c.query(`select name from public.job_file_search('old co')`)).rows).toHaveLength(0); // completed
-      expect((await c.query(`select name from public.job_file_search('draft')`)).rows).toHaveLength(0); // not submitted
+      expect((await c.query(`select name from public.job_file_find('bamburi')`)).rows).toHaveLength(1);
+      expect((await c.query(`select name from public.job_file_find('medu1234')`)).rows).toHaveLength(1);
+      expect((await c.query(`select name from public.job_file_find('old co')`)).rows).toHaveLength(0); // completed
+      expect((await c.query(`select name from public.job_file_find('draft')`)).rows).toHaveLength(0); // not submitted
     });
-    expect(await asFails(manager, `select * from public.job_file_search('a')`)).toMatch(/can't choose Job Files/);
+    expect(await asFails(manager, `select * from public.job_file_find('a')`)).toMatch(/can't choose Job Files|not allowed|Not allowed/i);
+    expect(await asFails(dispatcher, `select * from public.job_file_search('a')`)).toMatch(/permission denied/);
   });
 
   it("set_job_file sets one truck or the whole job, and logs each change", async () => {

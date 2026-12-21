@@ -35,8 +35,8 @@ export type JcLine = {
   client: string | null;
   to_place_id: string | null;
   to_place: string | null;
-  /** Wialon geofence of the job's "from" place, when it has one (Autoport CFS = loading for its jobs). */
-  from_geofence_id: number | null;
+  /** Wialon geofences of the job's "from" place (place_geofences; Autoport CFS = loading for its jobs). */
+  from_geofence_ids: number[];
   base_id: string | null;
 };
 export type JcNote = {
@@ -172,7 +172,7 @@ export function detectJobs(input: Pick<JcInput, "now" | "trucks" | "visits" | "s
     const yardVisits = visits.filter((v) => v.type === "yard");
     // A yard that is the "from" place of the truck's allocation that day counts as its loading site.
     const loadingYard = (v: JcVisit) =>
-      v.type === "yard" && v.geofence_id != null && linesFor(lines, truck.id, v.arrived_at, s).some((l) => l.from_geofence_id === v.geofence_id);
+      v.type === "yard" && v.geofence_id != null && linesFor(lines, truck.id, v.arrived_at, s).some((l) => l.from_geofence_ids.includes(v.geofence_id!));
     const startSite = (v: JcVisit) => s.startSiteTypes.includes(v.type) || loadingYard(v);
 
     let cursor = -Infinity;

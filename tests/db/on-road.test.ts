@@ -26,7 +26,7 @@ const sums = async (c: PoolClient, date: string, shift: string) =>
   ).rows[0];
 
 async function allocate(c: PoolClient, date: string) {
-  const r = await rpc(c, `public.save_allocations($1)`, [
+  const r = await rpc(c, `public.save_allocation_plan($1)`, [
     JSON.stringify({
       date,
       base_id: "naivasha",

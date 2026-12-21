@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PoolClient } from "pg";
 import { addTruck, as, createUser, day, idOf, pool } from "./helpers";
 
-// Business rules for saving allocations (section 4, rules 1-3) via public.save_allocations.
+// Business rules for saving allocations (section 4, rules 1-3), through public.save_allocation_plan (the app's save).
 
 let mbs: string, nbi: string, clerk: string, admin: string;
 let today: string, yesterday: string, lastWeek: string;
@@ -41,7 +41,7 @@ async function save(
   jobs: Job[],
   opts: { date?: string; moves?: string[]; reasons?: Reasons } = {},
 ): Promise<Result> {
-  const { rows } = await c.query(`select public.save_allocations($1) as r`, [
+  const { rows } = await c.query(`select public.save_allocation_plan($1) as r`, [
     JSON.stringify({ date: opts.date ?? today, base_id: base, jobs, confirm_moves: opts.moves ?? [], reasons: opts.reasons ?? {} }),
   ]);
   return rows[0].r;

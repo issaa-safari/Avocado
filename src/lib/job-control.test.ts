@@ -59,7 +59,7 @@ const line = (date: string, over: Partial<JcLine> = {}): JcLine => ({
   client: "Bamburi",
   to_place_id: "p1",
   to_place: "Bamburi",
-  from_geofence_id: null,
+  from_geofence_ids: [],
   base_id: "MSA",
   ...over,
 });
@@ -156,7 +156,7 @@ describe("job start", () => {
 
   it("Autoport CFS is the loading site for jobs that start there", () => {
     const visits = [visit(YARD, "yard", t("10", "06:00"), t("10", "07:00")), visit(CFS, "yard", t("10", "07:20"), t("10", "09:00"))];
-    const lines = [line(d("10"), { from_geofence_id: CFS.id })];
+    const lines = [line(d("10"), { from_geofence_ids: [CFS.id] })];
     expect(jobsOf(input({ visits, lines }))[0]).toMatchObject({ start_reason: "site", start_place: CFS.name, started_at: t("10", "07:20") });
   });
 });
