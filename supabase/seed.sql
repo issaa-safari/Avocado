@@ -30,20 +30,21 @@ insert into public.cargo_types (name, default_unit_type, sort_order) values
   ('N/A',               null,         9)
 on conflict do nothing;
 
-insert into public.statuses (name, system_only, is_final, sort_order) values
-  ('Allocated',       false, false, 1),
-  ('Loading',         false, false, 2),
-  ('On Way',          false, false, 3),
-  ('Arrived',         false, false, 4),
-  ('Offloaded',       false, false, 5),
-  ('On Way Back',     false, false, 6),
-  ('Waiting Fuel',    false, false, 7),
-  ('In Yard - Repair', false, false, 8),
-  ('Breakdown',       false, false, 9),
-  ('Standby',         false, false, 10),
-  ('Completed',       false, true,  11),
-  ('Cancelled',       false, true,  12),
-  ('Replaced',        true,  true,  13)
+insert into public.statuses (name, system_only, is_final, sort_order, step, problem) values
+  ('Allocated',       false, false, 1,  'allocated',    false),
+  ('Loading',         false, false, 2,  'loading',      false),
+  ('On Way',          false, false, 3,  'on_way',       false),
+  ('Arrived',         false, false, 4,  'arrived',      false),
+  ('Offloaded',       false, false, 5,  'offloaded',    false),
+  ('On Way Back',     false, false, 6,  'on_way_back',  false),
+  ('Back in Yard',    false, false, 7,  'back_in_yard', false),
+  ('Waiting Fuel',    false, false, 8,  null,           true),
+  ('In Yard - Repair', false, false, 9, null,           true),
+  ('Breakdown',       false, false, 10, null,           true),
+  ('Standby',         false, false, 11, null,           true),
+  ('Completed',       false, true,  12, null,           false),
+  ('Cancelled',       false, true,  13, null,           false),
+  ('Replaced',        true,  true,  14, null,           false)
 on conflict do nothing;
 
 insert into public.clients (name) values

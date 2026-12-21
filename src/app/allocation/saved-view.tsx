@@ -18,6 +18,9 @@ import { formatDateTime } from "@/lib/dates";
 import { saveAllocations, setJobStatus, setTruckStatus } from "./actions";
 import { FLASH_KEY } from "./allocation-form";
 import { JobFilePicker } from "./job-file-picker";
+import { StillOutDialog } from "./still-out";
+import { TruckProgressCard } from "./truck-progress";
+import type { StillOutAnswer, StillOutAsk } from "@/lib/progress";
 import type { ScreenProps } from "./allocation-screen";
 
 type Props = ScreenProps & { baseName: string; dayLabel: string; onAmend: () => void };
@@ -26,6 +29,7 @@ type Props = ScreenProps & { baseName: string; dayLabel: string; onAmend: () => 
 type Quick =
   | { mode: "change"; jobId: string; line: LineDraft }
   | { mode: "remove"; jobId: string; line: LineDraft }
+  | { mode: "move"; jobId: string; line: LineDraft }
   | { mode: "cancel"; jobId: string };
 
 const time = (ts: string) => formatDateTime(ts).slice(11);
@@ -70,7 +74,8 @@ export function SavedView(props: Props) {
     ? updateText({ base: props.baseName, dayLabel: props.dayLabel, jobs: jobs.map((j) => ({ id: j.id!, title: title(j) })), changes: unshared })
     : "";
 
-  const statusOrder = master.statuses.filter((s) => s.id !== cancelledId);
+  // a job's status: the steps and Completed (problems are per truck)
+  const statusOrder = master.statuses.filter((s) => s.id !== cancelledId && (!master.jobStatusIds || master.jobStatusIds.includes(s.id)));
   const nextStatus = (id: string | null) => {
     const i = statusOrder.findIndex((s) => s.id === id);
     return i >= 0 && i < statusOrder.length - 1 ? statusOrder[i + 1] : undefined;
@@ -82,6 +87,8 @@ export function SavedView(props: Props) {
       if (!r.ok) setStatusError(r.error ?? "Could not change the status.");
       else router.refresh();
     });
+
+  const progressOf = (l: LineDraft) => (l.id ? props.progress?.[l.id] : undefined);
 
   const moveTruck = (lineId: string, statusId: string | null) =>
     startStatus(async () => {
@@ -212,7 +219,7 @@ export function SavedView(props: Props) {
                       {name(master.trailers, l.trailer_id) ?? <span className="text-amber-800">no trailer</span>}
                       {" – "}
                       {name(master.drivers, l.driver_id) ?? <span className="text-amber-800">no driver</span>}
-                      {l.status_id && l.status_id !== j.status_id && (
+                      {!progressOf(l) && l.status_id && l.status_id !== j.status_id && (
                         <span className="ml-2 rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-900">
                           {name(master.statuses, l.status_id)}
                         </span>
@@ -232,7 +239,8 @@ export function SavedView(props: Props) {
                         />
                       )}
                       <GpsLine info={l.truck_id ? props.gps?.[l.truck_id] : undefined} isToday={props.date === props.today} />
-                      {props.canEdit && (
+                      {progressOf(l) && <TruckProgressCard p={progressOf(l)!} problems={master.problems ?? []} canEdit={props.canEdit} />}
+                      {props.canEdit && !progressOf(l) && (
                         <>
                           <label className="sr-only" htmlFor={`${l.key}-tstatus`}>
                             Status of {name(master.trucks, l.truck_id)}
@@ -255,10 +263,15 @@ export function SavedView(props: Props) {
                       )}
                     </div>
                     {props.canEdit && (
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <button type="button" className="btn-secondary min-h-10 py-1.5 text-sm" onClick={() => setQuick({ mode: "change", jobId: j.id!, line: l })}>
                         Change
                       </button>
+                      {jobs.length > 1 && (
+                        <button type="button" className="btn-secondary min-h-10 py-1.5 text-sm" onClick={() => setQuick({ mode: "move", jobId: j.id!, line: l })}>
+                          Move to another job
+                        </button>
+                      )}
                       <button type="button" className="btn-secondary min-h-10 py-1.5 text-sm text-red-700" onClick={() => setQuick({ mode: "remove", jobId: j.id!, line: l })}>
                         Take off
                       </button>
@@ -326,6 +339,8 @@ function QuickChange(props: Props & { quick: Quick; onClose: () => void }) {
   const [why, setWhy] = useState({ reason: "", note: "" });
   const [errors, setErrors] = useState<string[]>([]);
   const [move, setMove] = useState<SaveError | null>(null);
+  const [target, setTarget] = useState<string>("");
+  const [stillOut, setStillOut] = useState<{ asks: StillOutAsk[]; moves: string[] } | null>(null);
   const [saving, start] = useTransition();
 
   // the allocation as it would be after this change
@@ -335,9 +350,15 @@ function QuickChange(props: Props & { quick: Quick; onClose: () => void }) {
         if (j.id !== quick.jobId) return j;
         if (quick.mode === "cancel") return { ...j, removed: true };
         if (quick.mode === "remove") return { ...j, trucks: j.trucks.filter((l) => l.id !== quick.line.id) };
+        if (quick.mode === "move") return { ...j, trucks: j.trucks.filter((l) => l.id !== quick.line.id) };
         return { ...j, trucks: j.trucks.map((l) => (l.id === quick.line.id ? { ...l, truck_id: truck, driver_id: driver, trailer_id: trailer } : l)) };
       }),
     [saved, quick, truck, driver, trailer],
+  ).map((j) =>
+    // the truck moved to another job of this allocation: a new line there, same driver and trailer
+    quick.mode === "move" && j.id === target
+      ? { ...j, trucks: [...j.trucks, { key: `move-${quick.line.key}`, truck_id: quick.line.truck_id, trailer_id: quick.line.trailer_id, driver_id: quick.line.driver_id, remarks: quick.line.remarks, status_id: null }] }
+      : j,
   );
   const needs = changesNeedingReason(saved, edited, master, cancelledId);
   const changed = JSON.stringify(edited) !== JSON.stringify(saved);
@@ -356,8 +377,9 @@ function QuickChange(props: Props & { quick: Quick; onClose: () => void }) {
       return { id: o.id, label: o.label, hint: h, warn: !!h };
     });
 
-  function submit(moves: string[] = []) {
+  function submit(moves: string[] = [], answers?: Record<string, StillOutAnswer>) {
     setErrors([]);
+    if (quick.mode === "move" && !target) return setErrors(["Choose the job it goes to."]);
     if (needs.length && !why.reason) return setErrors(["Choose a reason."]);
     if (why.reason === "other" && !why.note.trim()) return setErrors(["Type the reason."]);
     if (quick.mode === "change" && !truck) return setErrors(["Choose a truck."]);
@@ -365,7 +387,7 @@ function QuickChange(props: Props & { quick: Quick; onClose: () => void }) {
     start(async () => {
       let res;
       try {
-        res = await saveAllocations(buildPayload(props.date, props.base, edited, moves, reasons, props.slot));
+        res = await saveAllocations(buildPayload(props.date, props.base, edited, moves, reasons, props.slot, answers));
       } catch {
         return setErrors(["No network. Nothing was changed — try again when you have signal."]);
       }
@@ -379,6 +401,7 @@ function QuickChange(props: Props & { quick: Quick; onClose: () => void }) {
         router.refresh();
         return;
       }
+      if (res.still_out?.length) return setStillOut({ asks: res.still_out, moves });
       const m = res.errors.find((e) => e.can_move);
       if (m) return setMove(m);
       setErrors(res.errors.map((e) => e.message));
@@ -390,7 +413,9 @@ function QuickChange(props: Props & { quick: Quick; onClose: () => void }) {
       ? `Cancel the ${name(master.clients, saved.find((j) => j.id === quick.jobId)?.client_id ?? null) ?? ""} job`
       : quick.mode === "remove"
         ? `Take ${name(master.trucks, line!.truck_id)} off the job`
-        : `Change ${name(master.trucks, line!.truck_id)}`;
+        : quick.mode === "move"
+          ? `Move ${name(master.trucks, line!.truck_id)} to another job`
+          : `Change ${name(master.trucks, line!.truck_id)}`;
 
   return (
     <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label={heading}>
@@ -413,6 +438,25 @@ function QuickChange(props: Props & { quick: Quick; onClose: () => void }) {
           </div>
         )}
         {quick.mode === "cancel" && <p className="text-sm text-slate-600">Its trucks become free. The job stays in history as Cancelled.</p>}
+        {quick.mode === "move" && (
+          <div>
+            <label className="label" htmlFor="move-target">
+              Goes to
+            </label>
+            <select id="move-target" className="input" value={target} onChange={(e) => setTarget(e.target.value)}>
+              <option value="">Choose the job…</option>
+              {saved
+                .filter((j) => j.id !== quick.jobId)
+                .map((j, i) => (
+                  <option key={j.id} value={j.id}>
+                    {i + 1}. {name(master.clients, j.client_id) ?? name(master.jobTypes, j.job_type_id) ?? "Job"}
+                    {j.to_place_id ? ` → ${name(master.places, j.to_place_id)}` : ""}
+                  </option>
+                ))}
+            </select>
+            <p className="mt-1 text-xs text-slate-500">Same driver and trailer. It starts at Allocated on the new job; its steps so far stay in the history.</p>
+          </div>
+        )}
         {needs.length > 0 && (
           <div>
             <p className="mb-2 text-sm text-slate-700">{needs.map((n) => n.text).join("; ")}</p>
@@ -436,13 +480,24 @@ function QuickChange(props: Props & { quick: Quick; onClose: () => void }) {
         )}
         <div className="flex gap-2">
           <button type="button" className="btn-primary flex-1" disabled={saving || !changed} onClick={() => submit()}>
-            {saving ? "Saving…" : quick.mode === "cancel" ? "Cancel the job" : quick.mode === "remove" ? "Take it off" : "Save change"}
+            {saving ? "Saving…" : quick.mode === "cancel" ? "Cancel the job" : quick.mode === "remove" ? "Take it off" : quick.mode === "move" ? "Move it" : "Save change"}
           </button>
           <button type="button" className="btn-secondary" onClick={props.onClose}>
             Back
           </button>
         </div>
       </div>
+      {stillOut && (
+        <StillOutDialog
+          asks={stillOut.asks}
+          saving={saving}
+          onCancel={() => setStillOut(null)}
+          onAnswer={(a) => {
+            setStillOut(null);
+            submit(stillOut.moves, a);
+          }}
+        />
+      )}
     </div>
   );
 

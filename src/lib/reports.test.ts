@@ -171,6 +171,22 @@ describe("PDF", () => {
     expect(doc.getTitle()).toBe("Mombasa 3rd shift report 06/12/2026");
   });
 
+  it("Stage 2B: time at the client and trucks still out go in both PDFs and the WhatsApp text", async () => {
+    const still = [{ plate: "KDX563S", client: "KTDA", step: "Arrived", atClient: "Inside 3 h (GPS)", from: "2026-12-05" }];
+    const a: AllocationReport = {
+      ...alloc,
+      jobs: [{ ...alloc.jobs[0], trucks: [{ ...alloc.jobs[0].trucks[0], atClient: "Queue 2 h · Inside 5 h (GPS)" }] }],
+      stillOut: still,
+    };
+    expect((await PDFDocument.load(await allocationPdf(a))).getPageCount()).toBe(1);
+    const text = allocationText(a);
+    expect(text).toContain("· Queue 2 h · Inside 5 h (GPS)");
+    expect(text).toContain("*Still out from earlier days (1)*\n• KDX563S – KTDA · Arrived · Inside 3 h (GPS) · from 05/12");
+    const sh: ShiftReport = { ...shift, progress: [{ plate: "KDA300F", client: "MAISHA", step: "Offloaded, Breakdown", atClient: "At the client 3 h (from staff)", from: null }, ...still] };
+    expect((await PDFDocument.load(await shiftPdf(sh))).getPageCount()).toBeGreaterThan(0);
+    expect(shiftText(sh)).toContain("*Delivery trucks*\n• KDA300F – MAISHA · Offloaded, Breakdown · At the client 3 h (from staff)");
+  });
+
   it("builds empty reports", async () => {
     expect((await PDFDocument.load(await allocationPdf({ ...alloc, jobs: [], notAllocated: [] }))).getPageCount()).toBe(1);
     expect((await PDFDocument.load(await shiftPdf({ ...shift, groups: [], others: [] }))).getPageCount()).toBe(1);

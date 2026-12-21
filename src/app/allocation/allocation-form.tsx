@@ -18,6 +18,8 @@ import { formatDateTime } from "@/lib/dates";
 import { ReasonPicker } from "@/components/reason-picker";
 import { CHANGE_REASONS, changesNeedingReason, countText, reasonProblems, type PendingChange, type Reasons } from "@/lib/allocation-changes";
 import { addMaster, saveAllocations, setUsualCrew, truckCrew } from "./actions";
+import { StillOutDialog } from "./still-out";
+import type { StillOutAnswer, StillOutAsk } from "@/lib/progress";
 import { JobCargo } from "./job-cargo";
 import { NoGps } from "@/components/no-gps";
 import { GpsLine } from "@/components/gps";
@@ -84,6 +86,8 @@ export function AllocationForm(props: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   // trucks the dispatcher agreed to move here ("Change of plan? … Move it?")
   const [moves, setMoves] = useState<string[]>([]);
+  // Stage 2B: trucks still out from an earlier day, asked about when saving
+  const [stillOut, setStillOut] = useState<{ asks: StillOutAsk[]; moves: string[]; reasons: Record<string, { reason: string; note: string }> } | null>(null);
   // truck picked that is already on another job in this list: ask before moving it
   const [pending, setPending] = useState<{ lineKey: string; truckId: string; from: Used; message: string } | null>(null);
   const dirty = useRef(false);
@@ -357,13 +361,13 @@ export function AllocationForm(props: Props) {
     return send(confirmMoves, sendReasons as Record<string, { reason: string; note: string }>);
   }
 
-  async function send(confirmMoves: string[], sendReasons: Record<string, { reason: string; note: string }>) {
+  async function send(confirmMoves: string[], sendReasons: Record<string, { reason: string; note: string }>, stillOutAnswers?: Record<string, StillOutAnswer>) {
     setSaving(true);
     setGeneral([]);
     setNotice(null);
     writeDraft(); // if the network drops, the work is still on the phone
     const sent = jobs.filter((j) => j.id || !j.removed);
-    const payload = buildPayload(date, base, jobs, confirmMoves, sendReasons, props.slot);
+    const payload = buildPayload(date, base, jobs, confirmMoves, sendReasons, props.slot, stillOutAnswers);
     let res;
     try {
       res = await saveAllocations(payload);
@@ -393,6 +397,11 @@ export function AllocationForm(props: Props) {
       }
       setErrors({});
       router.refresh();
+      return;
+    }
+    // trucks still out from an earlier day: back in yard, or moved to this job?
+    if (res.still_out?.length) {
+      setStillOut({ asks: res.still_out, moves: confirmMoves, reasons: sendReasons });
       return;
     }
     // the server asks for a reason we didn't have (e.g. someone else saved meanwhile)
@@ -794,6 +803,19 @@ export function AllocationForm(props: Props) {
           </button>
         </div>
       </div>
+
+      {stillOut && (
+        <StillOutDialog
+          asks={stillOut.asks}
+          saving={saving}
+          onCancel={() => setStillOut(null)}
+          onAnswer={(answers) => {
+            const pending = stillOut;
+            setStillOut(null);
+            send(pending.moves, pending.reasons, answers);
+          }}
+        />
+      )}
 
       {asking && (
         <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-4 sm:items-center" role="dialog" aria-modal="true" aria-label="Why the change?">

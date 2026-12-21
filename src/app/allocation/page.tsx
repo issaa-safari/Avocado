@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { SLOTS, isSlot, type Slot } from "@/lib/shift";
 import type { LoggedChange } from "@/lib/allocation-changes";
 import { allocationFlags, nairobiHour, shortTime, type GpsInfo } from "@/lib/gps";
+import { toProgress, type TruckProgress } from "@/lib/progress";
 import { AllocationScreen } from "./allocation-screen";
 
 export const metadata: Metadata = { title: "Allocation" };
@@ -65,7 +66,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
     supabase.from("places").select("id, name").eq("active", true).is("merged_into_id", null).order("name"),
     supabase.from("job_types").select("id, name").eq("active", true).order("sort_order"),
     supabase.from("cargo_types").select("id, name").eq("active", true).order("sort_order"),
-    supabase.from("statuses").select("id, name, is_final, system_only").eq("active", true).eq("system_only", false).order("sort_order"),
+    supabase.from("statuses").select("id, name, is_final, system_only, step, problem").eq("active", true).eq("system_only", false).order("sort_order"),
     supabase
         .from("allocation_jobs")
         .select(
@@ -114,13 +115,18 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
 
   // Stage 2: exact sites (with their clients and places), and each owner's open Job Files
   const canEditHere = can(profile, "allocation.edit");
-  const [geofences, clientSites, placeSites, siteAreas, ownerFiles] = await Promise.all([
+  const [geofences, clientSites, placeSites, siteAreas, ownerFiles, progressRows] = await Promise.all([
     supabase.from("gps_geofences").select("wialon_id, name, site_type").order("name"),
     supabase.from("client_geofences").select("client_id, wialon_geofence_id"),
     supabase.from("place_geofences").select("place_id, wialon_geofence_id"),
     supabase.from("site_settings").select("wialon_geofence_id, area"),
     canEditHere ? supabase.rpc("owner_open_files") : Promise.resolve({ data: [] as { client_id: string; open_files: number }[] }),
+    // Stage 2B: each truck's steps, and trucks still out from earlier days
+    supabase.rpc("truck_progress", { p_date: date, p_base: base }),
   ]);
+  const progressList = toProgress(progressRows.data as Record<string, unknown>[] | null);
+  const progress: Record<string, TruckProgress> = Object.fromEntries(progressList.filter((p) => !p.still_out).map((p) => [p.line_id, p]));
+  const stillOut = progressList.filter((p) => p.still_out);
   const areaOf = new Map((siteAreas.data ?? []).map((a) => [Number(a.wialon_geofence_id), a.area as string | null]));
   const sites: SiteOption[] = (geofences.data ?? []).map((g) => {
     const id = Number(g.wialon_id);
@@ -149,6 +155,8 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
     jobTypes: (jobTypes.data ?? []).map((j) => ({ id: j.id, label: j.name })),
     cargoTypes: (cargoTypes.data ?? []).map((c) => ({ id: c.id, label: c.name })),
     statuses: (statuses.data ?? []).map((s) => ({ id: s.id, label: s.name })),
+    problems: (statuses.data ?? []).filter((s) => s.problem).map((s) => ({ id: s.id, label: s.name })),
+    jobStatusIds: (statuses.data ?? []).filter((s) => s.step || s.name === "Completed").map((s) => s.id),
     sites,
     ownerFiles: Object.fromEntries(((ownerFiles.data ?? []) as { client_id: string; open_files: number }[]).map((o) => [o.client_id, o.open_files])),
   };
@@ -321,6 +329,8 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
         gps={gps}
         gpsFlags={{ ...flags, updatedAt: lastSync.data?.at ?? null }}
         gpsUpdated={lastSync.data?.at ? shortTime(lastSync.data.at) : null}
+        progress={progress}
+        stillOut={stillOut}
       />
     </>
   );

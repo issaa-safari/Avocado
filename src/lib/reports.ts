@@ -26,11 +26,16 @@ export type AllocationReport = Common & {
     to: string | null;
     note: string | null;
     /** status: the truck's own, when it isn't the job's (e.g. Arrived while the job is On Way) */
-    trucks: { plate: string; trailer: string | null; driver: string | null; remarks: string | null; status?: string | null }[];
+    trucks: { plate: string; trailer: string | null; driver: string | null; remarks: string | null; status?: string | null; atClient?: string | null }[];
   }[];
   /** Active trucks of the base that are on no allocation that day. */
   notAllocated: string[];
+  /** Stage 2B: trucks that left on an earlier day and are not back. */
+  stillOut?: ProgressLine[];
 };
+
+/** Stage 2B: a truck's step and its time at the client ("Queue 2 h · Inside 5 h (GPS)"). */
+export type ProgressLine = { plate: string; client: string | null; step: string; atClient: string | null; from: string | null };
 
 export type TripLineRow = {
   trips: number;
@@ -52,6 +57,8 @@ export type ShiftReport = Common & {
   groups: { title: string; route: string | null; jobType: string | null; trucks: ShiftTruckRow[] }[];
   /** Trucks reported this shift that weren't on the allocation (rule 9). */
   others: ShiftTruckRow[];
+  /** Stage 2B: delivery trucks' steps and time at the client, and trucks still out (from = their day). */
+  progress?: ProgressLine[];
 };
 
 export type Report = AllocationReport | ShiftReport;
@@ -139,13 +146,17 @@ export function allocationText(r: AllocationReport, link?: string): string {
     if (j.note) out.push(`_${j.note}_`);
     for (const t of j.trucks) {
       const truck = join([t.plate, t.trailer], " / ");
-      out.push(`• ${truck}${t.driver ? ` – ${t.driver}` : ""}${t.status ? ` · *${t.status}*` : ""}${t.remarks ? ` (${t.remarks})` : ""}`);
+      out.push(`• ${truck}${t.driver ? ` – ${t.driver}` : ""}${t.status ? ` · *${t.status}*` : ""}${t.atClient ? ` · ${t.atClient}` : ""}${t.remarks ? ` (${t.remarks})` : ""}`);
     }
     if (!j.trucks.length) out.push("• _no trucks_");
   });
   const tot = allocationTotals(r);
   out.push("", `*Total: ${tot.jobs} job${tot.jobs === 1 ? "" : "s"} · ${tot.trucks} truck${tot.trucks === 1 ? "" : "s"}*`);
   if (r.notAllocated.length) out.push(`Not allocated (${r.notAllocated.length}): ${r.notAllocated.join(", ")}`);
+  if (r.stillOut?.length) {
+    out.push("", `*Still out from earlier days (${r.stillOut.length})*`);
+    for (const p of r.stillOut) out.push(progressLine(p));
+  }
   if (link) out.push("", `PDF: ${link}`);
   return out.join("\n");
 }
@@ -188,8 +199,23 @@ export function shiftText(r: ShiftReport, link?: string): string {
     `Reported ${tot.reported} of ${tot.allocated} allocated truck${tot.allocated === 1 ? "" : "s"}`,
   );
   if (tot.notReported.length) out.push(`Not reported (${tot.notReported.length}): ${tot.notReported.join(", ")}`);
+  const out2 = (r.progress ?? []).filter((p) => p.from);
+  const here = (r.progress ?? []).filter((p) => !p.from);
+  if (here.length) {
+    out.push("", "*Delivery trucks*");
+    for (const p of here) out.push(progressLine(p));
+  }
+  if (out2.length) {
+    out.push("", `*Still out from earlier days (${out2.length})*`);
+    for (const p of out2) out.push(progressLine(p));
+  }
   if (link) out.push("", `PDF: ${link}`);
   return out.join("\n");
+}
+
+/** "• KDX563R – KTDA · Arrived · Queue 2 h · Inside 5 h (GPS) · from 20/12" */
+export function progressLine(p: ProgressLine): string {
+  return `• ${p.plate}${p.client ? ` – ${p.client}` : ""} · ${p.step}${p.atClient ? ` · ${p.atClient}` : ""}${p.from ? ` · from ${formatDate(p.from).slice(0, 5)}` : ""}`;
 }
 
 export function reportText(r: Report, link?: string): string {

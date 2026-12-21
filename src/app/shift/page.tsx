@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { toProgress } from "@/lib/progress";
 import { AppHeader } from "@/components/app-header";
 import { requirePerm } from "@/lib/auth";
 import { can, myBases } from "@/lib/permissions";
@@ -196,6 +197,14 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
 
   const baseName = (id: string | null) => (allBases ?? []).find((b) => b.id === id)?.name;
 
+  // Stage 2B: delivery trucks' steps (shunting trucks report trips instead) and trucks still out from earlier days
+  const progressRes = await supabase.rpc("truck_progress", { p_date: date, p_base: base });
+  const progress = toProgress(progressRes.data as Record<string, unknown>[] | null).filter((p) => {
+    if (p.still_out) return true;
+    const t = J.get(p.job_id)?.job_type_id;
+    return !(t && JT.get(t)?.is_shunting);
+  });
+
   return (
     <>
       <AppHeader profile={profile} baseName={bases.length > 1 ? undefined : baseName(base)} />
@@ -228,6 +237,7 @@ export default async function ShiftPage({ searchParams }: PageProps<"/shift">) {
         }
         fleet={(trucks.data ?? []).map((t) => ({ id: t.id, label: t.plate, base: baseName(t.base_id) ?? null, gps: !!t.wialon_unit_id }))}
         gpsVisits={gpsVisits}
+        progress={progress}
       />
     </>
   );

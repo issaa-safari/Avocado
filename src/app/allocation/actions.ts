@@ -40,6 +40,33 @@ export async function setTruckStatus(lineId: string, statusId: string | null): P
   return data as { ok: boolean; error?: string };
 }
 
+/** Stage 2B: a truck's step (the next one, or a correction with a time and a reason). */
+export async function setTruckStep(
+  lineId: string,
+  step: string,
+  at: string | null = null,
+  reason: string | null = null,
+): Promise<{ ok: boolean; error?: string; needs_reason?: boolean }> {
+  await requirePerm("allocation.edit");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_truck_step", { p_line: lineId, p_step: step, p_at: at, p_reason: reason });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/allocation");
+  revalidatePath("/shift");
+  return data as { ok: boolean; error?: string; needs_reason?: boolean };
+}
+
+/** Stage 2B: a problem on the truck (fuel, repair, breakdown, standby); null clears it. The step stays. */
+export async function setTruckProblem(lineId: string, statusId: string | null): Promise<{ ok: boolean; error?: string }> {
+  await requirePerm("allocation.edit");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_truck_problem", { p_line: lineId, p_status: statusId });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/allocation");
+  revalidatePath("/shift");
+  return data as { ok: boolean; error?: string };
+}
+
 export type JobFileHit = { name: string; customer_name: string | null; consignee: string | null; bl_number: string | null; job_location: string | null; created: string | null };
 
 /** Open Job Files (Ethos Sales Orders) by number, customer, consignee or BL. Nothing else from Ethos. */

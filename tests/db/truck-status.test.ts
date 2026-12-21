@@ -114,7 +114,8 @@ describe("a status per truck", () => {
       expect(await rpc(c, `public.set_job_status($1, $2)`, [jobId, S["On Way Back"]])).toEqual({ ok: true });
       const ls = await lines(c);
       expect(ls.map((l) => l.status)).toEqual(["On Way Back", "On Way Back", "On Way Back"]);
-      expect(ls.every((l) => l.truck_status_id === null)).toBe(true);
+      // Stage 2B: each truck now holds its own step (the job's status moves trucks forward, never back)
+      expect(ls.every((l) => l.truck_status_id === S["On Way Back"])).toBe(true);
     });
   });
 

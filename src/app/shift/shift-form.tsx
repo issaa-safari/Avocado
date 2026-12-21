@@ -1,5 +1,7 @@
 "use client";
 import { NoGps } from "@/components/no-gps";
+import { ProgressSummary } from "@/components/progress-summary";
+import type { TruckProgress } from "@/lib/progress";
 import { arrivalSuggestion, shortTime, siteName, visitsText, type GpsVisit } from "@/lib/gps";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -73,6 +75,8 @@ type Props = {
   saved: Record<string, SavedTripLine[]>;
   /** trips that left in an earlier shift and are still on the road */
   road: RoadTrip[];
+  /** Stage 2B: delivery trucks' steps and time at the client, and trucks still out from earlier days */
+  progress?: TruckProgress[];
   fleet: { id: string; label: string; base: string | null; gps?: boolean }[];
   /** the shift report's open / closed state (null = nothing saved yet) */
   status: ShiftStatus | null;
@@ -471,6 +475,8 @@ export function ShiftForm(props: Props) {
           </button>
         ))}
       </div>
+
+      <ProgressSummary rows={props.progress ?? []} date={date} />
 
       {nightNotStarted && (
         <p role="alert" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">

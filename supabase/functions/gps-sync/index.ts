@@ -153,6 +153,11 @@ Deno.serve(async (req) => {
     payload.run = { mode: mode === "day" ? `day ${body.date}` : mode, from: payload.from ?? null, to: payload.to ?? null };
     const { data, error } = await sb.rpc("gps_ingest", { p: payload });
     if (error) throw new Error(error.message);
+    // Stage 2B: truck steps from the new site visits. A failure here never fails the sync.
+    if (mode !== "positions") {
+      const steps = await sb.rpc("apply_gps_steps");
+      return json({ ...data, steps: steps.error ? { ok: false, error: steps.error.message } : steps.data });
+    }
     return json(data);
   } catch (e) {
     const msg = String((e as Error).message ?? e);

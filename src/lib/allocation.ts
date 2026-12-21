@@ -1,3 +1,4 @@
+import type { StillOutAnswer, StillOutAsk } from "./progress";
 // Types shared by the allocation page (server) and form (browser).
 
 export type Option = { id: string; label: string };
@@ -26,6 +27,10 @@ export type MasterData = {
   sites?: SiteOption[];
   /** open Job Files per cargo owner (client id) */
   ownerFiles?: Record<string, number>;
+  /** Stage 2B: problems a truck can have (fuel, repair, breakdown, standby) */
+  problems?: Option[];
+  /** Stage 2B: the statuses a job can have (the steps and Completed), in order */
+  jobStatusIds?: string[];
 };
 
 export type MasterKind = "truck" | "trailer" | "driver" | "client" | "place" | "cargo_type";
@@ -105,7 +110,9 @@ export type SaveError = {
   can_move?: boolean;
   truck_id?: string;
 };
-export type SaveResult = { ok: true; job_ids: string[]; replaced: number } | { ok: false; errors: SaveError[] };
+export type SaveResult =
+  | { ok: true; job_ids: string[]; replaced: number }
+  | { ok: false; errors: SaveError[]; still_out?: StillOutAsk[] };
 
 export type SavePayload = {
   date: string;
@@ -114,6 +121,8 @@ export type SavePayload = {
   slot?: string;
   confirm_moves: string[];
   reasons: Record<string, { reason: string; note: string }>;
+  /** Stage 2B: what happened to trucks still out from an earlier day, by their earlier line id */
+  still_out?: Record<string, StillOutAnswer>;
   jobs: (Omit<JobDraft, "key" | "trucks" | "details"> & { trucks: Omit<LineDraft, "key">[]; details?: Omit<JobDetails, "file_info"> })[];
 };
 
@@ -146,6 +155,7 @@ export function buildPayload(
   moves: string[],
   reasons: Record<string, { reason: string; note: string }> = {},
   slot = "day",
+  stillOut?: Record<string, StillOutAnswer>,
 ): SavePayload {
   return {
     date,
@@ -153,6 +163,7 @@ export function buildPayload(
     slot,
     confirm_moves: moves,
     reasons,
+    ...(stillOut && Object.keys(stillOut).length ? { still_out: stillOut } : {}),
     jobs: jobs
       .filter((j) => j.id || !j.removed)
       .map((job) => {

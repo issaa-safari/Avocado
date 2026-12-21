@@ -9,11 +9,13 @@ import {
   shiftTotals,
   truckTotals,
   type AllocationReport,
+  type ProgressLine,
   type Report,
   type ShiftReport,
   type ShiftTruckRow,
 } from "./reports";
 import { shiftName } from "./shift";
+import { formatDate } from "./dates";
 
 const A4: [number, number] = [595.28, 841.89];
 const M = 36; // margin
@@ -252,7 +254,9 @@ export async function allocationPdf(r: AllocationReport): Promise<Uint8Array> {
         { title: "REMARKS", width: w.width - 346 },
       ],
       j.trucks.length
-        ? j.trucks.map((t, k) => ({ cells: [String(k + 1), t.plate, t.trailer ?? "", t.driver ?? "", t.status ?? j.status ?? "", t.remarks ?? ""] }))
+        ? j.trucks.map((t, k) => ({
+            cells: [String(k + 1), t.plate, t.trailer ?? "", t.driver ?? "", t.status ?? j.status ?? "", [t.atClient, t.remarks].filter(Boolean).join("  |  ")],
+          }))
         : [{ cells: ["", "No trucks", "", "", "", ""], color: GREY }],
     );
   });
@@ -260,6 +264,7 @@ export async function allocationPdf(r: AllocationReport): Promise<Uint8Array> {
   w.need(40);
   w.para(`Trucks not allocated (${r.notAllocated.length})`, { size: 11, bold: true, color: BRAND });
   w.para(r.notAllocated.length ? r.notAllocated.join(",  ") : "None: every active truck of the base is allocated.", { size: 9, gap: 4 });
+  if (r.stillOut?.length) progressTable(w, `Still out from earlier days (${r.stillOut.length})`, r.stillOut);
 
   w.footers(`Auto Trucks Ops  |  ${reportTitle(r)}  |  ${generatedLine(r)}`);
   return w.doc.save();
@@ -341,9 +346,28 @@ export async function shiftPdf(r: ShiftReport): Promise<Uint8Array> {
     w.para(`Allocated but not reported (${tot.notReported.length})`, { size: 11, bold: true, color: AMBER });
     w.para(tot.notReported.join(",  "), { size: 9 });
   }
+  const here = (r.progress ?? []).filter((p) => !p.from);
+  const out = (r.progress ?? []).filter((p) => p.from);
+  if (here.length) progressTable(w, `Delivery trucks (${here.length})`, here);
+  if (out.length) progressTable(w, `Still out from earlier days (${out.length})`, out);
 
   w.footers(`Auto Trucks Ops  |  ${reportTitle(r)}  |  ${generatedLine(r)}`);
   return w.doc.save();
+}
+
+/** Stage 2B: trucks with their step and time at the client. */
+function progressTable(w: Awaited<ReturnType<typeof start>>, title: string, rows: ProgressLine[]) {
+  w.heading(title, "");
+  w.table(
+    [
+      { title: "TRUCK", width: 70, bold: true },
+      { title: "CLIENT", width: 130 },
+      { title: "STEP", width: 90 },
+      { title: "FROM", width: 48 },
+      { title: "AT THE CLIENT", width: w.width - 338 },
+    ],
+    rows.map((p) => ({ cells: [p.plate, p.client ?? "", p.step, p.from ? formatDate(p.from).slice(0, 5) : "", p.atClient ?? ""] })),
+  );
 }
 
 export function reportPdf(r: Report): Promise<Uint8Array> {

@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { AllocationReport, ShiftReport, ShiftTruckRow, TripLineRow } from "./reports";
+import type { AllocationReport, ProgressLine, ShiftReport, ShiftTruckRow, TripLineRow } from "./reports";
+import { siteTimeText, stepLabel, toProgress, type TruckProgress } from "./progress";
 import { effectiveSlot, shiftName, summaryText, type ReportShift, type Slot, type UnitType } from "./shift";
 import { roadDuring } from "./road";
 import { formatDate } from "./dates";
@@ -81,15 +82,30 @@ async function dayAllocation(sb: SupabaseClient, date: string, base: string) {
 type Meta = { date: string; base: { id: string; name: string }; generatedBy: string };
 
 /** `slot`: a shift's allocation ("2nd"), or the whole day's ("day", the default). */
+/** Stage 2B: steps and time at the client (empty if it can't be read: the report still works). */
+async function progressOf(sb: SupabaseClient, date: string, base: string): Promise<TruckProgress[]> {
+  const { data, error } = await sb.rpc("truck_progress", { p_date: date, p_base: base });
+  return error ? [] : toProgress(data as Record<string, unknown>[] | null);
+}
+const progressLineOf = (p: TruckProgress): ProgressLine => ({
+  plate: p.plate,
+  client: p.client,
+  step: [stepLabel(p.step), p.problem].filter(Boolean).join(", "),
+  atClient: siteTimeText(p),
+  from: p.still_out ? p.line_date : null,
+});
+
 export async function loadAllocationReport(sb: SupabaseClient, meta: Meta & { slot?: Slot }): Promise<AllocationReport> {
   const slot = meta.slot ?? "day";
-  const [L, day, fleet, busy] = await Promise.all([
+  const [L, day, fleet, busy, progress] = await Promise.all([
     lookups(sb),
     dayAllocation(sb, meta.date, meta.base.id),
     sb.from("trucks").select("id, plate").eq("base_id", meta.base.id).eq("active", true).is("merged_into_id", null).order("plate"),
     // trucks on another base's list that day (a truck can work for another base), or on this list
     sb.from("allocation_trucks").select("truck_id, base_id, slot").eq("date", meta.date).eq("status", "active"),
+    progressOf(sb, meta.date, meta.base.id),
   ]);
+  const byLine = new Map(progress.filter((p) => !p.still_out).map((p) => [p.line_id, p]));
   const cancelled = [...L.statuses].find(([, n]) => n === "Cancelled")?.[0];
   const jobs = day.jobs
     .filter((j) => j.status_id !== cancelled && j.slot === slot)
@@ -111,6 +127,7 @@ export async function loadAllocationReport(sb: SupabaseClient, meta: Meta & { sl
           remarks: l.remarks,
           // the truck's own status, when it isn't the job's
           status: l.truck_status_id && l.truck_status_id !== j.status_id ? get(L.statuses, l.truck_status_id) : null,
+          atClient: byLine.has(l.id) ? siteTimeText(byLine.get(l.id)!) : null,
         })),
     }));
   const allocated = new Set(
@@ -125,11 +142,12 @@ export async function loadAllocationReport(sb: SupabaseClient, meta: Meta & { sl
     generatedAt: new Date().toISOString(),
     jobs,
     notAllocated: (fleet.data ?? []).filter((t) => !allocated.has(t.id)).map((t) => t.plate),
+    stillOut: progress.filter((p) => p.still_out).map(progressLineOf),
   };
 }
 
 export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: string }): Promise<ShiftReport> {
-  const [L, day, trips, roadRows] = await Promise.all([
+  const [L, day, trips, roadRows, progress] = await Promise.all([
     lookups(sb),
     dayAllocation(sb, meta.date, meta.base.id),
     sb
@@ -142,6 +160,7 @@ export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: 
       .eq("shift", meta.shift)
       .order("created_at"),
     roadDuring(sb, meta.base.id, meta.date, meta.shift),
+    progressOf(sb, meta.date, meta.base.id),
   ]);
   if (trips.error) throw new Error(trips.error.message);
   const byTruck = new Map<string, TripLineRow[]>();
@@ -225,5 +244,9 @@ export async function loadShiftReport(sb: SupabaseClient, meta: Meta & { shift: 
     .map(([id, lines]) => ({ plate: get(L.trucks, id) ?? "?", driver: null, lines }))
     .sort((a, b) => a.plate.localeCompare(b.plate));
 
-  return { ...meta, kind: "shift", generatedAt: new Date().toISOString(), groups, others };
+  // delivery trucks (not shunting) and trucks still out
+  const jobType = new Map(day.jobs.map((j) => [j.id, j.job_type_id]));
+  const prog = progress.filter((p) => p.still_out || !shunting.has(jobType.get(p.job_id) ?? "")).map(progressLineOf);
+
+  return { ...meta, kind: "shift", generatedAt: new Date().toISOString(), groups, others, progress: prog };
 }

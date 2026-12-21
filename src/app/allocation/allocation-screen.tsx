@@ -7,8 +7,10 @@ import { formatDate } from "@/lib/dates";
 import { SLOTS, slotLabel, type Slot } from "@/lib/shift";
 import { GpsFlagsPanel, type AllocationGpsFlags } from "@/components/gps";
 import type { GpsInfo } from "@/lib/gps";
+import type { TruckProgress } from "@/lib/progress";
 import { AllocationForm } from "./allocation-form";
 import { SavedView } from "./saved-view";
+import { StillOutSection } from "./still-out";
 
 export type ScreenProps = {
   date: string;
@@ -46,6 +48,10 @@ export type ScreenProps = {
   gps?: Record<string, GpsInfo>;
   gpsFlags?: AllocationGpsFlags;
   gpsUpdated?: string | null;
+  /** Stage 2B: each truck's steps, by allocation line id */
+  progress?: Record<string, TruckProgress>;
+  /** Stage 2B: trucks that left on an earlier day and are not back */
+  stillOut?: TruckProgress[];
 };
 
 const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" });
@@ -130,6 +136,8 @@ export function AllocationScreen(props: ScreenProps) {
       </p>
 
       {props.gpsFlags && props.date <= props.today && <GpsFlagsPanel flags={props.gpsFlags} updatedLabel={props.gpsUpdated ?? null} />}
+
+      {props.date >= props.today && <StillOutSection rows={props.stillOut ?? []} problems={props.master.problems ?? []} canEdit={props.canEdit} />}
 
       {!props.canEdit && !hasSaved ? (
         <p className="card mt-4 text-slate-600">No allocation saved for this day yet.</p>
