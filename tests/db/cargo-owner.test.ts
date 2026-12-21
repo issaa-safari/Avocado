@@ -96,7 +96,8 @@ describe("job control sets the owner of one file", () => {
       const cleared = (await c.query(`select public.set_job_file_owner('SAL-ORD-2026-83002', null) r`)).rows[0].r;
       const back = (await c.query(`select app.file_owner_clients('SAL-ORD-2026-83002') o`)).rows[0].o;
       await c.query(`reset role`);
-      const audit = (await c.query(`select count(*)::int n from public.audit_log where table_name = 'job_file_owners'`)).rows[0].n;
+      const audit = (await c.query(`select count(*)::int n from public.audit_log where table_name = 'job_file_owners'
+                                                and coalesce(new_data, old_data) ->> 'job_file' like 'SAL-ORD-2026-830%'`)).rows[0].n;
       return { a, o, b, row, o4, list, cleared, back, audit };
     });
     expect(r.a).toEqual({ ok: true });

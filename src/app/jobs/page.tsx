@@ -141,6 +141,7 @@ export default async function JobsPage() {
           <h1 className="text-xl font-bold">Job control</h1>
           <span className="flex flex-wrap justify-end gap-x-3 text-sm">
             <Link href="/jobs/owners" className="text-brand-700 underline" data-testid="owners-link">Cargo owners</Link>
+            <Link href="/jobs/match" className="text-brand-700 underline" data-testid="match-link">Match Ethos</Link>
             <Link href="/jobs/matching" className="text-brand-700 underline" data-testid="matching-link">Ethos matching (preview)</Link>
           </span>
         </div>
