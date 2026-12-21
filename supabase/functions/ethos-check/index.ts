@@ -38,6 +38,7 @@ Deno.serve(async (req) => {
     if (body?.mode === "access") return json(await access());
     if (body?.mode === "rows") return json(await rows(String(body.doctype ?? ""), String(body.since ?? "")));
     if (body?.mode === "counts") return json(await counts(Array.isArray(body.dns) ? body.dns.map(String).slice(0, 40) : []));
+    if (body?.mode === "coverage") return json(await coverage(String(body.since ?? "")));
     if (body?.mode === "refs") return json(await refs(Array.isArray(body.dns) ? body.dns.map(String).slice(0, 40) : []));
     const doctype = DOCTYPES.includes(body?.doctype) ? (body.doctype as string) : "Delivery Note";
     const path = "/api/resource/" + encodeURIComponent(doctype);
@@ -219,4 +220,118 @@ async function access() {
     out["Sales Invoice item links"] = { error: String((e as Error).message ?? e) };
   }
   return { ok: true, host: ETHOS_URL, access: out };
+}
+
+// How often the note lines and trip stops are filled (Stage 3 planning). Counts and formats only, never values.
+// Reads child-table fields through list queries (GET), like access() does for invoice lines.
+const filled = (v: unknown) => v !== null && v !== undefined && v !== "" && v !== 0 && v !== "0";
+async function listAll(doctype: string, fields: string[], filters: F): Promise<Record<string, unknown>[]> {
+  const out: Record<string, unknown>[] = [];
+  for (let start = 0; ; start += 500) {
+    const r = await ethosGet<{ data: Record<string, unknown>[] }>("/api/resource/" + encodeURIComponent(doctype), {
+      fields, filters, order_by: "name asc", limit_start: start, limit_page_length: 500,
+    });
+    out.push(...r.data);
+    if (r.data.length < 500 || out.length >= 20000) return out;
+  }
+}
+const tally = (rows: Record<string, unknown>[], keys: string[]) =>
+  Object.fromEntries(keys.map((k) => [k, rows.filter((r) => filled(r[k])).length]));
+const formats = (vals: unknown[]) => {
+  const f: Record<string, number> = {};
+  for (const v of vals) f[fmt(v)] = (f[fmt(v)] ?? 0) + 1;
+  return Object.fromEntries(Object.entries(f).sort((a, b) => b[1] - a[1]).slice(0, 6));
+};
+const perParent = (rows: Record<string, unknown>[]) => {
+  const n = new Map<string, number>();
+  for (const r of rows) n.set(String(r.name), (n.get(String(r.name)) ?? 0) + 1);
+  const h: Record<string, number> = {};
+  for (const c of n.values()) h[c >= 5 ? "5+" : String(c)] = (h[c >= 5 ? "5+" : String(c)] ?? 0) + 1;
+  return { parents: n.size, per_parent: h };
+};
+async function coverage(since: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(since)) return { ok: false, error: "since (yyyy-mm-dd) needed" };
+  const NI = "`tabDelivery Note Item`";
+  const items = await listAll("Delivery Note", [
+    "name", "custom_vehicles", "custom_so",
+    `${NI}.custom_container_number as container`, `${NI}.custom_route as route`, `${NI}.against_sales_order as so`,
+    `${NI}.so_detail as so_detail`, `${NI}.custom_vehicle as vehicle`, `${NI}.custom_driver as driver`,
+    `${NI}.custom_trailer as trailer`, `${NI}.qty as qty`, `${NI}.uom as uom`,
+  ], [["posting_date", ">=", since], ["docstatus", "=", 1]]);
+  // per note: does each line's truck equal the note's truck, and its order the note's order (equality only)
+  const byNote = new Map<string, Record<string, unknown>[]>();
+  for (const r of items) byNote.set(String(r.name), [...(byNote.get(String(r.name)) ?? []), r]);
+  let severalTrucks = 0, lineTruckDiffers = 0, lineOrderDiffers = 0;
+  for (const rs of byNote.values()) {
+    if (new Set(rs.map((r) => r.vehicle).filter(filled)).size > 1) severalTrucks++;
+    if (rs.some((r) => filled(r.vehicle) && filled(r.custom_vehicles) && r.vehicle !== r.custom_vehicles)) lineTruckDiffers++;
+    if (rs.some((r) => filled(r.so) && filled(r.custom_so) && r.so !== r.custom_so)) lineOrderDiffers++;
+  }
+  // the order lines the notes point to: is their container filled?
+  const details = [...new Set(items.map((r) => r.so_detail).filter(filled).map(String))];
+  const orders = [...new Set(items.map((r) => r.so).filter(filled).map(String))];
+  // each order read whole (GET), like ethos-sync does; only whether each line has a container is kept
+  const lineHasContainer = new Map<string, boolean>();
+  let ordersFailed = 0;
+  for (const so of orders.slice(0, 400)) {
+    try {
+      const d = await ethosGet<{ data: { items?: { name: string; custom_container_number?: unknown }[] } }>(
+        "/api/resource/" + encodeURIComponent("Sales Order") + "/" + encodeURIComponent(so));
+      for (const i of d.data.items ?? []) lineHasContainer.set(String(i.name), filled(i.custom_container_number));
+    } catch {
+      ordersFailed++;
+    }
+  }
+  const pointed = details.filter((d) => lineHasContainer.has(d));
+  const containerViaOrder = items.filter((r) => !filled(r.container) && filled(r.so_detail) && lineHasContainer.get(String(r.so_detail))).length;
+
+  const ST = "`tabDelivery Stop`";
+  let stops: Record<string, unknown>[] = [];
+  let stopsHow = "list";
+  try {
+    stops = await listAll("Delivery Trip", [
+      "name", "custom_dn", `${ST}.customer as customer`, `${ST}.address as address`, `${ST}.customer_address as customer_address`,
+      `${ST}.lat as lat`, `${ST}.lng as lng`, `${ST}.visited as visited`, `${ST}.delivery_note as delivery_note`,
+      `${ST}.estimated_arrival as estimated_arrival`,
+    ], [["creation", ">=", since], ["docstatus", "<", 2]]);
+  } catch {
+    // each trip read whole (GET); only the stop fields are looked at
+    stopsHow = "each trip read";
+    const trips = await listAll("Delivery Trip", ["name", "custom_dn"], [["creation", ">=", since], ["docstatus", "<", 2]]);
+    for (const t of trips.slice(0, 400)) {
+      const d = await ethosGet<{ data: { delivery_stops?: Record<string, unknown>[] } }>(
+        "/api/resource/" + encodeURIComponent("Delivery Trip") + "/" + encodeURIComponent(String(t.name))).catch(() => null);
+      const ss = d?.data.delivery_stops ?? [];
+      if (!ss.length) stops.push({ name: t.name, custom_dn: t.custom_dn });
+      for (const x of ss) stops.push({ ...x, name: t.name, custom_dn: t.custom_dn });
+    }
+  }
+  const realStops = stops.filter((r) => ["customer", "address", "customer_address", "delivery_note", "lat", "estimated_arrival"].some((k) => filled(r[k])));
+  return {
+    ok: true,
+    since,
+    note_lines: {
+      lines: items.length,
+      ...perParent(items),
+      filled: tally(items, ["container", "route", "so", "so_detail", "vehicle", "driver", "trailer", "qty", "uom"]),
+      container_formats: formats(items.filter((r) => filled(r.container)).map((r) => r.container)),
+      notes_with_several_trucks: severalTrucks,
+      notes_where_a_line_truck_differs_from_the_note: lineTruckDiffers,
+      notes_where_a_line_order_differs_from_the_note: lineOrderDiffers,
+      orders_read: Math.min(orders.length, 400) - ordersFailed,
+      orders_failed: ordersFailed,
+      order_lines_pointed_to: details.length,
+      order_lines_found: pointed.length,
+      order_lines_with_container: pointed.filter((d) => lineHasContainer.get(d)).length,
+      lines_without_container_but_their_order_line_has_one: containerViaOrder,
+    },
+    trip_stops: {
+      read_by: stopsHow,
+      rows: stops.length,
+      ...perParent(stops),
+      rows_with_any_stop_data: realStops.length,
+      filled: tally(stops, ["customer", "address", "customer_address", "lat", "lng", "visited", "delivery_note", "estimated_arrival"]),
+      stop_note_equals_trip_note: stops.filter((r) => filled(r.delivery_note) && r.delivery_note === r.custom_dn).length,
+    },
+  };
 }
