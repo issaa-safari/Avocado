@@ -62,6 +62,14 @@ export default async function EthosNamesPage({ searchParams }: PageProps<"/admin
           Say which Ops client, driver or trailer each Ethos name is. Suggestions ignore capitals, spaces and punctuation; nothing is linked
           until you confirm it. New spellings from Ethos wait here.
         </p>
+        {tab === "owners" && (
+          <p className="mt-1 text-xs text-slate-500">
+            Link a company once, whether Ethos has it as customer (payer) or consignee. Your own accounts, agents, hauliers, banks and
+            &quot;To order&quot; are <b>Not a cargo owner</b>. A spelling that only adds &quot; - 1&quot;, &quot; - USD&quot; or &quot; KES AC&quot; follows
+            the one without it automatically. The owner of each Job File: customer if it is a client, else the consignee (Job control →
+            Cargo owners).
+          </p>
+        )}
 
         <nav aria-label="Lists" className="mt-3 flex flex-wrap gap-2">
           {TABS.map(([k, label]) => (

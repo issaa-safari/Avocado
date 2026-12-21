@@ -23,6 +23,11 @@ export async function mapName(id: string, kind: "owner" | "not_owner" | "pending
   return rpc("map_ethos_name", { p_id: id, p_kind: kind, p_client: client }, done);
 }
 
+/** Add the Ethos company as a new client (or use the client with that name) and link the spelling. */
+export async function mapNewClient(id: string, name: string, label: string) {
+  return rpc("map_ethos_name_new_client", { p_id: id, p_name: name }, `${label}: linked to the client ${name.trim()}.`);
+}
+
 export async function linkDriver(ethosId: string, driver: string | null, ethosName: string | null) {
   return rpc("link_ethos_driver", { p_ethos_id: ethosId, p_driver: driver, p_ethos_name: ethosName }, driver ? `${ethosId} linked.` : `${ethosId} unlinked.`);
 }

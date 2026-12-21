@@ -4,12 +4,14 @@ import { Combobox } from "@/components/combobox";
 import type { Option } from "@/lib/allocation";
 import { formatDate } from "@/lib/dates";
 import { closest, isStrong, notOwnerReason, trailerPlate } from "@/lib/ethos-names";
-import { importDriver, importTrailer, linkDriver, linkTrailer, mapName, type MapState } from "./actions";
+import { importDriver, importTrailer, linkDriver, linkTrailer, mapName, mapNewClient, type MapState } from "./actions";
 
 export type NameRow = {
   id: string; ethos_name: string; kind: "pending" | "owner" | "not_owner"; client_id: string | null; client_name: string | null;
   decided_by_name: string | null; decided_at: string | null; as_customer: number; as_consignee: number; last_seen: string | null;
 };
+/** A clean client name from an Ethos spelling: no account ending (" - 1", " - USD", " KES AC"). */
+const cleanName = (s: string) => s.replace(/(\s*[-–]\s*[0-9]{1,2}|\s*[-–]?\s*(USD|KES)(\s+A\/?C)?)\s*$/i, "").replace(/[,.\s]+$/, "").replace(/\s+/g, " ").trim();
 export type DriverRow = {
   ethos_id: string; ethos_name: string | null; notes: number; trips: number; last_seen: string | null; plates: string[] | null;
   truck_bases: string[] | null; driver_id: string | null; driver_name: string | null; linked_by_name: string | null; linked_at: string | null;
@@ -59,6 +61,8 @@ function OwnerCard({ row, clients }: { row: NameRow; clients: Option[] }) {
   const { state, pending, run } = useSave();
   const [other, setOther] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState(() => cleanName(row.ethos_name));
   const sug = useMemo(() => closest(row.ethos_name, clients, (c) => c.label), [row.ethos_name, clients]);
   const not = notOwnerReason(row.ethos_name);
   const used = [row.as_customer ? `customer ${row.as_customer}×` : "", row.as_consignee ? `consignee ${row.as_consignee}×` : ""].filter(Boolean).join(", ");
@@ -75,7 +79,12 @@ function OwnerCard({ row, clients }: { row: NameRow; clients: Option[] }) {
         <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-sm">
           <p>
             {row.kind === "owner" ? <>= <b>{row.client_name}</b></> : <b>Not a cargo owner</b>}
-            <span className="text-xs text-slate-500"> · {when(row.decided_by_name, row.decided_at)}</span>
+            <span className="text-xs text-slate-500">
+              {" · "}
+              {row.decided_at && !row.decided_by_name
+                ? `same company as another spelling (automatic), ${formatDate(row.decided_at.slice(0, 10))}`
+                : when(row.decided_by_name, row.decided_at)}
+            </span>
           </p>
           <button className={plain} disabled={pending} onClick={() => run(() => mapName(row.id, "pending", null, row.ethos_name))}>Undo</button>
         </div>
@@ -97,8 +106,18 @@ function OwnerCard({ row, clients }: { row: NameRow; clients: Option[] }) {
               <button className={primary} disabled={pending} onClick={() => run(() => mapName(row.id, "owner", sug.item.id, row.ethos_name))}>Yes, {sug.item.label}</button>
             ) : null}
             <button className={plain} disabled={pending} onClick={() => setChoosing((c) => !c)}>Another client…</button>
+            <button className={plain} disabled={pending} onClick={() => setAdding((a) => !a)}>New client…</button>
             {!not && <button className={plain} disabled={pending} onClick={() => run(() => mapName(row.id, "not_owner", null, row.ethos_name))}>Not a cargo owner</button>}
           </div>
+          {adding && (
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="grid min-w-0 flex-1 gap-1 text-sm">
+                <span className="font-medium">New client&apos;s name</span>
+                <input className="input" value={newName} onChange={(e) => setNewName(e.target.value)} />
+              </label>
+              <button className={primary} disabled={pending || newName.trim().length < 2} onClick={() => run(() => mapNewClient(row.id, newName, row.ethos_name))}>Add and link</button>
+            </div>
+          )}
           {choosing && (
             <div className="flex flex-wrap items-end gap-2">
               <div className="min-w-0 flex-1">

@@ -139,7 +139,10 @@ export default async function JobsPage() {
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 pt-4 pb-24">
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-xl font-bold">Job control</h1>
-          <Link href="/jobs/matching" className="text-sm text-brand-700 underline" data-testid="matching-link">Ethos matching (preview)</Link>
+          <span className="flex flex-wrap justify-end gap-x-3 text-sm">
+            <Link href="/jobs/owners" className="text-brand-700 underline" data-testid="owners-link">Cargo owners</Link>
+            <Link href="/jobs/matching" className="text-brand-700 underline" data-testid="matching-link">Ethos matching (preview)</Link>
+          </span>
         </div>
         <p className="mt-1 text-xs text-slate-500">
           {d.synced
