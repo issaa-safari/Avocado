@@ -17,7 +17,8 @@ import {
 import { formatDateTime } from "@/lib/dates";
 import { ReasonPicker } from "@/components/reason-picker";
 import { CHANGE_REASONS, changesNeedingReason, countText, reasonProblems, type PendingChange, type Reasons } from "@/lib/allocation-changes";
-import { addMaster, saveAllocations } from "./actions";
+import { addMaster, saveAllocations, setUsualCrew, truckCrew } from "./actions";
+import { JobCargo } from "./job-cargo";
 import { NoGps } from "@/components/no-gps";
 import { GpsLine } from "@/components/gps";
 import type { GpsInfo } from "@/lib/gps";
@@ -52,7 +53,7 @@ type AddDialog = {
   apply: (id: string) => void;
 };
 
-const KIND_LIST: Record<MasterKind, keyof MasterData> = {
+const KIND_LIST: Record<MasterKind, "trucks" | "trailers" | "drivers" | "clients" | "places" | "cargoTypes"> = {
   truck: "trucks",
   trailer: "trailers",
   driver: "drivers",
@@ -160,6 +161,18 @@ export function AllocationForm(props: Props) {
   const jobTitle = (j: JobDraft, i: number) =>
     label(master.clients, j.client_id) ?? label(master.jobTypes, j.job_type_id) ?? `job ${i + 1}`;
 
+  // "To": the places linked to the cargo owner's sites come first
+  const toOptions = (clientId: string | null): ComboOption[] => {
+    if (!clientId || !master.sites?.length) return master.places;
+    const ownerPlaces = new Set(master.sites.filter((x) => x.client_ids.includes(clientId)).flatMap((x) => x.place_ids));
+    if (!ownerPlaces.size) return master.places;
+    const who = label(master.clients, clientId);
+    return [
+      ...master.places.filter((p) => ownerPlaces.has(p.id)).map((p) => ({ ...p, hint: `${who} site` })),
+      ...master.places.filter((p) => !ownerPlaces.has(p.id)),
+    ];
+  };
+
   type Used = { jobKey: string; lineKey: string; label: string };
   const usedHere = useMemo(() => {
     const m = { truck: new Map<string, Used>(), driver: new Map<string, Used>(), trailer: new Map<string, Used>() };
@@ -246,6 +259,39 @@ export function AllocationForm(props: Props) {
       driver_id: line.driver_id ?? t?.usual_driver_id ?? null,
     });
     clearError(`${line.key}:truck`, `${line.key}:driver`, `${line.key}:trailer`);
+    // no usual driver / trailer saved: suggest those of the truck's latest Ethos trip (staff confirm)
+    if (t && ((!line.driver_id && !t.usual_driver_id) || (!line.trailer_id && !t.usual_trailer_id))) suggestCrew(job.key, line.key, t.id);
+  }
+
+  async function suggestCrew(jobKey: string, lineKey: string, truckId: string) {
+    let s;
+    try {
+      s = (await truckCrew([truckId]))[0];
+    } catch {
+      return;
+    }
+    if (!s || (s.driver_from !== "ethos" && s.trailer_from !== "ethos")) return;
+    update((js) =>
+      js.map((j) =>
+        j.key !== jobKey
+          ? j
+          : {
+              ...j,
+              trucks: j.trucks.map((l) => {
+                if (l.key !== lineKey || l.truck_id !== truckId) return l;
+                const driver = !l.driver_id && s.driver_from === "ethos" ? s.driver_id : null;
+                const trailer = !l.trailer_id && s.trailer_from === "ethos" ? s.trailer_id : null;
+                if (!driver && !trailer) return l;
+                return {
+                  ...l,
+                  driver_id: l.driver_id ?? driver,
+                  trailer_id: l.trailer_id ?? trailer,
+                  crew: { driver: !!driver, trailer: !!trailer, trip: s.trip_name, day: s.trip_date },
+                };
+              }),
+            },
+      ),
+    );
   }
 
   function confirmPendingMove(job: JobDraft, line: LineDraft) {
@@ -288,6 +334,18 @@ export function AllocationForm(props: Props) {
 
   /** Save, first asking why for any change to the saved allocation that needs a reason. */
   function save(confirmMoves: string[] = moves, given: Reasons = reasons) {
+    // "Client not known" needs who gave the instruction and the route
+    const unknown: Record<string, SaveError> = {};
+    jobs.forEach((j) => {
+      if (j.removed || j.client_id || !j.details?.client_unknown) return;
+      if (j.details.instruction_by.trim().length < 2 || !j.from_place_id || !j.to_place_id)
+        unknown[`${j.key}:client`] = { code: "client_unknown", message: "Client not known: say who gave the instruction, and choose From and To." };
+    });
+    if (Object.keys(unknown).length) {
+      setErrors((e) => ({ ...e, ...unknown }));
+      setGeneral(["Please fix the problems below."]);
+      return;
+    }
     const changes = changesNeedingReason(initialJobs, jobs, master, props.cancelledId);
     const problems = reasonProblems(changes, given);
     if (Object.keys(problems).length) {
@@ -313,6 +371,11 @@ export function AllocationForm(props: Props) {
       setSaving(false);
       setGeneral(["No network — your changes are kept on this phone. Try Save again when you have signal."]);
       return;
+    }
+    if (res.ok) {
+      // "Save as usual" ticks: only fills a truck's usual driver / trailer where none is saved
+      const usual = sent.filter((j) => !j.removed).flatMap((j) => j.trucks).filter((l) => l.save_usual && l.truck_id);
+      await Promise.all(usual.map((l) => setUsualCrew(l.truck_id!, l.driver_id, l.trailer_id).catch(() => null)));
     }
     setSaving(false);
     if (res.ok) {
@@ -473,13 +536,7 @@ export function AllocationForm(props: Props) {
                   // a job's new status is every truck's again
                   onChange={(id) => patchJob(job.key, { status_id: id, trucks: job.trucks.map((l) => ({ ...l, status_id: null })) })}
                 />
-                <Combobox
-                  label="Client"
-                  options={master.clients}
-                  value={job.client_id}
-                  onChange={(id) => patchJob(job.key, { client_id: id })}
-                  onAdd={(t) => requestAdd("client", t, (id) => patchJob(job.key, { client_id: id }))}
-                />
+                <JobCargo job={job} master={master} error={errors[`${job.key}:client`]?.message} onChange={(patch) => { patchJob(job.key, patch); clearError(`${job.key}:client`); }} />
                 <div>
                   <label className="label" htmlFor={`${job.key}-vessel`}>
                     Vessel
@@ -509,7 +566,7 @@ export function AllocationForm(props: Props) {
                 />
                 <Combobox
                   label="To"
-                  options={master.places}
+                  options={toOptions(job.client_id)}
                   value={job.to_place_id}
                   onChange={(id) => patchJob(job.key, { to_place_id: id })}
                   onAdd={(t) => requestAdd("place", t, (id) => patchJob(job.key, { to_place_id: id }))}
@@ -623,6 +680,31 @@ export function AllocationForm(props: Props) {
                           />
                         </div>
                       </div>
+                      {line.crew && (line.crew.driver || line.crew.trailer) && (
+                        <p className="mt-2 rounded bg-amber-50 px-2 py-1 text-sm text-amber-900">
+                          {line.crew.driver && line.crew.trailer ? "Driver and trailer" : line.crew.driver ? "Driver" : "Trailer"} from the latest Ethos trip
+                          {line.crew.trip ? ` (${line.crew.trip}${line.crew.day ? `, ${line.crew.day.slice(8, 10)}/${line.crew.day.slice(5, 7)}` : ""})` : ""}: please check.
+                        </p>
+                      )}
+                      {line.truck_id && (line.driver_id || line.trailer_id) && (() => {
+                        const t = master.trucks.find((x) => x.id === line.truck_id);
+                        const canSet = (line.driver_id && !t?.usual_driver_id) || (line.trailer_id && !t?.usual_trailer_id);
+                        return canSet ? (
+                          <label className="mt-2 flex items-center gap-2 text-sm">
+                            <input type="checkbox" checked={!!line.save_usual} onChange={(e) => patchLine(job.key, line.key, { save_usual: e.target.checked })} />
+                            Save as {t?.label}&apos;s usual {[line.driver_id && !t?.usual_driver_id ? "driver" : null, line.trailer_id && !t?.usual_trailer_id ? "trailer" : null].filter(Boolean).join(" and ")}
+                          </label>
+                        ) : null;
+                      })()}
+                      {line.driver_id && (() => {
+                        const here = usedHere.driver.get(line.driver_id);
+                        const where = here && here.lineKey !== line.key ? `${here.label} (this list)` : busyBy.driver.get(line.driver_id);
+                        return where ? (
+                          <p className="mt-2 text-sm text-red-700">
+                            {label(master.drivers, line.driver_id)} is on another truck today: {where}.
+                          </p>
+                        ) : null;
+                      })()}
                       {line.truck_id && (!line.driver_id || !line.trailer_id) && (
                         <p className="mt-2 text-sm text-amber-800">
                           {!line.driver_id && !line.trailer_id ? "No driver or trailer yet." : !line.driver_id ? "No driver yet." : "No trailer yet."}{" "}

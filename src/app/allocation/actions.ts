@@ -1,15 +1,20 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { requirePerm } from "@/lib/auth";
-import type { MasterKind, SavePayload, SaveResult } from "@/lib/allocation";
+import type { JobFileInfo, JobFileState, MasterKind, SavePayload, SaveResult } from "@/lib/allocation";
 import { closestPlates, normalizePlate, plateWarning } from "@/lib/plates";
 import { createClient } from "@/lib/supabase/server";
 
 export async function saveAllocations(payload: SavePayload): Promise<SaveResult> {
   await requirePerm("allocation.edit");
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("save_allocations", { p: payload });
-  if (error) return { ok: false, errors: [{ code: "server", message: `Could not save: ${error.message}` }] };
+  // save_allocations plus each job's sites, "client not known" and Job File, in one transaction
+  const { data, error } = await supabase.rpc("save_allocation_plan", { p: payload });
+  if (error) {
+    // the database's own rules (e.g. another owner's Job File) come back as plain sentences
+    const message = error.code === "23514" && !/violates check constraint/.test(error.message) ? error.message : `Could not save: ${error.message}`;
+    return { ok: false, errors: [{ code: "server", message }] };
+  }
   const result = data as SaveResult;
   if (result.ok) revalidatePath("/allocation");
   return result;
@@ -156,4 +161,82 @@ export async function addMaster(kind: MasterKind, raw: string, confirmed = false
   const { data, error } = await supabase.from(table).insert({ name }).select("id, name").single();
   if (error) return { ok: false, error: error.message };
   return { ok: true, item: { id: data.id, label: data.name } };
+}
+
+/** Open Job Files: one search box (Job File, owner, payer, consignee, BL, container, description), or one owner's. */
+export async function jobFileFind(q: string, clientId: string | null): Promise<{ ok: boolean; items: JobFileInfo[]; error?: string }> {
+  await requirePerm("allocation.edit", "job_control");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("job_file_find", { p_q: q.slice(0, 60), p_client: clientId });
+  if (error) return { ok: false, items: [], error: error.message };
+  return { ok: true, items: ((data ?? []) as JobFileInfo[]).map((f) => ({ ...f, owner_ids: f.owner_ids ?? [] })) };
+}
+
+export type CrewSuggestion = {
+  truck_id: string;
+  driver_id: string | null;
+  driver_from: "usual" | "ethos" | null;
+  trailer_id: string | null;
+  trailer_from: "usual" | "ethos" | null;
+  trip_name: string | null;
+  trip_date: string | null;
+};
+
+/** Driver and trailer for trucks: the usual ones, else those of the truck's latest Ethos trip. */
+export async function truckCrew(truckIds: string[]): Promise<CrewSuggestion[]> {
+  await requirePerm("allocation.edit");
+  if (!truckIds.length) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("truck_crew_suggestions", { p_trucks: truckIds.slice(0, 200) });
+  if (error) return [];
+  return (data ?? []) as CrewSuggestion[];
+}
+
+/** "Save as usual": only where the truck has no usual driver / trailer yet. */
+export async function setUsualCrew(truckId: string, driverId: string | null, trailerId: string | null): Promise<{ ok: boolean; error?: string }> {
+  await requirePerm("allocation.edit");
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_usual_crew", { p_truck: truckId, p_driver: driverId, p_trailer: trailerId });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+/** Why a truck has no Job File (null clears it), for one truck or every truck on its job. */
+export async function setJobFileState(lineId: string, state: JobFileState | null, wholeJob: boolean): Promise<{ ok: boolean; error?: string }> {
+  await requirePerm("allocation.edit", "job_control");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_job_file_state", { p_line: lineId, p_state: state, p_whole_job: wholeJob });
+  if (error) return { ok: false, error: error.message };
+  revalidatePath("/allocation");
+  return data as { ok: boolean; error?: string };
+}
+
+export type NoteOption = {
+  kind: "note" | "trip";
+  name: string;
+  plate: string | null;
+  this_truck: boolean | null;
+  day: string | null;
+  slip: string | null;
+  status: string;
+  hidden_reason: string | null;
+  picked: boolean;
+};
+
+/** Delivery notes and trips on a truck's Job File (this truck's first); all = with the hidden ones and why. */
+export async function lineNoteOptions(lineId: string, all: boolean): Promise<{ ok: boolean; items: NoteOption[]; error?: string }> {
+  await requirePerm("allocation.view", "allocation.edit");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("line_note_options", { p_line: lineId, p_all: all });
+  if (error) return { ok: false, items: [], error: error.message };
+  return { ok: true, items: (data ?? []) as NoteOption[] };
+}
+
+/** Pick (or unpick) a delivery note / trip for a truck. Optional at allocation. */
+export async function setNotePick(lineId: string, kind: "note" | "trip", name: string, on: boolean): Promise<{ ok: boolean; error?: string }> {
+  await requirePerm("allocation.edit");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_note_pick", { p_line: lineId, p_kind: kind, p_name: name, p_on: on });
+  if (error) return { ok: false, error: error.message };
+  return data as { ok: boolean; error?: string };
 }

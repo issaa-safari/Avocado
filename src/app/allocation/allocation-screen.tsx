@@ -30,6 +30,8 @@ export type ScreenProps = {
   canJobFile?: boolean;
   /** Job File per allocation line id */
   jobFiles?: Record<string, string | null>;
+  /** why a line has no Job File, by allocation line id */
+  jobFileStates?: Record<string, "none_yet" | "not_sure" | null>;
   master: MasterData;
   initialJobs: JobDraft[];
   busy: BusyEntry[];

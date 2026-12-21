@@ -25,7 +25,7 @@ const visit = async (truck: string, geofence: number, name: string, from: string
                      values ($1, $2, case when $6 then $3 else coalesce((select name from public.gps_geofences where wialon_id = $2), $3) end,
                              'customer', $4, $5, round(extract(epoch from ($5::timestamptz - $4::timestamptz)) / 3600, 2)) returning id`,
     [truck, geofence, name, from, to, oldName])).rows[0].id as string;
-async function allocate(truck: string, date: string, client: string, opts: { jobFile?: string; cancelled?: boolean; slot?: string } = {}) {
+async function allocate(truck: string, date: string, client: string | null, opts: { jobFile?: string; cancelled?: boolean; slot?: string } = {}) {
   const status = opts.cancelled ? (await pool.query(`select id from public.statuses where name = 'Cancelled'`)).rows[0].id : null;
   const job = (await pool.query(`insert into public.allocation_jobs (date, base_id, client_id, status_id, slot) values ($1, 'mombasa', $2, $3, $4) returning id`,
     [date, client, status, opts.slot ?? "day"])).rows[0].id;
@@ -66,7 +66,7 @@ afterAll(async () => {
   const trucks = Object.values(T), clients = Object.values(C);
   await pool.query(`delete from public.visit_decisions where truck_id = any($1)`, [trucks]);
   await pool.query(`delete from public.site_visits where truck_id = any($1)`, [trucks]);
-  await pool.query(`delete from public.allocation_trucks where truck_id = any($1)`, [trucks]);
+  await pool.query(`delete from public.allocation_jobs where id in (select job_id from public.allocation_trucks where truck_id = any($1))`, [trucks]);
   await pool.query(`delete from public.allocation_jobs where client_id = any($1)`, [clients]);
   await pool.query(`delete from public.place_geofences where wialon_geofence_id between 9001 and 9009`);
   await pool.query(`delete from public.places where name = 'Site Test Place'`);
@@ -114,11 +114,11 @@ describe("one client, many sites; one site, many clients", () => {
     expect(await row(id)).toMatchObject({ status: "different_site", client_name: null, over: 0, counts_waiting: false });
   });
 
-  it("the job file's cargo owner counts even when the allocation's client is another", async () => {
+  it("the job file's cargo owner counts when the allocation has no client", async () => {
     await pool.query(`insert into public.ethos_sales_orders (name, docstatus, status, customer_name, consignee) values
       ('SAL-ORD-2026-79900', 1, 'To Deliver and Bill', 'Autoports Msa KES AC', 'DELTA TEST CONSIGNEE')`);
     await pool.query(`update public.client_ethos_names set kind = 'owner', client_id = $1, decided_at = now() where ethos_name = 'DELTA TEST CONSIGNEE'`, [C.Delta]);
-    await allocate(T.KST006A, D, C.Echo, { jobFile: "SAL-ORD-2026-79900" });
+    await allocate(T.KST006A, D, null, { jobFile: "SAL-ORD-2026-79900" });
     const id = await visit(T.KST006A, 9004, "CUST - Shared yard", `${D}T09:00:00+03:00`, `${D}T10:00:00+03:00`);
     expect(await row(id)).toMatchObject({ status: "job", client_name: "Site Test Delta", job_files: ["SAL-ORD-2026-79900"] });
   });

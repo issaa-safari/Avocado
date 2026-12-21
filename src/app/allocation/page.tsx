@@ -3,7 +3,7 @@ import { AppHeader } from "@/components/app-header";
 import { requirePerm } from "@/lib/auth";
 import { can, myBases } from "@/lib/permissions";
 import { addDays, formatDate, todayISO } from "@/lib/dates";
-import { newKey, type BusyEntry, type JobDraft, type MasterData } from "@/lib/allocation";
+import { emptyDetails, newKey, type BusyEntry, type JobDetails, type JobDraft, type JobFileInfo, type JobFileState, type MasterData, type SiteOption } from "@/lib/allocation";
 import { createClient } from "@/lib/supabase/server";
 import { SLOTS, isSlot, type Slot } from "@/lib/shift";
 import type { LoggedChange } from "@/lib/allocation-changes";
@@ -69,7 +69,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
     supabase
         .from("allocation_jobs")
         .select(
-          "id, job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, allocation_trucks(id, truck_id, trailer_id, driver_id, remarks, status, truck_status_id, created_at, job_file)",
+          "id, job_type_id, status_id, client_id, vessel, cargo_type_id, from_place_id, to_place_id, note, created_at, client_unknown, instruction_by, allocation_job_sites(wialon_geofence_id), allocation_trucks(id, truck_id, trailer_id, driver_id, remarks, status, truck_status_id, created_at, job_file, job_file_state)",
         )
         .eq("date", date)
         .eq("base_id", base)
@@ -112,6 +112,27 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
     supabase.from("gps_sync_log").select("at").eq("ok", true).neq("mode", "positions").order("at", { ascending: false }).limit(1).maybeSingle(),
   ]);
 
+  // Stage 2: exact sites (with their clients and places), and each owner's open Job Files
+  const canEditHere = can(profile, "allocation.edit");
+  const [geofences, clientSites, placeSites, siteAreas, ownerFiles] = await Promise.all([
+    supabase.from("gps_geofences").select("wialon_id, name, site_type").order("name"),
+    supabase.from("client_geofences").select("client_id, wialon_geofence_id"),
+    supabase.from("place_geofences").select("place_id, wialon_geofence_id"),
+    supabase.from("site_settings").select("wialon_geofence_id, area"),
+    canEditHere ? supabase.rpc("owner_open_files") : Promise.resolve({ data: [] as { client_id: string; open_files: number }[] }),
+  ]);
+  const areaOf = new Map((siteAreas.data ?? []).map((a) => [Number(a.wialon_geofence_id), a.area as string | null]));
+  const sites: SiteOption[] = (geofences.data ?? []).map((g) => {
+    const id = Number(g.wialon_id);
+    const area = areaOf.get(id);
+    return {
+      id,
+      label: area ? `${g.name} · ${area}` : g.name,
+      client_ids: (clientSites.data ?? []).filter((c) => Number(c.wialon_geofence_id) === id).map((c) => c.client_id),
+      place_ids: (placeSites.data ?? []).filter((c) => Number(c.wialon_geofence_id) === id).map((c) => c.place_id),
+    };
+  });
+
   const master: MasterData = {
     trucks: (trucks.data ?? []).map((t) => ({
       id: t.id,
@@ -128,6 +149,8 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
     jobTypes: (jobTypes.data ?? []).map((j) => ({ id: j.id, label: j.name })),
     cargoTypes: (cargoTypes.data ?? []).map((c) => ({ id: c.id, label: c.name })),
     statuses: (statuses.data ?? []).map((s) => ({ id: s.id, label: s.name })),
+    sites,
+    ownerFiles: Object.fromEntries(((ownerFiles.data ?? []) as { client_id: string; open_files: number }[]).map((o) => [o.client_id, o.open_files])),
   };
 
   const cancelled = (statuses.data ?? []).find((s) => s.name === "Cancelled")?.id;
@@ -144,6 +167,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
       from_place_id: j.from_place_id,
       to_place_id: j.to_place_id,
       note: j.note ?? "",
+      details: savedDetails(j),
       trucks: (j.allocation_trucks ?? [])
         .filter((t) => t.status === "active")
         .sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -157,6 +181,19 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
           status_id: t.truck_status_id,
         })),
     }));
+
+  // what the screen shows about each job's Job File (payer, owner): names only
+  const commonFiles = [...new Set(initialJobs.map((j) => j.details?.job_file).filter((f): f is string => !!f))];
+  if (commonFiles.length && can(profile, "allocation.edit", "job_control")) {
+    const found = await Promise.all(commonFiles.slice(0, 20).map((f) => supabase.rpc("job_file_find", { p_q: f, p_client: null })));
+    const info = new Map<string, JobFileInfo>();
+    found.forEach((r) => ((r.data ?? []) as JobFileInfo[]).forEach((f) => info.set(f.name, { ...f, owner_ids: f.owner_ids ?? [] })));
+    for (const j of initialJobs) if (j.details?.job_file) j.details.file_info = info.get(j.details.job_file) ?? null;
+  }
+  // Job File state of each line (why there is none), by allocation line
+  const jobFileStates: Record<string, JobFileState | null> = Object.fromEntries(
+    (jobs.data ?? []).flatMap((j) => (j.allocation_trucks ?? []).map((t) => [t.id, (t.job_file_state as JobFileState | null) ?? null])),
+  );
 
   // Job File (Ethos Sales Order) of each allocated truck, by allocation line
   const jobFiles: Record<string, string | null> = Object.fromEntries(
@@ -237,6 +274,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
       from_place_id: j.from_place_id,
       to_place_id: j.to_place_id,
       note: j.note ?? "",
+      details: emptyDetails(),
       trucks: (j.allocation_trucks ?? [])
         .filter((t) => t.status === "active")
         .sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -270,6 +308,7 @@ export default async function AllocationPage({ searchParams }: PageProps<"/alloc
         canReport={can(profile, "reports")}
         canJobFile={can(profile, "allocation.edit", "job_control")}
         jobFiles={jobFiles}
+        jobFileStates={jobFileStates}
         master={master}
         initialJobs={initialJobs}
         busy={busy}
@@ -303,4 +342,33 @@ function copySources(slot: Slot, hasShifts: boolean): [boolean, Slot][] {
     default:
       return yesterday;
   }
+}
+
+type SavedJobRow = {
+  client_unknown?: boolean | null;
+  instruction_by?: string | null;
+  allocation_job_sites?: { wialon_geofence_id: number | string }[] | null;
+  allocation_trucks?: { status: string; job_file?: string | null; job_file_state?: string | null }[] | null;
+};
+
+/**
+ * A saved job's Stage 2 details. The job's Job File (or why there is none) is shown only when every
+ * truck has the same one; otherwise the trucks keep their own and the screen says they differ.
+ */
+function savedDetails(j: SavedJobRow): JobDetails {
+  const lines = (j.allocation_trucks ?? []).filter((t) => t.status === "active");
+  const files = new Set(lines.map((t) => t.job_file ?? null));
+  const states = new Set(lines.map((t) => (t.job_file ? "file" : (t.job_file_state ?? null))));
+  const d: JobDetails = {
+    client_unknown: !!j.client_unknown,
+    instruction_by: j.instruction_by ?? "",
+    site_ids: (j.allocation_job_sites ?? []).map((s) => Number(s.wialon_geofence_id)),
+  };
+  if (!lines.length) return { ...d, job_file: null, job_file_state: null };
+  if (files.size === 1) {
+    const f = [...files][0];
+    d.job_file = f;
+    if (!f && states.size === 1) d.job_file_state = ([...states][0] as JobFileState | null) ?? null;
+  }
+  return d;
 }

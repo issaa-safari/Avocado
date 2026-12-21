@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { AppHeader } from "@/components/app-header";
 import { requirePerm } from "@/lib/auth";
-import { formatDate } from "@/lib/dates";
+import { addDays, formatDate, todayISO } from "@/lib/dates";
 import { hoursText, shortTime, siteName } from "@/lib/gps";
 import { jobControlData } from "@/lib/job-control-data";
 import { JOB_CONTROL } from "@/lib/job-control-settings";
@@ -105,6 +105,22 @@ function FilesTable({ rows, today }: { rows: ActiveFile[]; today?: boolean }) {
   );
 }
 
+type AllocationFlag = {
+  date: string;
+  base_id: string;
+  slot: string;
+  job_id: string;
+  line_id: string;
+  plate: string;
+  client_name: string | null;
+  flag: string;
+  detail: string;
+  instruction_by: string | null;
+  from_place: string | null;
+  to_place: string | null;
+  job_file: string | null;
+};
+
 /** Job control: every truck job has a Job File, every active Job File has trucks. Only for job_control. */
 export default async function JobsPage() {
   const profile = await requirePerm("job_control");
@@ -112,6 +128,10 @@ export default async function JobsPage() {
   const d = await jobControlData(supabase);
   const s = JOB_CONTROL;
   const red = d.noJobFile.filter((x) => x.level === "red").length;
+  // Stage 2: what the allocation flagged the same day (no Job File yet, not sure, client not known, owner not mapped)
+  const today = todayISO();
+  const { data: flagRows } = await supabase.rpc("allocation_flags", { p_from: addDays(today, -6), p_to: addDays(today, 1) });
+  const flags = (flagRows ?? []) as AllocationFlag[];
 
   return (
     <>
@@ -150,6 +170,36 @@ export default async function JobsPage() {
             );
           })}
         </nav>
+
+        <Section
+          id="from-allocation"
+          title="From the allocation"
+          help="Trucks that left without a confirmed Job File: no Job File yet (Finance to confirm the payer), not sure which file, client not known, or a file whose owner isn't linked to a client. Last 7 days; cancelled jobs are left out."
+          count={flags.length}
+        >
+          <table className="w-full text-sm">
+            <tbody>
+              {flags.map((f) => (
+                <tr key={f.line_id} className="border-t border-slate-100">
+                  <td className={`${td} font-semibold`}>{f.plate}</td>
+                  <td className={td}>
+                    <span className="font-medium text-amber-900">{f.detail}</span>
+                    <span className="block text-xs text-slate-600">
+                      {f.client_name ?? "No client"}
+                      {f.from_place || f.to_place ? ` · ${f.from_place ?? "?"} → ${f.to_place ?? "?"}` : ""}
+                      {f.instruction_by ? ` · instruction from ${f.instruction_by}` : ""}
+                    </span>
+                    {f.job_file && <File name={f.job_file} />}
+                  </td>
+                  <td className={`${td} whitespace-nowrap text-xs text-slate-500`}>
+                    {formatDate(f.date)}
+                    {f.slot !== "day" ? ` · ${f.slot}` : ""}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Section>
 
         <Section id="unauthorised" title="Unauthorised" tone="red" help="A job started with no allocation for the truck that day. A truck still out on an earlier allocation is not counted." count={d.unauthorised.length}>
           <table className="w-full text-sm">

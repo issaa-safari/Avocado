@@ -58,7 +58,7 @@ export function SavedView(props: Props) {
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const name = (list: { id: string; label: string }[], id: string | null) => (id ? list.find((o) => o.id === id)?.label : undefined);
-  const title = (j: JobDraft) => name(master.clients, j.client_id) ?? name(master.jobTypes, j.job_type_id) ?? "Job";
+  const title = (j: JobDraft) => name(master.clients, j.client_id) ?? (j.details?.client_unknown ? "Client not known" : undefined) ?? name(master.jobTypes, j.job_type_id) ?? "Job";
   const trucks = jobs.reduce((n, j) => n + j.trucks.length, 0);
 
   // changes made after the PDF was last shared
@@ -164,6 +164,14 @@ export function SavedView(props: Props) {
                       .join(" · ")}
                   </p>
                   {j.note && <p className="text-sm text-slate-600">Note: {j.note}</p>}
+                  {!!j.details?.site_ids.length && (
+                    <p className="text-sm text-slate-600">
+                      Site{j.details.site_ids.length === 1 ? "" : "s"}: {j.details.site_ids.map((s) => master.sites?.find((x) => x.id === s)?.label ?? `Site ${s}`).join(", ")}
+                    </p>
+                  )}
+                  {j.details?.client_unknown && !j.client_id && (
+                    <p className="text-sm font-medium text-amber-800">Client not known · instruction from {j.details.instruction_by}</p>
+                  )}
                 </div>
                 <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-900">{status ?? "No status"}</span>
               </div>
@@ -214,6 +222,9 @@ export function SavedView(props: Props) {
                         <JobFilePicker
                           lineId={l.id}
                           value={props.jobFiles?.[l.id] ?? null}
+                          state={props.jobFileStates?.[l.id] ?? null}
+                          clientId={j.client_id}
+                          clientName={name(master.clients, j.client_id)}
                           plate={name(master.trucks, l.truck_id) ?? "truck"}
                           canEdit={!!props.canJobFile}
                           othersOnJob={j.trucks.filter((x) => x.id && x.id !== l.id).length}
