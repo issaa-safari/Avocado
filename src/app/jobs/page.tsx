@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { after } from "next/server";
 import type { ReactNode } from "react";
 import { AppHeader } from "@/components/app-header";
 import { requirePerm } from "@/lib/auth";
@@ -7,6 +8,7 @@ import { addDays, formatDate, todayISO } from "@/lib/dates";
 import { hoursText, shortTime, siteName } from "@/lib/gps";
 import { jobControlData } from "@/lib/job-control-data";
 import { jobTotals } from "@/lib/job-lines";
+import { saveCount } from "@/lib/job-control-count";
 import { JobTotalsCard } from "@/components/job-totals-card";
 import { JOB_CONTROL } from "@/lib/job-control-settings";
 import { COUNTED_SECTIONS, type ActiveFile, type UnbilledGroup } from "@/lib/job-control";
@@ -128,6 +130,8 @@ export default async function JobsPage() {
   const profile = await requirePerm("job_control");
   const supabase = await createClient();
   const [d, totals] = await Promise.all([jobControlData(supabase), jobTotals(supabase)]);
+  // the Home badge shows this same count (saved after the page is sent)
+  after(() => saveCount(supabase, d));
   const s = JOB_CONTROL;
   const red = d.noJobFile.filter((x) => x.level === "red").length;
   // Stage 2: what the allocation flagged the same day (no Job File yet, not sure, client not known, owner not mapped)
