@@ -6,6 +6,8 @@ import { requirePerm } from "@/lib/auth";
 import { addDays, formatDate, todayISO } from "@/lib/dates";
 import { hoursText, shortTime, siteName } from "@/lib/gps";
 import { jobControlData } from "@/lib/job-control-data";
+import { jobTotals } from "@/lib/job-lines";
+import { JobTotalsCard } from "@/components/job-totals-card";
 import { JOB_CONTROL } from "@/lib/job-control-settings";
 import { COUNTED_SECTIONS, type ActiveFile, type UnbilledGroup } from "@/lib/job-control";
 import { createClient } from "@/lib/supabase/server";
@@ -125,7 +127,7 @@ type AllocationFlag = {
 export default async function JobsPage() {
   const profile = await requirePerm("job_control");
   const supabase = await createClient();
-  const d = await jobControlData(supabase);
+  const [d, totals] = await Promise.all([jobControlData(supabase), jobTotals(supabase)]);
   const s = JOB_CONTROL;
   const red = d.noJobFile.filter((x) => x.level === "red").length;
   // Stage 2: what the allocation flagged the same day (no Job File yet, not sure, client not known, owner not mapped)
@@ -140,6 +142,7 @@ export default async function JobsPage() {
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-xl font-bold">Job control</h1>
           <span className="flex flex-wrap justify-end gap-x-3 text-sm">
+            <Link href="/jobs/lines" className="text-brand-700 underline" data-testid="lines-link">Jobs</Link>
             <Link href="/jobs/owners" className="text-brand-700 underline" data-testid="owners-link">Cargo owners</Link>
             <Link href="/jobs/match" className="text-brand-700 underline" data-testid="match-link">Match Ethos</Link>
             <Link href="/jobs/matching" className="text-brand-700 underline" data-testid="matching-link">Ethos matching (preview)</Link>
@@ -160,6 +163,7 @@ export default async function JobsPage() {
           A job starts when a truck leaves the yard and reaches a customer, loading site or border, stops {s.stopMinutes} min outside known
           sites, or drives {s.startKm} km. Jobs from the last {s.showDays} days.
         </p>
+        <JobTotalsCard totals={totals} />
 
         <p className="mt-3 text-sm font-semibold" data-testid="to-check">
           {d.count ? `${d.count} to check` : "Nothing to check ✓"}

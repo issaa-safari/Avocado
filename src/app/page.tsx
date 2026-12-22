@@ -3,6 +3,8 @@ import { AppHeader } from "@/components/app-header";
 import { accessLabel, requireProfile } from "@/lib/auth";
 import { formatDate, todayISO } from "@/lib/dates";
 import { jobControlData } from "@/lib/job-control-data";
+import { jobTotals } from "@/lib/job-lines";
+import { JobTotalsCard } from "@/components/job-totals-card";
 import { LISTS } from "@/lib/master";
 import { can, myBases, type Permission } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
@@ -42,7 +44,9 @@ export default async function Home({ searchParams }: PageProps<"/">) {
   const isAdmin = can(profile, "users", "master_data");
   const toCheck = can(profile, "master_data") ? await reviewCount(supabase) : 0;
   // Job control alerts are in the app only, for people with job_control
-  const jobAlerts = can(profile, "job_control") ? (await jobControlData(supabase).catch(() => null))?.count ?? null : null;
+  const [jobAlerts, totals] = can(profile, "job_control")
+    ? await Promise.all([jobControlData(supabase).then((d) => d.count).catch(() => null), jobTotals(supabase)])
+    : [null, null];
 
   return (
     <>
@@ -98,6 +102,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
             <p className="text-sm text-slate-600">Job Files, unauthorised jobs, delivery notes and invoicing from Ethos</p>
           </Link>
         )}
+        {can(profile, "job_control") && <JobTotalsCard totals={totals} compact />}
 
         <div className="mt-6 grid gap-3 sm:grid-cols-2">
           {tiles.map((t) =>
