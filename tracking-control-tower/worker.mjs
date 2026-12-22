@@ -1,5 +1,6 @@
+import {buildSnapshot} from './snapshot.mjs';
 const headers = {
-  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://radftqkhpwxsnyspapfd.supabase.co; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://radftqkhpwxsnyspapfd.supabase.co; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
   "X-Frame-Options": "DENY",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
@@ -16,7 +17,8 @@ function secure(response) {
 export default {
   async fetch(request, env) {
     if (!['GET','HEAD'].includes(request.method)) return secure(new Response("Method not allowed",{status:405,headers:{Allow:"GET, HEAD"}}));
-    if (new URL(request.url).pathname === '/health') return secure(new Response(request.method==='HEAD'?null:JSON.stringify({status:"ok",service:"autotrucks-tracking",release:"2026-12-22"}),{headers:{"Content-Type":"application/json"}}));
+    if (new URL(request.url).pathname === '/health') return secure(new Response(request.method==='HEAD'?null:JSON.stringify({status:"ok",service:"autotrucks-tracking-test",release:"v2-phase1"}),{headers:{"Content-Type":"application/json"}}));
+    if (new URL(request.url).pathname === "/api/snapshot") return secure(await buildSnapshot(request));
     return secure(await env.ASSETS.fetch(request));
   }
 };

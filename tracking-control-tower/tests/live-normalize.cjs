@@ -1,3 +1,6 @@
 const fs=require('fs'),vm=require('vm');
-const test=fs.readFileSync('tests/normalize-check.txt','utf8');
-vm.runInThisContext(fs.readFileSync('public/live-data.js','utf8')+'\n'+test);
+const ctx=vm.createContext({console,Date,Intl,URL,URLSearchParams,Map,Set});
+vm.runInContext(fs.readFileSync('public/live-data.js','utf8'),ctx);
+let engine=fs.readFileSync('engine.mjs','utf8');engine=engine.slice(engine.indexOf('function geoDistance')).replace('export function liveNormalize','function liveNormalize');
+vm.runInContext(engine,ctx);
+vm.runInContext(fs.readFileSync('tests/normalize-check.txt','utf8'),ctx);

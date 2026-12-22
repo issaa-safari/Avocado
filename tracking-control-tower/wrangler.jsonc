@@ -1,10 +1,10 @@
 {
-  "name": "autotrucks-tracking",
+  "name": "autotrucks-tracking-test",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-22",
   "workers_dev": false,
   "preview_urls": false,
   "assets": {"directory":"./public","binding":"ASSETS","run_worker_first":true},
-  "routes":[{"pattern":"tracking.autotrucks.co.ke","custom_domain":true}],
+  "routes":[{"pattern":"tracking-test.autotrucks.co.ke","custom_domain":true}],
   "observability":{"enabled":true,"head_sampling_rate":0.05}
 }

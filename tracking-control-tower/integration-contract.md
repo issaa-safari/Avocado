@@ -1,9 +1,9 @@
-# Auto Trucks Tracking Control Tower — production read-only release
-
-Production viewer uses the existing Auto Trucks login and Supabase Auto Data API.
-- GPS: synchronized Wialon/SafeTrac tables; latest fix, trips, geofences, site visits and recorded stops. GPS age >15 minutes is flagged stale. Customer dwell requires a recent fix inside a customer geofence and a matching open visit. Unverified arrival is not zero delay.
-- Jobs: current allocation lines and existing dispatch statuses; no fabricated dispatch timestamps.
-- Ethos: real delivery trips, delivery notes and allocation links. Job Control permission required. Same truck/day evidence is a candidate only. GPS-only records require investigation, not an assertion of failed delivery.
-- Existing active Dashboard permission required. Existing RLS applies. Each viewer uses their own login and JWT; no service-role credentials, source credentials, data snapshot or password stored.
-- Browser requests use Supabase Auth token endpoint and authenticated GET/SELECT only. Data remains in memory; signing out clears the display. GPS refreshes every 60 seconds while open, other data approximately every 5 minutes.
-- Production and test interface are isolated deployments; both may read the same authorized synchronized records. No database schema, existing ops worker, provider jobs, previous DNS records or production integrations are modified.
+# Auto Trucks Control Tower 2.0 — Phase 1 testing
+- Independent Cloudflare Worker autotrucks-tracking-test / tracking-test.autotrucks.co.ke. Production Worker and ops routes are not changed.
+- Current Auto Trucks email/phone credentials authenticate with the existing Supabase Auth system. A bearer token is validated by the Worker via Auth, with active Dashboard permission required; Ethos data requires Job Control. Supabase enforces underlying RLS using the viewer JWT.
+- The Worker performs fixed, bounded, GET-only Data API queries; no service-role key, provider tokens or persisted data. No user-supplied queries, schema migrations, or source updates. Every snapshot and asset uses no-store. Client session in memory only.
+- GPS fixes: missing tracker link, no fix, stale (>15m), offline (>=24h), or recent. Operational motion only from recent position. Customer SLA required, unresolved mappings cannot create verified delay values.
+- GPS movements under 2 km are separately classified (review threshold, not proof of yard activity). Same truck/day candidate never equals confirmed trip. ERP records use submitted non-return note and existing confirmed allocation link, not billing status as physical delivery proof. Offloading, shift reports, and ERP evidence remain distinct.
+- Snapshot period is seven EAT calendar days; refresh every 120s. Existing source sync cadence is unchanged. Source errors fail closed or retain last successful snapshot with a warning.
+- Testing reads the authorized existing production synchronization data rather than a new database. Use synthetic data for mutation tests. No write permissions are granted by this release.
+- Next acceptance: test with a real authorized tracking-team account, verify registered fleet mappings, role scope, source entity coverage and ERP business status semantics, then approve production promotion.

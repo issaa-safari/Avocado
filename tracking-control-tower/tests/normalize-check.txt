@@ -9,16 +9,22 @@ jobs:[{id:'J',date:'2026-12-22',client_id:'CL',status_id:'A1'}],allocations:[{id
 positions:[{truck_id:'A',at:stamp,lat:-1.2,lon:36.8,speed:0},{truck_id:'B',at:stamp,lat:-1.2,lon:36.8,speed:0},{truck_id:'C',at:'2026-12-21T10:00:00Z',lat:-1.2,lon:36.8,speed:0}],
 geofences:[{wialon_id:1,name:'Customer geofence',site_type:'customer',shape:'circle',lat:-1.2,lon:36.8,radius_m:100}],
 clientGeofences:[{client_id:'CL',wialon_geofence_id:1,free_hours:2}],visits:[{id:'V',truck_id:'A',geofence_id:1,ongoing:true,arrived_at:'2026-12-22T11:00:00Z',geofence_name:'Customer geofence'}],
-stops:[],gpsTrips:[{truck_id:'A',started_at:'2026-12-22T10:00:00Z',ended_at:'2026-12-22T11:00:00Z',km:22},{truck_id:'B',started_at:'2026-12-22T09:00:00Z',ended_at:'2026-12-22T10:00:00Z',km:42}],
-notes:[{name:'DN',status:'Completed',docstatus:1,is_return:false,posting_date:'2026-12-22',truck_id:'A',customer_name:'Test Customer'}],orders:[],erpTrips:[{name:'DT',status:'Scheduled',docstatus:1,dn_name:'DN',truck_id:'A',departure_time:'2026-12-22T10:15:00Z'}],links:[{kind:'note',ethos_name:'DN',line_id:'AL',state:'confirmed',level:'sure'}],
+stops:[],gpsTrips:[{truck_id:'A',started_at:'2026-12-22T10:00:00Z',ended_at:'2026-12-22T11:00:00Z',km:22},{truck_id:'B',started_at:'2026-12-22T09:00:00Z',ended_at:'2026-12-22T10:00:00Z',km:1.3}],
+notes:[{name:'DN',status:'To Bill',docstatus:1,is_return:false,posting_date:'2026-12-22',truck_id:'A',customer_name:'Test Customer'}],orders:[],erpTrips:[{name:'DT',status:'Scheduled',docstatus:1,dn_name:'DN',truck_id:'A',departure_time:'2026-12-22T10:15:00Z'}],links:[{kind:'note',ethos_name:'DN',line_id:'AL',state:'confirmed',level:'sure'},{kind:'trip',ethos_name:'DT',line_id:'AL',truck_id:'A',state:'confirmed',level:'sure'}],steps:[{line_id:'AL',truck_id:'A',step:'offloaded',at:stamp,source:'staff'}],shiftLines:[{allocation_truck_id:'AL',truck_id:'A',trips:1,on_road:false}],
 ethosAllowed:true,gpsSync:{ok:true,at:stamp},ethosSync:{ok:true,at:stamp},startDay:'2026-12-16'};
 const snapshot=liveNormalize(raw,now);
 if(snapshot.trucks.length!==4||snapshot.trucks[0].status!=='At customer'||snapshot.trucks[0].sla!==2||snapshot.trucks[0].dwell<3)throw Error('Customer dwell mapping failed');
 if(snapshot.trucks[1].dwell!==null||snapshot.trucks[1].status!=='At customer')throw Error('Unknown arrival misclassified');
-if(snapshot.trucks[2].status!=='Offline'||snapshot.trucks[3].status!=='Offline')throw Error('Stale/no GPS not offline');
+if(snapshot.trucks[2].status!=='Offline'||snapshot.trucks[3].status!=='No GPS fix')throw Error('Stale/no GPS not offline');
 if(snapshot.jobs[0].deliveryEvidence!=='Confirmed link')throw Error('ERP evidence failed');
-if(snapshot.trips[0].status!=='ERP candidate'||snapshot.trips[1].status!=='GPS only · review')throw Error('Trip reconciliation failed');
-if(snapshot.completedNotes.length!==1||snapshot.events.length!==1)throw Error('Completed note/event mapping failed');
+if(snapshot.trips[0].status!=='ERP candidate'||snapshot.trips[1].status!=='Short GPS movement')throw Error('Trip reconciliation failed');
+if(snapshot.submittedNotes.length!==1||snapshot.events.length!==1)throw Error('Submitted note/event mapping failed');
+if(snapshot.evidence[0].status!=='Corroborated evidence'||snapshot.evidence[0].confirmedTripCount!==1||snapshot.evidence[0].reportedTrips!==1)throw Error('Evidence separation failed');
+if(snapshot.submittedNotes[0].status!=='To Bill')throw Error('Billing status lost');
+const unmapped=liveNormalize({...raw,clientGeofences:[]},now);if(unmapped.trucks[0].sla!==null||unmapped.qualityGeofences[0].mapping!=='Unmapped')throw Error('Unverified SLA not preserved');
+const ambiguous=liveNormalize({...raw,clientGeofences:[...raw.clientGeofences,{client_id:'OTHER',wialon_geofence_id:1}]},now);if(ambiguous.trucks[0].sla!==null||ambiguous.qualityGeofences[0].mapping!=='Ambiguous')throw Error('Ambiguous mapping not preserved');
+const stale=liveNormalize({...raw,ethosSync:{ok:false,at:stamp}},now);if(stale.trips[0].status!=='ERP stale · unverified')throw Error('Stale ERP should suppress candidates');
+const unlinked=liveNormalize({...raw,trucks:raw.trucks.map((t,i)=>i===0?{...t,wialon_unit_id:null}:t)},now);if(unlinked.trucks[0].status!=='No tracker link')throw Error('Unlinked tracker state failed');
 if(liveNormalize({...raw,ethosAllowed:false},now).trips[0].status!=='ERP restricted')throw Error('Permission state failed');
 if(liveEmail('0712345678')!=='254712345678@phone.ops.autotrucks.co.ke')throw Error('Phone alias failed');
 if(!geoContains({shape:'polygon',points:[[-1,36],[-1,37],[-2,37],[-2,36]]},-1.5,36.5))throw Error('Polygon failed');
