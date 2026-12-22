@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/env";
 
 // /r/<id>: shared report PDFs (7-day links for WhatsApp)
-const PUBLIC_PATHS = ["/login", "/manifest.webmanifest", "/sw.js", "/offline", "/r"];
+// /.well-known/assetlinks.json: Android checks it (logged out) to trust the staff app (android/)
+const PUBLIC_PATHS = ["/login", "/manifest.webmanifest", "/sw.js", "/offline", "/r", "/.well-known/assetlinks.json"];
 
 /** Refreshes the Supabase session cookie on every request and sends logged-out users to /login. */
 export async function updateSession(request: NextRequest) {
