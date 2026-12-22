@@ -1,0 +1,39 @@
+plugins { id "com.android.application" }
+
+// The signing key is never committed. See android/README.md.
+def keystore = System.getenv("ANDROID_KEYSTORE")
+
+android {
+    namespace = "ke.co.autotrucks.ops"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "ke.co.autotrucks.ops"
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 1 // raise by 1 for every APK handed to staff
+        versionName = "1.0"
+    }
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile = file(keystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = "autotrucks-ops"
+                keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt")
+            if (keystore) signingConfig = signingConfigs.release
+        }
+    }
+}
+
+dependencies {
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.8.0"
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Auto Trucks Ops</string>
+    <string name="launcher_name">AT Ops</string>
+    <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://ops.autotrucks.co.ke\"}}]</string>
+    <color name="brand">#1e40af</color>
+    <color name="background">#f8fafc</color>
+    <style name="Theme.Launch" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+    </style>
+</resources>

@@ -2,6 +2,12 @@
 
 All notable changes to ops.autotrucks.co.ke. Dates are dd/mm/yyyy.
 
+## Android app (22/12/2026, on the branch, not live yet)
+
+### Added
+- `android/`: an APK staff can install without the Play Store. It opens ops.autotrucks.co.ke full screen.
+- `/.well-known/assetlinks.json` (public): lets Android trust the app and hide the address bar.
+
 ## Geofence gaps (17/12/2026)
 
 ### Added

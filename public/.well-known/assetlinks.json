@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ke.co.autotrucks.ops",
+      "sha256_cert_fingerprints": ["11:5B:CB:42:C6:C7:0D:C5:91:E9:01:1B:B7:2B:95:40:EA:AB:C1:9E:A4:FB:36:A3:F8:A1:EC:8C:E9:C9:59:39"]
+    }
+  }
+]
