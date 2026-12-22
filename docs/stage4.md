@@ -1,6 +1,6 @@
-# Stage 4: one line per job (built 22/12/2026, NOT released)
+# Stage 4: one line per job (built and released 22/12/2026)
 
-Branch `claude/stage-4`. Nothing applied to production yet.
+Released to production 22/12: migration `job_lines`, then app b381be9 (no backup, by choice).
 
 ## What changed
 - **Migration `20261228000100_job_lines.sql`**: read functions only. No new tables, no data written, no triggers, no cron.
@@ -50,3 +50,13 @@ No Edge Functions or cron change.
 ## Rollback
 `supabase/rollback/stage4-job-lines/rollback.sql` (drops the 4 functions). App: revert the Stage 4 commit.
 The app shows "Job totals could not be loaded" instead of breaking if the functions are missing.
+
+## Live check (22/12, view only, 320 px)
+- Home, Job control and Jobs agree: 31 jobs, 24 to match, 0 ready, 5 open, 2 invoiced. Pages load in 2–3 s.
+- All tabs: no sideways scroll, no console errors; an opened job lists its items.
+- Not logged in: the totals function is refused (401). Allocation lines with a Job File: 261 (unchanged).
+- Live screenshots were kept out of Git (they show client names and invoice numbers).
+
+## Open question
+"Ready to bill" counts a job only when the whole job is clean (0 today). Whether ready notes of a partly matched job
+should be billable earlier is still to be decided.
