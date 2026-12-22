@@ -37,7 +37,7 @@ async function trips(date: string, truck: string, lineId: string, n: number) {
   await pool.query(`insert into public.trip_lines (shift_report_id, truck_id, allocation_truck_id, trips) values ($1, $2, $3, $4)`, [sr, truck, lineId, n]);
 }
 const lines = async (who = jc) =>
-  as(who, async (c) => Object.fromEntries((await c.query(`select * from public.job_lines($1, $2)`, [FROM, TO])).rows.map((r) => [r.key, r])));
+  as(who, async (c) => Object.fromEntries((await c.query(`select * from public.job_lines($1, $2)`, [FROM, TO])).rows.map((r) => [r.key, r])) as Record<string, Record<string, number | string | null>>);
 const totals = async (who = jc) => as(who, async (c) => (await c.query(`select public.job_control_totals($1, $2) t`, [FROM, TO])).rows[0].t);
 const detail = async (key: string) =>
   as(jc, async (c) => (await c.query(`select kind, d::text, plate, name, level, why, trips, billed, ready, to_check from public.job_line_detail($1, $2, $3)`, [key, FROM, TO])).rows);
@@ -167,7 +167,7 @@ describe("totals agree", () => {
     const n = (s: string) => all.filter((j) => j.state === s).length;
     expect(t).toMatchObject({ jobs: all.length, to_match: n("to_match"), ready: n("ready"), invoiced: n("invoiced"), open: n("open") });
     expect(t.to_match + t.ready + t.invoiced + t.open).toBe(t.jobs);
-    expect(Number(t.notes_ready)).toBe(all.reduce((s, j) => s + j.notes_ready, 0));
+    expect(Number(t.notes_ready)).toBe(all.reduce((s, j) => s + Number(j.notes_ready), 0));
     expect(await totals()).toEqual(t);
   });
 });
