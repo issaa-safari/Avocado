@@ -1,6 +1,6 @@
 # Stage 3: matching Ethos to truck-days, in the database
 
-Built 21/12/2026. Local tests passed. **Not released.**
+Built 21/12/2026. **Released 22/12/2026** (migration `ethos_matching`, first full run, app 16e45f5; no backup, as decided).
 
 ## What it does
 Every Ethos delivery note gets one **link** to a truck-day-job (one truck, one date, one allocation job), with a level,
@@ -103,3 +103,13 @@ Then redeploy the previous app commit.
 - The page on production data (local has almost no allocations; used demo data).
 - The time of the full run including GPS and writes on production (compute alone: 9.3 s).
 - Notes with several possible lines where exactly one agrees: none in 08–17/12 to look at.
+
+## Live check (22/12/2026, view only, as Issa, 320 px)
+- First full run: 3,341 records (1,906 notes, 1,435 trips) in the last 60 days; 0 Job Files changed on allocations (261 before and after);
+  0 audit-log rows added; cron jobs `ethos-match` and `ethos-match-night` scheduled.
+- 08/12–17/12 notes: SURE 74 (the same 74), SUGGESTED 52 (the 44 of the dry run + 8 notes copied from Ethos after it,
+  MAT-DN-2026-08677…08685), CHECK 50, no allocation 30, cancelled 1.
+- Page totals 08/12–17/12: To check 55 (50 CHECK + 5 SURE with GPS disagrees), Suggested 52, Moved with no note 133,
+  Ready to bill 69. Every tab loads in about 2 s, no sideways scrolling, no page errors. Screenshots in `docs/screens/stage3-live`.
+- Not signed in: the list function answers 401 and the table "permission denied".
+- Nothing was confirmed or rejected on production.
