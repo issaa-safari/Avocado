@@ -1,0 +1,83 @@
+export const NO_FILE='__NO_FILE__';
+export const SHIFTS=['1st','2nd','3rd'];
+export const SLOTS=['day',...SHIFTS];
+const key=()=>crypto.randomUUID();
+export const newLine=()=>({key:key(),truck_id:'',driver_id:'',trailer_id:'',remarks:'',truck_status_id:'',file:''});
+export const newJob=()=>({key:key(),job_type_id:'',client_id:'',cargo_type_id:'',from_place_id:'',to_place_id:'',status_id:'',vessel:'',note:'',file:'',trucks:[newLine()]});
+export function groupsFrom(data,date,base,slot){
+ return data.jobs.filter(j=>j.date===date&&j.base_id===base&&j.slot===slot&&!['Cancelled','Replaced'].includes(data.statuses.find(s=>s.id===j.status_id)?.name)).map(j=>{
+  const trucks=data.lines.filter(x=>x.job_id===j.id&&x.status==='active').map(x=>({...x,key:x.id,file:x.job_file||(x.job_file_state==='none_yet'?NO_FILE:''),originalFile:x.job_file||(x.job_file_state==='none_yet'?NO_FILE:'')}));
+  return {...j,key:j.id,originalClient:j.client_id,file:trucks.length&&trucks.every(t=>t.file===trucks[0].file)?trucks[0].file:'',trucks};
+ });
+}
+export function copyGroups(groups){return groups.map(j=>({...structuredClone(j),key:key(),id:undefined,originalClient:undefined,file:'',trucks:j.trucks.map(t=>({...structuredClone(t),key:key(),id:undefined,file:'',originalFile:undefined}))}))}
+export function effectiveSlot(groups,shift){
+ if(shift==='Day')return 'day';const have=new Set(groups.map(j=>j.slot));
+ if(have.has(shift))return shift;if(have.has('day'))return 'day';
+ return SHIFTS.filter(s=>have.has(s)&&SHIFTS.indexOf(s)<SHIFTS.indexOf(shift)).at(-1)||'day';
+}
+export function validateAllocation(groups,data,slot){
+ const errs=[],truckMap=new Map(),driver=new Map(),trailer=new Map();
+ const validFile=(j,t)=>{
+  const f=t.file||j.file;
+  if(!f)return false;if(f===NO_FILE)return true;
+  if(j.originalClient===j.client_id&&f===t.originalFile)return true;
+  return data.files.some(o=>o.clientId===j.client_id&&o.name===f);
+ };
+ const others=data.lines.filter(t=>t.date===data.date&&t.status==='active'&&!(t.slot===slot&&t.base_id===data.base)&&!['Cancelled','Replaced'].includes(data.statuses.find(s=>s.id===data.jobs.find(j=>j.id===t.job_id)?.status_id)?.name));
+ for(const j of groups){
+  if(!j.job_type_id)errs.push('Choose a job type.');
+  if(!j.trucks.length)errs.push('Every job needs at least one truck.');
+  for(const t of j.trucks){
+   if(!t.truck_id){errs.push('Select a truck for each allocation line.');continue}
+   const plate=data.trucks.find(k=>k.id===t.truck_id)?.plate||t.truck_id;
+   if(truckMap.has(t.truck_id))errs.push(plate+' has been allocated twice in this slot.');
+   truckMap.set(t.truck_id,true);
+   if(others.some(x=>x.truck_id===t.truck_id&&x.base_id!==data.base))errs.push(plate+' already allocated at another base. Resolve the existing allocation before saving.');
+   for(const [field,map,label] of [['driver_id',driver,'Driver'],['trailer_id',trailer,'Trailer']]){
+    const value=t[field];if(!value)continue;
+    if(map.has(value)&&map.get(value)!==t.truck_id||others.some(x=>x[field]===value&&x.truck_id!==t.truck_id))errs.push(label+' is already assigned to another truck: '+plate+'.');
+    map.set(value,t.truck_id);
+   }
+   if(!validFile(j,t))errs.push(plate+': choose an eligible job file or explicitly select No job file created.');
+  }
+ }
+ return [...new Set(errs)];
+}
+export const shiftKey=(date,shift)=>Math.round(Date.parse(date+'T00:00:00Z')/86400000)*10+({Day:1,'1st':1,'2nd':2,'3rd':3,Night:3}[shift]||0);
+export function shiftExpected(groups,data,shift){
+ const slot=effectiveSlot(groups,shift);
+ const base=data.bases.find(b=>b.id===data.base);
+ return {slot,rows:groups.filter(j=>j.slot===slot&&(!base.has_shifts||data.types.find(t=>t.id===j.job_type_id)?.is_shunting)).flatMap(j=>j.trucks.filter(x=>x.truck_id).map(t=>({...t,job:j})))};
+}
+export function isCarry(l,date,shift){
+ if(!l.started_date)return false;const start=shiftKey(l.started_date,l.started_shift),here=shiftKey(date,shift);
+ return start<here&&(!l.arrived_at||shiftKey(l.date,l.shift)>here);
+}
+export function existingTrip(l){
+ return {key:l.id||key(),mode:l.on_road?'road':l.nil_reason?'nil':'worked',trips:l.on_road?(l.road_trips??0):(l.trips??0),units:l.on_road?l.road_units:l.units,unit_type:l.unit_type||'',container_no:l.container_no||'',dn_or_gate_pass:l.dn_or_gate_pass||'',weight_t:l.on_road?l.road_weight_t:l.weight_t,remarks:l.remarks||'',nil_reason:l.nil_reason||''};
+}
+export function blankTrip(unit=''){return {key:key(),mode:'worked',trips:'',units:'',unit_type:unit||'',container_no:'',dn_or_gate_pass:'',weight_t:'',remarks:'',nil_reason:''}}
+export function normalizeTrip(r){
+ const n=v=>v===''||v==null?null:Number(v);let trips=n(r.trips),units=n(r.units),weight=n(r.weight_t);
+ if(r.mode==='nil')return {...r,trips:0,units:null,weight_t:null,container_no:'',dn_or_gate_pass:''};
+ if(r.unit_type==='containers'){trips=units??trips;units=trips}
+ if(r.unit_type==='bags'&&trips==null&&units>0)trips=Math.max(1,Math.round(units/600));
+ return {...r,trips,units,weight_t:weight};
+}
+export function validateTrips(rows,all,truckId){
+ const errors=[],dn=new Set();
+ if(!rows.length)errors.push('Enter a trip, a NIL reason, or mark Still on the road.');
+ if(rows.some(x=>x.mode==='nil')&&rows.length!==1)errors.push('A NIL report cannot be combined with trip rows.');
+ for(const raw of rows){const r=normalizeTrip(raw);
+  if(r.mode==='nil'){if(!r.nil_reason)errors.push('Choose a NIL reason.');if(r.nil_reason==='other'&&!r.remarks.trim())errors.push('Enter the other NIL reason.');continue}
+  if(!Number.isInteger(r.trips)||r.trips<=0)errors.push('Trips must be a positive whole number.');
+  if(r.units!==null&&(!Number.isFinite(r.units)||r.units<0))errors.push('Units must be non-negative.');
+  if(r.weight_t!==null&&(!Number.isFinite(r.weight_t)||r.weight_t<0))errors.push('Weight must be non-negative.');
+  const ref=r.dn_or_gate_pass.trim().toUpperCase();
+  if(ref&&(dn.has(ref)||Object.entries(all).some(([id,rs])=>id!==truckId&&rs.some(x=>x.dn_or_gate_pass.trim().toUpperCase()===ref))))errors.push('Duplicate DN / gate pass: '+ref);
+  dn.add(ref);
+ }
+ return [...new Set(errors)];
+}
+export const counts=(lines)=>lines.map(normalizeTrip).reduce((a,r)=>({trips:a.trips+(r.mode==='worked'?(r.trips||0):0),weight:a.weight+(r.mode==='worked'?(r.weight_t||0):0),road:a.road+(r.mode==='road'?1:0),nil:a.nil+(r.mode==='nil'?1:0)}),{trips:0,weight:0,road:0,nil:0});
