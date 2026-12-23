@@ -47,8 +47,9 @@ const one = <T,>(x: T | T[] | null | undefined): T | null => (Array.isArray(x) ?
 /** Customer visits that arrived in [from, to] (dates, Nairobi), with each client's free hours. */
 export async function waitingRows(
   supabase: Supabase,
-  opts: { from: string; to: string; base?: string | null; clientId?: string | null; onlyOver?: boolean },
+  opts: { from: string; to: string; base?: string | null; bases?: string[]; clientId?: string | null; onlyOver?: boolean },
 ): Promise<WaitingRow[]> {
+  if (opts.bases && !opts.bases.length) return [];
   let q = supabase
     .from("client_site_visits")
     .select("id, plate, base_id, geofence_name, client_id, client_name, free_hours, arrived_at, left_at, hours, ongoing")
@@ -57,6 +58,7 @@ export async function waitingRows(
     .lte("arrived_date", opts.to)
     .order("arrived_at");
   if (opts.base) q = q.eq("base_id", opts.base);
+  if (opts.bases) q = q.in("base_id", opts.bases);
   if (opts.clientId) q = q.eq("client_id", opts.clientId);
   const { data } = await q;
   const rows = (data ?? []).map((v) => {

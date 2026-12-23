@@ -14,6 +14,7 @@ export const PERMISSIONS = [
   "users",
   "any_date",
   "job_control",
+  "tracking",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const isPermission = (p: unknown): p is Permission => typeof p === "string" && (PERMISSIONS as readonly string[]).includes(p);
@@ -56,6 +57,16 @@ export const PERMISSION_GROUPS: { title: string; items: { key: Permission; label
     ],
   },
   {
+    title: "Tracking",
+    items: [
+      {
+        key: "tracking",
+        label: "Tracking workspace",
+        help: "View fleet GPS freshness, customer waiting-time exceptions and trucks inactive for over 28 hours.",
+      },
+    ],
+  },
+  {
     title: "Dates",
     items: [
       {
@@ -87,10 +98,10 @@ export const isPreset = (p: unknown): p is Preset => typeof p === "string" && p 
 
 /** The preset these permissions match exactly, or null (custom). */
 export function matchingPreset(permissions: readonly string[], allBases: boolean): Preset | null {
-  // job_control is never part of a preset: an admin who also has it is still "Admin"
-  const have = permissions.filter((p) => p !== "job_control").sort().join(",");
+  // Job control is separate; tracking is optional for existing users and does not change their preset.
+  const have = permissions.filter((p) => p !== "job_control" && p !== "tracking").sort().join(",");
   for (const [k, v] of Object.entries(PRESETS)) {
-    if ([...v.permissions].sort().join(",") === have && (v.allBases === allBases || !v.allBases)) return k as Preset;
+    if (v.permissions.filter((p) => p !== "tracking").sort().join(",") === have && (v.allBases === allBases || !v.allBases)) return k as Preset;
   }
   return null;
 }
