@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {NO_FILE,groupsFrom,copyGroups,effectiveSlot,validateAllocation,shiftExpected,isCarry,normalizeTrip,validateTrips,counts} from '../public/dispatch-model.mjs';
+import {NO_FILE,groupsFrom,copyGroups,effectiveSlot,validateAllocation,matchingFiles,shiftExpected,isCarry,normalizeTrip,validateTrips,counts} from '../public/dispatch-model.mjs';
 import {selectFiles,dispatchWorkspace} from '../dispatch.mjs';
 const data={date:'2026-12-22',base:'mombasa',bases:[{id:'mombasa',has_shifts:true}],types:[{id:'s',is_shunting:true},{id:'t',is_shunting:false}],statuses:[{id:'A',name:'Allocated'}],trucks:[{id:'T',plate:'TEST-1'},{id:'U',plate:'TEST-2'}],files:[{name:'JF-1',clientId:'C'}],jobs:[{id:'J',date:'2026-12-22',base_id:'mombasa',slot:'day',job_type_id:'s',client_id:'C',status_id:'A'},{id:'J2',date:'2026-12-22',base_id:'mombasa',slot:'day',job_type_id:'t',client_id:'C',status_id:'A'}],lines:[{id:'L',job_id:'J',date:'2026-12-22',base_id:'mombasa',slot:'day',truck_id:'T',driver_id:'D',trailer_id:'X',status:'active',job_file:'JF-1'},{id:'L2',job_id:'J2',date:'2026-12-22',base_id:'mombasa',slot:'day',truck_id:'U',driver_id:'E',status:'active',job_file:null}]};
 const g=groupsFrom(data,data.date,data.base,'day');
@@ -24,8 +24,16 @@ assert.deepEqual(f.files.map(x=>[x.name,x.clientId]),[['AT-SO-2026-003','D'],['A
 assert.equal((await dispatchWorkspace(new Request('https://control.autotrucks.co.ke/api/dispatch'))).status,401);
 assert.equal((await dispatchWorkspace(new Request('https://control.autotrucks.co.ke/api/dispatch',{method:'POST'}))).status,405);
 const r=(j)=>new Response(JSON.stringify(j)),token='aaa.bbbbbbbbbbbbbbbbbbbbbbbb.ccc',id='12345678-1234-1234-1234-1234567890ab',calls=[];
-const fake=async (u,opts)=>{assert.equal(opts.method,'GET');assert.equal(opts.headers.Authorization,'Bearer '+token);let p=new URL(u).pathname;calls.push(p);if(p==='/auth/v1/user')return r({id});if(p==='/rest/v1/profiles')return r([{id,active:true,permissions:['allocation.edit','shift.enter','shift.close'],bases:['mombasa'],all_bases:false}]);if(p==='/rest/v1/rpc/ct_dispatch_job_files')return r({files:[],unresolved:0});if(p==='/rest/v1/bases')return r([{id:'mombasa',name:'Mombasa',has_shifts:true},{id:'nairobi',name:'Nairobi'}]);return r([])};
+const fake=async (u,opts)=>{assert.equal(opts.method,'GET');assert.equal(opts.headers.Authorization,'Bearer '+token);let p=new URL(u).pathname;calls.push(p);if(p==='/auth/v1/user')return r({id});if(p==='/rest/v1/profiles')return r([{id,active:true,permissions:['allocation.edit','shift.enter','shift.close'],bases:['mombasa'],all_bases:false}]);if(p==='/rest/v1/rpc/ct_dispatch_choices')return r({files:[],customers:[],consignees:[],customerSyncAt:null});if(p==='/rest/v1/bases')return r([{id:'mombasa',name:'Mombasa',has_shifts:true},{id:'nairobi',name:'Nairobi'}]);return r([])};
 const req=(base='mombasa')=>new Request('https://control.autotrucks.co.ke/api/dispatch?base='+base+'&date=2026-12-22',{headers:{Authorization:'Bearer '+token}});
 const x=await dispatchWorkspace(req(),{fetcher:fake,now:Date.parse('2026-12-22T14:00:00Z')});assert.equal(x.status,200);const body=await x.json();assert.equal(body.capabilities.allocate,true);assert.equal(body.jobFilesAuthorized,true);assert.equal(calls.some(x=>x.includes('ethos_sales_orders')),false);
 assert.equal((await dispatchWorkspace(req('nairobi'),{fetcher:fake,now:Date.parse('2026-12-22T14:00:00Z')})).status,403);
 console.log('Dispatch tests passed: client-owner job file filter, latest revision, explicit no-file selection, duplicate truck / driver rules, shift fallback, shunting, NIL, carryover, duplicate DN, base RBAC, GET-only production reads.');
+
+const exactFiles=[{name:'ONE',customerId:'A',consigneeId:'X'},{name:'TWO',customerId:'A',consigneeId:'Y'},{name:'THREE',customerId:'B',consigneeId:'X'}];
+assert.deepEqual(matchingFiles({ethos_customer:'A'},exactFiles).map(x=>x.name),['ONE','TWO']);
+assert.deepEqual(matchingFiles({ethos_consignee:' x '},exactFiles).map(x=>x.name),['ONE','THREE']);
+assert.deepEqual(matchingFiles({ethos_customer:'A',ethos_consignee:'X'},exactFiles).map(x=>x.name),['ONE']);
+assert.deepEqual(matchingFiles({ethos_customer:'B',ethos_consignee:'Y'},exactFiles),[]);
+assert.deepEqual(matchingFiles({},exactFiles),[]);
+console.log('ERP party filter tests: customer only, consignee only, both, no match, neither.');

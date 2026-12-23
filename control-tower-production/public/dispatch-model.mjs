@@ -3,30 +3,38 @@ export const SHIFTS=['1st','2nd','3rd'];
 export const SLOTS=['day',...SHIFTS];
 const key=()=>crypto.randomUUID();
 export const newLine=()=>({key:key(),truck_id:'',driver_id:'',trailer_id:'',remarks:'',truck_status_id:'',file:''});
-export const newJob=()=>({key:key(),job_type_id:'',client_id:'',cargo_type_id:'',from_place_id:'',to_place_id:'',status_id:'',vessel:'',note:'',file:'',trucks:[newLine()]});
+export const newJob=()=>({key:key(),job_type_id:'',client_id:'',ethos_customer:'',ethos_consignee:'',cargo_type_id:'',from_place_id:'',to_place_id:'',status_id:'',vessel:'',note:'',file:'',trucks:[newLine()]});
 export function groupsFrom(data,date,base,slot){
  return data.jobs.filter(j=>j.date===date&&j.base_id===base&&j.slot===slot&&!['Cancelled','Replaced'].includes(data.statuses.find(s=>s.id===j.status_id)?.name)).map(j=>{
   const trucks=data.lines.filter(x=>x.job_id===j.id&&x.status==='active').map(x=>({...x,key:x.id,file:x.job_file||(x.job_file_state==='none_yet'?NO_FILE:''),originalFile:x.job_file||(x.job_file_state==='none_yet'?NO_FILE:'')}));
-  return {...j,key:j.id,originalClient:j.client_id,file:trucks.length&&trucks.every(t=>t.file===trucks[0].file)?trucks[0].file:'',trucks};
+  return {...j,key:j.id,originalClient:j.client_id,originalCustomer:j.ethos_customer||'',originalConsignee:partyKey(j.ethos_consignee),ethos_customer:j.ethos_customer||'',ethos_consignee:partyKey(j.ethos_consignee),file:trucks.length&&trucks.every(t=>t.file===trucks[0].file)?trucks[0].file:'',trucks};
  });
 }
-export function copyGroups(groups){return groups.map(j=>({...structuredClone(j),key:key(),id:undefined,originalClient:undefined,file:'',trucks:j.trucks.map(t=>({...structuredClone(t),key:key(),id:undefined,file:'',originalFile:undefined}))}))}
+export function copyGroups(groups){return groups.map(j=>({...structuredClone(j),key:key(),id:undefined,originalClient:undefined,originalCustomer:undefined,originalConsignee:undefined,file:'',trucks:j.trucks.map(t=>({...structuredClone(t),key:key(),id:undefined,file:'',originalFile:undefined}))}))}
 export function effectiveSlot(groups,shift){
  if(shift==='Day')return 'day';const have=new Set(groups.map(j=>j.slot));
  if(have.has(shift))return shift;if(have.has('day'))return 'day';
  return SHIFTS.filter(s=>have.has(s)&&SHIFTS.indexOf(s)<SHIFTS.indexOf(shift)).at(-1)||'day';
+}
+export const partyKey=v=>String(v??'').trim().replace(/\s+/g,' ').toUpperCase();
+export function partiesUnchanged(j){return (j.ethos_customer||'')===(j.originalCustomer||'')&&partyKey(j.ethos_consignee)===(j.originalConsignee||'')&&j.originalClient===j.client_id}
+export function matchingFiles(job,files){
+ const cust=job.ethos_customer||'',con=partyKey(job.ethos_consignee);
+ if(!cust&&!con)return files.filter(o=>job.client_id&&o.clientId===job.client_id);
+ return files.filter(o=>(!cust||o.customerId===cust)&&(!con||o.consigneeId===con));
 }
 export function validateAllocation(groups,data,slot){
  const errs=[],truckMap=new Map(),driver=new Map(),trailer=new Map();
  const validFile=(j,t)=>{
   const f=t.file||j.file;
   if(!f)return false;if(f===NO_FILE)return true;
-  if(j.originalClient===j.client_id&&f===t.originalFile)return true;
-  return data.files.some(o=>o.clientId===j.client_id&&o.name===f);
+  if(partiesUnchanged(j)&&f===t.originalFile)return true;
+  return matchingFiles(j,data.files).some(o=>o.name===f);
  };
  const others=data.lines.filter(t=>t.date===data.date&&t.status==='active'&&!(t.slot===slot&&t.base_id===data.base)&&!['Cancelled','Replaced'].includes(data.statuses.find(s=>s.id===data.jobs.find(j=>j.id===t.job_id)?.status_id)?.name));
  for(const j of groups){
   if(!j.job_type_id)errs.push('Choose a job type.');
+  if(Array.isArray(data.customers)&&!j.ethos_customer&&!j.ethos_consignee&&(!j.id||j.originalCustomer||j.originalConsignee))errs.push('Choose an Ethos client or consignee.');
   if(!j.trucks.length)errs.push('Every job needs at least one truck.');
   for(const t of j.trucks){
    if(!t.truck_id){errs.push('Select a truck for each allocation line.');continue}

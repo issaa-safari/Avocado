@@ -69,7 +69,7 @@ export async function dispatchWorkspace(req,{fetcher=fetch,now=Date.now()}={}){
    types:read('job_types','id,name,is_shunting,active',{active:'eq.true',order:'sort_order.asc'}),
    cargo:read('cargo_types','id,name,default_unit_type,active',{active:'eq.true',order:'sort_order.asc'}),
    statuses:read('statuses','id,name,is_final,system_only,active',{active:'eq.true',order:'sort_order.asc'}),
-   jobs:read('allocation_jobs','id,date,base_id,slot,job_type_id,client_id,vessel,cargo_type_id,from_place_id,to_place_id,status_id,note,created_at',{date:'in.('+date+','+prev+')',order:'created_at.asc,id.asc'}),
+   jobs:read('allocation_jobs','id,date,base_id,slot,job_type_id,client_id,ethos_customer,ethos_customer_name,ethos_consignee,vessel,cargo_type_id,from_place_id,to_place_id,status_id,note,created_at',{date:'in.('+date+','+prev+')',order:'created_at.asc,id.asc'}),
    lines:read('allocation_trucks','id,job_id,date,base_id,slot,truck_id,trailer_id,driver_id,remarks,status,truck_status_id,job_file,job_file_state,created_at',{date:'in.('+date+','+prev+')',status:'eq.active',order:'created_at.asc,id.asc'}),
    shifts:read('shift_reports','date,base_id,shift,closed_at,closed_by_name,reopened_at,reopened_by_name,reopen_reason',{date:'eq.'+date,base_id:'eq.'+base,order:'shift.asc'}),
    trips:read('trip_lines','id,date,base_id,shift,truck_id,allocation_truck_id,trips,units,unit_type,container_no,dn_or_gate_pass,weight_t,remarks,nil_reason,on_road,road_trips,road_units,road_weight_t,started_date,started_shift,arrived_at',{date:'eq.'+date,base_id:'eq.'+base,order:'created_at.asc,id.asc'}),
@@ -80,10 +80,10 @@ export async function dispatchWorkspace(req,{fetcher=fetch,now=Date.now()}={}){
    saves:read('allocation_saves','date,base_id,slot,saved_at,saved_by_name',{date:'eq.'+date,base_id:'eq.'+base,order:'slot.asc'}),
   };
   const fileAllowed=p.has('job_control')||p.has('allocation.edit');
-  if(fileAllowed) view.fileSelection=get('/rest/v1/rpc/ct_dispatch_job_files');
+  if(fileAllowed) view.fileSelection=get('/rest/v1/rpc/ct_dispatch_choices');
   const keys=Object.keys(view),values=await Promise.all(Object.values(view));
   const data=Object.fromEntries(keys.map((k,i)=>[k,values[i]]));
-  const selected=fileAllowed?data.fileSelection:{files:[],unresolved:null};
+  const selected=fileAllowed?data.fileSelection:{files:[],customers:[],consignees:[],customerSyncAt:null};
   delete data.fileSelection;
   return json({...data,...selected,base,bases,allBases,date,prev,today,jobFilesAuthorized:fileAllowed,capabilities:{allocate:p.has('allocation.edit')&&dateWritable,enter:p.has('shift.enter')&&dateWritable&&date<=today,close:p.has('shift.close')&&dateWritable&&date<=today,reopen:p.has('shift.reopen')&&dateWritable&&date<=today,view:true,anyDate:p.has('any_date')},testOnly:false,source:'Auto Trucks Control Tower'});
  }catch(e){return json({error:e instanceof GateError?e.message:'Unable to load an authorized workspace.'},e instanceof GateError?e.status:502)}

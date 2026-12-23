@@ -18,7 +18,7 @@ function secure(response) {
 export default {
   async fetch(request, env) {
     if (!['GET','HEAD'].includes(request.method)) return secure(new Response("Method not allowed",{status:405,headers:{Allow:"GET, HEAD"}}));
-    if (new URL(request.url).pathname === '/health') return secure(new Response(request.method==='HEAD'?null:JSON.stringify({status:"ok",service:"autotrucks-control-tower",release:"production-1"}),{headers:{"Content-Type":"application/json"}}));
+    if (new URL(request.url).pathname === '/health') return secure(new Response(request.method==='HEAD'?null:JSON.stringify({status:"ok",service:"autotrucks-control-tower",release:"production-2-ethos-parties"}),{headers:{"Content-Type":"application/json"}}));
     if (new URL(request.url).pathname === "/api/dispatch") return secure(await dispatchWorkspace(request));
     if (new URL(request.url).pathname === "/api/snapshot") return secure(await buildSnapshot(request));
     const url=new URL(request.url); if(url.pathname==='/')url.pathname='/index.html'; return secure(await env.ASSETS.fetch(new Request(url,request)));
