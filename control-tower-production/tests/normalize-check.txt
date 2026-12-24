@@ -29,3 +29,37 @@ if(liveNormalize({...raw,ethosAllowed:false},now).trips[0].status!=='ERP restric
 if(liveEmail('ADMIN@example.com')!=='admin@example.com')throw Error('Email normalization failed');
 if(!geoContains({shape:'polygon',points:[[-1,36],[-1,37],[-2,37],[-2,36]]},-1.5,36.5))throw Error('Polygon failed');
 console.log('Checked GPS status, geofence dwell, unknown arrival, confirmed evidence, candidate reconciliation, ERP permissions, authentication alias and polygon.');
+
+// A shift handover changes the reporting date without ending the assignment.
+{
+ const before='2026-12-22T20:59:00Z', after='2026-12-22T21:01:00Z';
+ const road={...raw,steps:[],statuses:[{id:'A1',name:'Allocated'}],
+  shiftLines:[{allocation_truck_id:'AL',truck_id:'A',on_road:true}]};
+ function verify(data,time,expected,label){
+  const result=liveNormalize({...data,positions:[{...raw.positions[0],at:time}],
+   gpsTrips:[{...raw.gpsTrips[0],started_at:time,ended_at:time}],
+   visits:[{...raw.visits[0],arrived_at:time}]},Date.parse(time));
+  for(const row of [result.trucks[0],result.trips[0],result.events[0]]){
+   if(row.jobId!==expected)throw Error(label+' expected '+expected+' got '+row.jobId);
+  }
+  return result;
+ }
+ verify(road,before,'AL','before midnight');
+ if(!verify(road,after,'AL','after midnight').jobs[0].carryover)throw Error('Missing carryover');
+ verify(road,'2026-12-25T01:00:00Z','AL','multi-day');
+ verify({...road,shiftLines:[]},after,'','old plan without progress');
+ verify({...road,allocations:[{...raw.allocations[0],finished_at:before}]},after,'','finished');
+ verify({...road,statuses:[{id:'A1',name:'Completed',is_final:true}]},after,'','closed');
+ const overlap={...road,jobs:[...road.jobs,{...road.jobs[0],id:'J2'}],
+  allocations:[...road.allocations,{...road.allocations[0],id:'AL2',job_id:'J2'}]};
+ const ambiguous=verify(overlap,before,'','ambiguous');
+ const conflict=ambiguous.trucks[0];
+ if(!conflict.assignmentConflict||!conflict.conflictingJobs.includes('J2 · 2026-12-22')||
+    !conflict.conflictingJobs.includes('J · 2026-12-22'))throw Error('Missing overlap references');
+ const next={...overlap,allocations:[{...road.allocations[0],finished_at:stamp},overlap.allocations[1]],
+  steps:[{line_id:'AL2',truck_id:'A',step:'on_way',at:stamp}]};
+ verify(next,before,'AL2','second assignment');
+ const history=liveNormalize(next,Date.parse(before));
+ if(history.trips[0].jobId!=='AL')throw Error('Earlier movement reassigned');
+ console.log('Checked EAT midnight, multi-day carry, closure, overlapping and successive assignments.');
+}

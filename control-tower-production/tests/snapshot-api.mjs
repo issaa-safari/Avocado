@@ -24,3 +24,51 @@ calls=[];let a=await buildSnapshot(req(),{fetcher:fake(['dashboard'])});assert.e
 calls=[];a=await buildSnapshot(req(),{fetcher:fake(['dashboard','job_control'])});assert.equal(a.status,200);j=await a.json();assert.equal(j.ethosAllowed,true);assert.ok(calls.includes('/rest/v1/ethos_delivery_notes'));
 a=await buildSnapshot(req(),{fetcher:async()=>new Response('{}',{status:401})});assert.equal(a.status,401);
 console.log('API tests passed: unauthenticated rejection, inactive/permission rejection, GET-only queries, ERP permissions, no-store, authorized snapshot.');
+
+// 02:00 EAT is the third shift of the previous operational date.
+const overnight=Date.parse('2026-12-23T02:00:00+03:00');
+const handover={base_id:'mombasa',target_shift:'3rd',state:'loading',reported_at:'2026-12-22T22:58:00+03:00',
+ truck_id:'t1',allocation_truck_id:'line',remarks:'private handoff note'};
+async function fromShift(change={}){
+ const requests=[];
+ const other=fake(['dashboard']);
+ const fetcher=async (u,options)=>{
+  assert.equal(options.method,'GET');
+  const url=new URL(u);
+  const table=url.pathname.split('/').at(-1);
+  if(table==='gps_sync_log')assert.equal(url.searchParams.get('mode'),'eq.positions');
+  if(table==='profiles')return response([{id,active:true,permissions:['dashboard'],bases:['mombasa']}]);
+  if(table==='bases')return response([{id:'mombasa'},{id:'nairobi'}]);
+  if(table==='ct_handover_context'){
+   requests.push(Object.fromEntries(url.searchParams));
+   return response({carry:[{...handover,...change}]});
+  }
+  if(table==='allocation_jobs')return response([{id:'job',date:'2026-12-22',base_id:'mombasa'}]);
+  if(table==='allocation_trucks')return response([{id:'line',job_id:'job',truck_id:'t1',status:'active'}]);
+  if(table==='trip_lines'){
+   assert.ok(url.searchParams.get('select').includes('activity_kind'));
+   return response([{truck_id:'t1',allocation_truck_id:'line',activity_kind:'secondary',trips:4}]);
+  }
+  return other(u,options);
+ };
+ const res=await buildSnapshot(req(),{now:overnight,fetcher});
+ assert.equal(res.status,200);
+ assert.deepEqual(requests,[{p_base:'mombasa',p_date:'2026-12-22'}]);
+ const result=await res.json();
+ assert.ok(!JSON.stringify(result).includes(handover.remarks));
+ assert.equal(result.jobs[0].reportedTrips,0);
+ return result;
+}
+const carried=await fromShift();
+assert.equal(carried.trucks[0].jobId,'line');
+assert.equal(carried.jobs[0].handover,'Loading');
+assert.equal(carried.jobs[0].carryover,true);
+for(const change of [{base_id:'nairobi'},{target_shift:'1st'},{truck_id:'t2'},{allocation_truck_id:'other'}]){
+ const mismatch=await fromShift(change);
+ assert.equal(mismatch.trucks[0].jobId,'');
+ assert.equal(mismatch.jobs[0].handover,'');
+}
+const stopped=await fromShift({state:'breakdown'});
+assert.equal(stopped.jobs[0].carryover,true);
+assert.equal(stopped.trucks[0].jobId,'');
+console.log('Verified shift scope, overnight loading, breakdown review and separate secondary trip counts.');

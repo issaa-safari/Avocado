@@ -20,3 +20,27 @@ if(!el('content').innerHTML.includes('Ethos delivery trips'))throw Error('ERP tr
 vm.runInContext("go('fleet',{filter:'Offline'});",ctx);
 if(!el('content').innerHTML.includes('TEST-03')||el('content').innerHTML.includes('TEST-04'))throw Error('Fleet filtering failed');
 console.log('Rendered 12 live views, period/report controls, GPS cluster map and offline filtering with synthetic schema-shaped data.');
+vm.runInContext(`
+{
+ const originalData=data;
+ data={...data,trucks:[{...data.trucks[0],status:'Moving',jobId:''}]};
+ if(!exceptions().some(x=>x.id==='UNASSIGNED-A'))throw Error('Missing movement review');
+ data.trucks[0].assignmentConflict=true;
+ if(!exceptions().some(x=>x.id==='OVERLAP-A')||exceptions().some(x=>x.id==='UNASSIGNED-A'))throw Error('Ambiguous assignment mislabeled');
+ const at=minutes=>new Date(now-minutes*60000).toISOString();
+ data=liveNormalize({...raw,positions:[
+  {truck_id:'A',at:at(16),speed:40},
+  {truck_id:'B',at:at(15),speed:40},
+  {truck_id:'C',at:at(20),speed:0},
+  {truck_id:'D',at:at(20),speed:null}
+ ]},now);
+ const overdue='Last seen moving · overdue';
+ const flagged=exceptions().filter(x=>x.type===overdue);
+ if(flagged.length!==1||flagged[0].truck!=='A'||!flagged[0].detail.includes('40 km/h'))throw Error('Overdue GPS exception');
+ if(data.trucks[0].status!=='GPS stale'||data.trucks[1].status!=='Moving')throw Error('Stale speed shown as live');
+ go('dataquality',{filter:overdue});
+ const html=document.getElementById('content').innerHTML;
+ if(!html.includes('TEST-01')||html.includes('TEST-02')||html.includes('TEST-03'))throw Error('Overdue GPS filter');
+ data=originalData;
+}
+`,ctx);

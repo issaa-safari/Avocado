@@ -1,4 +1,5 @@
 import {liveNormalize} from './engine.mjs';
+import {currentShift,HANDOVER_STATES} from './public/dispatch-model.mjs';
 const URL_BASE='https://fsdecqszibvqgmkvwgai.supabase.co';
 const PUBLIC_KEY='sb_publishable_D1HIGQxEZnGNAEI6Rfs_zg_oA_s5_22';
 const DAY_MS=86400000;
@@ -33,11 +34,29 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
     if(result.length>=max)throw new HttpError(503,'Data snapshot exceeded its row limit; no incomplete totals returned.');
    }
   };
-  const profile=(await select('profiles','id,active,permissions',{id:'eq.'+user.id,limit:'1'}))[0];
+  const profile=(await select('profiles','id,active,permissions,bases,all_bases',{id:'eq.'+user.id,limit:'1'}))[0];
   if(!profile?.active||!Array.isArray(profile.permissions)||!profile.permissions.includes('dashboard'))throw new HttpError(403,'Active Dashboard permission is required. Ask your Auto Trucks administrator.');
   const allowed=true;
   const startDay=eatDay(now-6*DAY_MS),start=new Date(startDay+'T00:00:00+03:00').toISOString();
+  // Use dispatch's shift date and authorized RPC. Do not read the private handover table.
+  async function incomingHandovers(){
+   if(!profile.all_bases&&!profile.bases?.length)return [];
+   const {date,shift}=currentShift(now);
+   const bases=await select('bases','id',{active:'eq.true',has_shifts:'eq.true',order:'id.asc'});
+   const authorized=bases.filter(b=>profile.all_bases||profile.bases.includes(b.id));
+   const groups=await Promise.all(authorized.map(async base=>{
+    const params=new URLSearchParams({p_base:base.id,p_date:date});
+    const context=await api('/rest/v1/rpc/ct_handover_context?'+params);
+    return context.carry.filter(h=>h.target_shift===shift&&h.allocation_truck_id&&
+     h.base_id===base.id&&Object.hasOwn(HANDOVER_STATES,h.state)).map(h=>({
+      line:h.allocation_truck_id,truck:h.truck_id,base:base.id,state:h.state,
+      label:HANDOVER_STATES[h.state],reportedAt:h.reported_at
+     }));
+   }));
+   return groups.flat();
+  }
   const q={
+   handovers:incomingHandovers(),
    trucks:select('trucks','id,plate,base_id,type,ownership,active,usual_driver_id,wialon_unit_id',{active:'eq.true',order:'plate.asc,id.asc'}),
    drivers:select('drivers','id,full_name,base_id,active',{active:'eq.true',order:'full_name.asc,id.asc'}),
    clients:select('clients','id,name,free_hours,active',{order:'name.asc,id.asc'}),
@@ -51,9 +70,9 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
    visits:select('site_visits','id,truck_id,geofence_id,geofence_name,site_type,arrived_at,left_at,hours,ongoing',{or:'(arrived_at.gte.'+start+',ongoing.eq.true)',order:'arrived_at.desc,id.asc'}),
    stops:select('gps_stops','truck_id,started_at,ended_at,minutes,place,lat,lon',{ended_at:'gte.'+new Date(now-4*3600000).toISOString(),order:'ended_at.desc,truck_id.asc'}),
    gpsTrips:select('gps_trips','truck_id,started_at,ended_at,km',{started_at:'gte.'+start,order:'started_at.desc,truck_id.asc,ended_at.asc'}),
-   gpsSync:select('gps_sync_log','at,ok,mode',{order:'at.desc',limit:'1'}).then(r=>r[0]||null),
+   gpsSync:select('gps_sync_log','at,ok,mode',{mode:'eq.positions',order:'at.desc',limit:'1'}).then(r=>r[0]||null),
    steps:select('truck_steps','id,line_id,truck_id,kind,step,at,source,site_name,voided_at',{date:'gte.'+startDay,voided_at:'is.null',order:'at.asc,id.asc'}),
-   shiftLines:select('trip_lines','id,date,truck_id,allocation_truck_id,trips,units,on_road,nil_reason,arrived_at',{date:'gte.'+startDay,order:'date.asc,id.asc'})
+   shiftLines:select('trip_lines','id,date,truck_id,allocation_truck_id,activity_kind,trips,units,on_road,nil_reason,arrived_at',{date:'gte.'+startDay,order:'date.asc,id.asc'})
   };
   if(allowed){
    q.notes=select('ethos_delivery_notes','name,docstatus,status,so_name,truck_id,plate,customer,customer_name,posting_date,is_return,source_system,company',{posting_date:'gte.'+startDay,order:'posting_date.desc,name.asc'});

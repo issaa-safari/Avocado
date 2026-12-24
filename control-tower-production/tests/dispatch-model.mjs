@@ -37,3 +37,33 @@ assert.deepEqual(matchingFiles({ethos_customer:'A',ethos_consignee:'X'},exactFil
 assert.deepEqual(matchingFiles({ethos_customer:'B',ethos_consignee:'Y'},exactFiles),[]);
 assert.deepEqual(matchingFiles({},exactFiles),[]);
 console.log('ERP party filter tests: customer only, consignee only, both, no match, neither.');
+
+const {currentShift,existingTrip,PENDING_FILE}=await import('../public/dispatch-model.mjs');
+for(const [time,date,shift] of [
+ ['00:01','2026-12-22','3rd'],['05:59','2026-12-22','3rd'],['06:00','2026-12-23','1st'],
+ ['15:30','2026-12-23','2nd'],['23:00','2026-12-23','3rd']
+]){
+ assert.deepEqual(currentShift(Date.parse('2026-12-23T'+time+':00+03:00')),{date,shift});
+}
+const pending=existingTrip({id:'work',activity_kind:'secondary',activity_ethos_customer:'C',activity_file_state:'not_sure',trips:1});
+assert.equal(pending.activity_job_file,PENDING_FILE);
+assert.deepEqual(validateTrips([pending],{},'T'),[]);
+assert.ok(validateTrips([{...pending,mode:'road'}],{},'T').length);
+assert.deepEqual(validateTrips([],{},'T',true),[]);
+assert.ok(validateTrips([],{},'T').length);
+assert.ok(calls.includes('/rest/v1/rpc/ct_handover_context'));
+assert.ok(calls.includes('/rest/v1/rpc/ct_work_summary'));
+const requested=[];
+const shiftOnly=async(u,opts)=>{
+ const path=new URL(u).pathname;
+ requested.push(path);
+ if(path==='/rest/v1/profiles')return r([{id,active:true,permissions:['shift.enter'],bases:['mombasa']}]);
+ if(path==='/rest/v1/rpc/ct_shift_activity_choices')return r({files:[],customers:[],consignees:[]});
+ return fake(u,opts);
+};
+const shiftResponse=await dispatchWorkspace(req(),{fetcher:shiftOnly,now:Date.parse('2026-12-22T14:00:00Z')});
+assert.equal(shiftResponse.status,200);
+assert.ok(requested.includes('/rest/v1/rpc/ct_shift_activity_choices'));
+assert.ok(!requested.includes('/rest/v1/rpc/ct_dispatch_choices'));
+assert.equal((await shiftResponse.json()).capabilities.allocate,false);
+console.log('Verified EAT shifts, secondary work, pending job files and shift-only choices.');

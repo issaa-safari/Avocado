@@ -72,15 +72,18 @@ export async function dispatchWorkspace(req,{fetcher=fetch,now=Date.now()}={}){
    jobs:read('allocation_jobs','id,date,base_id,slot,job_type_id,client_id,ethos_customer,ethos_customer_name,ethos_consignee,vessel,cargo_type_id,from_place_id,to_place_id,status_id,note,created_at',{date:'in.('+date+','+prev+')',order:'created_at.asc,id.asc'}),
    lines:read('allocation_trucks','id,job_id,date,base_id,slot,truck_id,trailer_id,driver_id,remarks,status,truck_status_id,job_file,job_file_state,created_at',{date:'in.('+date+','+prev+')',status:'eq.active',order:'created_at.asc,id.asc'}),
    shifts:read('shift_reports','date,base_id,shift,closed_at,closed_by_name,reopened_at,reopened_by_name,reopen_reason',{date:'eq.'+date,base_id:'eq.'+base,order:'shift.asc'}),
-   trips:read('trip_lines','id,date,base_id,shift,truck_id,allocation_truck_id,trips,units,unit_type,container_no,dn_or_gate_pass,weight_t,remarks,nil_reason,on_road,road_trips,road_units,road_weight_t,started_date,started_shift,arrived_at',{date:'eq.'+date,base_id:'eq.'+base,order:'created_at.asc,id.asc'}),
+   trips:read('trip_lines','id,date,base_id,shift,truck_id,allocation_truck_id,trips,units,unit_type,container_no,dn_or_gate_pass,weight_t,remarks,nil_reason,on_road,road_trips,road_units,road_weight_t,started_date,started_shift,arrived_at,activity_kind,activity_ethos_customer,activity_customer_name,activity_ethos_consignee,activity_job_file,activity_file_state,activity_route',{date:'eq.'+date,base_id:'eq.'+base,order:'created_at.asc,id.asc'}),
    road:get('/rest/v1/rpc/road_trips?'+new URLSearchParams({p_base:base})),
    arrived:read('trip_lines','id,date,shift,truck_id,started_date,started_shift,arrived_at,trips,units,unit_type,container_no,dn_or_gate_pass,weight_t',{base_id:'eq.'+base,started_date:'lte.'+date,date:'gte.'+date,arrived_at:'not.is.null',order:'date.asc,id.asc'}),
    daily:read('gps_daily','truck_id,km',{date:'eq.'+date,order:'truck_id.asc'}),
    locations:isToday?read('gps_last_position','truck_id,at,place,speed,lat,lon',{order:'truck_id.asc'}):Promise.resolve([]),
    saves:read('allocation_saves','date,base_id,slot,saved_at,saved_by_name',{date:'eq.'+date,base_id:'eq.'+base,order:'slot.asc'}),
   };
-  const fileAllowed=p.has('job_control')||p.has('allocation.edit');
-  if(fileAllowed) view.fileSelection=get('/rest/v1/rpc/ct_dispatch_choices');
+  view.handover=get('/rest/v1/rpc/ct_handover_context?'+new URLSearchParams({p_base:base,p_date:date}));
+  view.workSummary=get('/rest/v1/rpc/ct_work_summary?'+new URLSearchParams({p_base:base,p_date:date}));
+  const fileAllowed=p.has('job_control')||p.has('allocation.edit')||p.has('shift.enter');
+  if(p.has('job_control')||p.has('allocation.edit')) view.fileSelection=get('/rest/v1/rpc/ct_dispatch_choices');
+  else if(p.has('shift.enter'))view.fileSelection=get('/rest/v1/rpc/ct_shift_activity_choices?'+new URLSearchParams({p_base:base}));
   const keys=Object.keys(view),values=await Promise.all(Object.values(view));
   const data=Object.fromEntries(keys.map((k,i)=>[k,values[i]]));
   const selected=fileAllowed?data.fileSelection:{files:[],customers:[],consignees:[],customerSyncAt:null};

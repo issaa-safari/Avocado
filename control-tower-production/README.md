@@ -4,7 +4,66 @@ Independent production release for the Auto Trucks operational workflow. It does
 - Worker: `autotrucks-control-tower`, custom host `control.autotrucks.co.ke`.
 - Supabase: independent Control Tower project. Browser configuration contains a publishable key only.
 - Operator authentication is scoped to this database. Dashboard permission permits read-only access to evidence; allocation and shift mutations use validated RPCs and date/base authorization. The provider integrations are server-side read-only.
-- Allocation pulls the full active Ethos customer master and consignee catalogue. Job files filter by exact ERP customer ID or normalized consignee, or both when both are selected. Saves validate the selected parties and an eligible job file (or explicit "No job file created"). Billing client and consignee are retained separately; the consignee is preferred for operational reporting when selected. Customer catalogue refreshes hourly.
+- Allocation pulls the full active Ethos customer master and consignee catalogue. Job files filter by exact ERP customer ID or normalized consignee, or both when both are selected. Saves validate the selected parties and an eligible job file or the explicit "No job file created" or "Pending confirmation" state. Billing client and consignee are retained separately; the consignee is preferred for operational reporting when selected. Customer catalogue refreshes hourly.
 - Do not copy provider credentials, service-role keys, driver personal data or database exports into this repository. Do not point this release at the existing OPS database.
 - Tests: `node tests/dispatch-model.mjs`, `node tests/snapshot-api.mjs`, `node tests/live-normalize.cjs`, `node tests/live-ui.cjs`.
 - Deployment configuration is in `wrangler.jsonc`. The frontend must be deployed separately; existing OPS CI/CD remains unchanged.
+
+## Dispatch and local checks
+
+The dispatch UI and model include the features recovered from the live
+`dispatch-draft-protection-1` release. The Worker serves `public/dispatch-ui.mjs`
+through its assets binding so there is only one copy of the UI to maintain.
+The release depends on the Control Tower functions `ct_handover_context`,
+`ct_work_summary`, `ct_shift_activity_choices`, `ct_save_trip_lines_v3`,
+`ct_mark_trip_arrived_v3` and `ct_close_shift_v3`. The two SQL files in
+`migrations/` do not create a complete database.
+
+Run `node tests/dispatch-browser.cjs` with Playwright and Chromium installed.
+For system Chromium set `CHROMIUM_PATH=/usr/bin/chromium`. The test intercepts
+all page requests and simulates sign-in and saves without touching a live account.
+Drafts stay in memory. Saving one truck leaves other edits open, and reloading or
+signing out with pending edits requires confirmation.
+
+## Tracking and handover
+
+Run `node tests/isolation.mjs` alongside the four tests above from this directory.
+It checks the Worker route, browser connection policy and configured Supabase hosts offline.
+
+Dispatch and tracking use the same shift boundaries. Before 06:00 EAT the third
+shift belongs to the previous operational date. The snapshot uses the authorized
+incoming handover for the selected shift and matches by base, truck and allocation
+line. Handover notes stay in dispatch. A breakdown alone is not journey evidence.
+Secondary work is included in dispatch reports and excluded from primary trip counts.
+
+In Data integrity & mapping, filter by **Last seen moving · overdue** to review
+linked trucks whose last fix is over 15 minutes old and whose recorded speed
+exceeded 2 km/h. The Wialon sync indicator tracks position pulls. A successful
+pull does not guarantee a recent fix for each truck. Overlap warnings list the
+competing dispatch references, dates, slots and bases for manual review.
+
+The fleet, GPS movements and site events share an assignment lookup. Dates use East Africa time.
+An unfinished active line with on-road shift evidence or recorded operational progress can carry
+forward. A plan alone stays on its allocation date. The lookup uses the recorded on-way time
+when available, otherwise midnight on the allocation date. A recorded finish ends the window.
+Overlapping windows stay unmatched for review. A GPS match never proves delivery.
+The snapshot includes seven calendar days. Older open work requires a separate authorized
+lookup before this can cover arbitrarily long journeys.
+
+## Production verification before release
+
+1. Confirm the deployed Worker and route match wrangler.jsonc. Verify the Cloudflare version
+   against the approved build. A health response alone cannot verify the data feeds.
+2. In Control Tower project fsdecqszibvqgmkvwgai, inspect the deployed GPS and Ethos sync
+   functions, their outbound provider hosts and their database destination. Verify separate
+   provider credentials by account or token identifiers without recording secret values.
+   The repository-level supabase/functions directory belongs to OPS and does not establish
+   which functions run in Control Tower. Do not deploy it as a shortcut.
+3. Inspect scheduled jobs and the definition of app.ct_request_sync. Verify destinations
+   for GPS, geofences, customers, orders, delivery trips and notes. Migration ct_12 schedules
+   customer refresh at minute 11 each hour. Check actual run history for each feed.
+4. Compare source timestamps and counts with Control Tower records by feed. The dashboard
+   shows only the latest sync attempt per provider. Verify an overnight assignment across
+   dispatch, fleet, visits and reporting with isolated test records before promotion.
+5. Verify OPS independence in a test environment by denying access to OPS destinations
+   there and checking that both provider feeds still advance. Leave production OPS running.

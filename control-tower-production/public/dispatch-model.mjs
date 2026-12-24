@@ -1,4 +1,8 @@
 export const NO_FILE='__NO_FILE__';
+export const PENDING_FILE='__NOT_SURE__';
+export const HANDOVER_STATES={available:'Available / main work finished',on_road:'On the way',at_customer:'At customer premises',waiting_fuel:'Waiting for fuel',loading:'Loading',offloading:'Offloading',waiting_job:'Waiting for main job',breakdown:'Breakdown / workshop',standby:'Standby'};
+export const SHIFT_TIMES={'1st':'06:00–15:00','2nd':'15:30–23:00','3rd':'23:00–05:30 (+1 day)'};
+export function currentShift(now=Date.now()){const m=new Date(now+10800000),n=m.getUTCHours()*60+m.getUTCMinutes();return {shift:n<360||n>=1380?'3rd':n<930?'1st':'2nd',date:new Date(m.getTime()-(n<360?86400000:0)).toISOString().slice(0,10)}}
 export const SHIFTS=['1st','2nd','3rd'];
 export const SLOTS=['day',...SHIFTS];
 const key=()=>crypto.randomUUID();
@@ -6,7 +10,7 @@ export const newLine=()=>({key:key(),truck_id:'',driver_id:'',trailer_id:'',rema
 export const newJob=()=>({key:key(),job_type_id:'',client_id:'',ethos_customer:'',ethos_consignee:'',cargo_type_id:'',from_place_id:'',to_place_id:'',status_id:'',vessel:'',note:'',file:'',trucks:[newLine()]});
 export function groupsFrom(data,date,base,slot){
  return data.jobs.filter(j=>j.date===date&&j.base_id===base&&j.slot===slot&&!['Cancelled','Replaced'].includes(data.statuses.find(s=>s.id===j.status_id)?.name)).map(j=>{
-  const trucks=data.lines.filter(x=>x.job_id===j.id&&x.status==='active').map(x=>({...x,key:x.id,file:x.job_file||(x.job_file_state==='none_yet'?NO_FILE:''),originalFile:x.job_file||(x.job_file_state==='none_yet'?NO_FILE:'')}));
+  const trucks=data.lines.filter(x=>x.job_id===j.id&&x.status==='active').map(x=>({...x,key:x.id,file:x.job_file||(x.job_file_state==='none_yet'?NO_FILE:x.job_file_state==='not_sure'?PENDING_FILE:''),originalFile:x.job_file||(x.job_file_state==='none_yet'?NO_FILE:x.job_file_state==='not_sure'?PENDING_FILE:'')}));
   return {...j,key:j.id,originalClient:j.client_id,originalCustomer:j.ethos_customer||'',originalConsignee:partyKey(j.ethos_consignee),ethos_customer:j.ethos_customer||'',ethos_consignee:partyKey(j.ethos_consignee),file:trucks.length&&trucks.every(t=>t.file===trucks[0].file)?trucks[0].file:'',trucks};
  });
 }
@@ -27,7 +31,7 @@ export function validateAllocation(groups,data,slot){
  const errs=[],truckMap=new Map(),driver=new Map(),trailer=new Map();
  const validFile=(j,t)=>{
   const f=t.file||j.file;
-  if(!f)return false;if(f===NO_FILE)return true;
+  if(!f)return false;if(f===NO_FILE||f===PENDING_FILE)return true;
   if(partiesUnchanged(j)&&f===t.originalFile)return true;
   return matchingFiles(j,data.files).some(o=>o.name===f);
  };
@@ -56,6 +60,8 @@ export const shiftKey=(date,shift)=>Math.round(Date.parse(date+'T00:00:00Z')/864
 export function shiftExpected(groups,data,shift){
  const slot=effectiveSlot(groups,shift);
  const base=data.bases.find(b=>b.id===data.base);
+ if(base.has_shifts&&Array.isArray(data.handover?.expected))return {slot,rows:data.handover.expected.filter(x=>x.shift===shift).map(x=>({...x.allocation,truck_id:x.truck_id,job:x.job}))};
+ // Older workspaces without the handover RPC only reported shunting at shift bases.
  return {slot,rows:groups.filter(j=>j.slot===slot&&(!base.has_shifts||data.types.find(t=>t.id===j.job_type_id)?.is_shunting)).flatMap(j=>j.trucks.filter(x=>x.truck_id).map(t=>({...t,job:j})))};
 }
 export function isCarry(l,date,shift){
@@ -63,9 +69,9 @@ export function isCarry(l,date,shift){
  return start<here&&(!l.arrived_at||shiftKey(l.date,l.shift)>here);
 }
 export function existingTrip(l){
- return {key:l.id||key(),mode:l.on_road?'road':l.nil_reason?'nil':'worked',trips:l.on_road?(l.road_trips??0):(l.trips??0),units:l.on_road?l.road_units:l.units,unit_type:l.unit_type||'',container_no:l.container_no||'',dn_or_gate_pass:l.dn_or_gate_pass||'',weight_t:l.on_road?l.road_weight_t:l.weight_t,remarks:l.remarks||'',nil_reason:l.nil_reason||''};
+ return {key:l.id||key(),mode:l.on_road?'road':l.nil_reason?'nil':'worked',trips:l.on_road?(l.road_trips??0):(l.trips??0),units:l.on_road?l.road_units:l.units,unit_type:l.unit_type||'',container_no:l.container_no||'',dn_or_gate_pass:l.dn_or_gate_pass||'',weight_t:l.on_road?l.road_weight_t:l.weight_t,remarks:l.remarks||'',nil_reason:l.nil_reason||'',activity_kind:l.activity_kind||'primary',activity_ethos_customer:l.activity_ethos_customer||'',activity_customer_name:l.activity_customer_name||'',activity_ethos_consignee:l.activity_ethos_consignee||'',activity_job_file:l.activity_job_file||(l.activity_file_state==='none_yet'?NO_FILE:l.activity_file_state==='not_sure'?PENDING_FILE:''),activity_route:l.activity_route||''};
 }
-export function blankTrip(unit=''){return {key:key(),mode:'worked',trips:'',units:'',unit_type:unit||'',container_no:'',dn_or_gate_pass:'',weight_t:'',remarks:'',nil_reason:''}}
+export function blankTrip(unit=''){return {key:key(),mode:'worked',trips:'',units:'',unit_type:unit||'',container_no:'',dn_or_gate_pass:'',weight_t:'',remarks:'',nil_reason:'',activity_kind:'primary',activity_ethos_customer:'',activity_ethos_consignee:'',activity_job_file:'',activity_route:''}}
 export function normalizeTrip(r){
  const n=v=>v===''||v==null?null:Number(v);let trips=n(r.trips),units=n(r.units),weight=n(r.weight_t);
  if(r.mode==='nil')return {...r,trips:0,units:null,weight_t:null,container_no:'',dn_or_gate_pass:''};
@@ -73,11 +79,12 @@ export function normalizeTrip(r){
  if(r.unit_type==='bags'&&trips==null&&units>0)trips=Math.max(1,Math.round(units/600));
  return {...r,trips,units,weight_t:weight};
 }
-export function validateTrips(rows,all,truckId){
+export function validateTrips(rows,all,truckId,allowEmpty=false){
  const errors=[],dn=new Set();
- if(!rows.length)errors.push('Enter a trip, a NIL reason, or mark Still on the road.');
+ if(!rows.length&&!allowEmpty)errors.push('Enter a trip, a NIL reason, or mark Still on the road.');
  if(rows.some(x=>x.mode==='nil')&&rows.length!==1)errors.push('A NIL report cannot be combined with trip rows.');
  for(const raw of rows){const r=normalizeTrip(raw);
+  if(r.activity_kind==='secondary'){if(r.mode!=='worked')errors.push('Secondary work must be a completed trip.');if(!r.activity_ethos_customer&&!r.activity_ethos_consignee)errors.push('Choose the secondary client or consignee.');if(!r.activity_job_file)errors.push('Choose the secondary job file or No job file created.');}
   if(r.mode==='nil'){if(!r.nil_reason)errors.push('Choose a NIL reason.');if(r.nil_reason==='other'&&!r.remarks.trim())errors.push('Enter the other NIL reason.');continue}
   if(!Number.isInteger(r.trips)||r.trips<=0)errors.push('Trips must be a positive whole number.');
   if(r.units!==null&&(!Number.isFinite(r.units)||r.units<0))errors.push('Units must be non-negative.');
