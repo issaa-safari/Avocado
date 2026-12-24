@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 const fs=require('fs'),vm=require('vm');
 const elements=new Map();
 const classList={add(){},remove(){},toggle(){},contains(){return false}};

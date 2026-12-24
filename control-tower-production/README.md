@@ -16,8 +16,19 @@ The dispatch UI and model include the features recovered from the live
 through its assets binding so there is only one copy of the UI to maintain.
 The release depends on the Control Tower functions `ct_handover_context`,
 `ct_work_summary`, `ct_shift_activity_choices`, `ct_save_trip_lines_v3`,
-`ct_mark_trip_arrived_v3` and `ct_close_shift_v3`. The two SQL files in
-`migrations/` do not create a complete database.
+`ct_mark_trip_arrived_v3` and `ct_close_shift_v3`.
+
+`migrations/` holds all 16 migrations recorded on the hosted project, named by their hosted
+version. The text is as deployed, except one personal email replaced by a placeholder in
+ct_03. They are a record of what is already live: do not apply them to that project again.
+The hosted data and Edge Function source are not included.
+
+`node tests/database.mjs` builds a throwaway database from those migrations and exercises
+the real save, handover and close functions. It needs a local Postgres in
+`TEST_DATABASE_URL` and refuses any other host. `tests/db/shim.sql` replaces pg_net, pg_cron
+and Vault, so nothing is sent or scheduled.
+
+`.github/workflows/control-tower.yml` runs every check here. It does not deploy.
 
 Run `node tests/dispatch-browser.cjs` with Playwright and Chromium installed.
 For system Chromium set `CHROMIUM_PATH=/usr/bin/chromium`. The test intercepts

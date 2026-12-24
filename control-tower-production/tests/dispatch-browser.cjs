@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 // Offline browser regression. All requests, including login and saves, are intercepted.
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -57,6 +58,9 @@ async function run(){
     assert.deepEqual(dates,['2026-12-23','2026-12-22']);
     await page.click('[data-action="edit-allocation"]');
     await page.click('[data-page="shift"]');
+    // 02:00: the third shift is running, so it cannot be closed until 05:30.
+    assert.ok(await page.isDisabled('[data-action="close-shift"]'));
+    assert.match(await page.innerText('#content'),/You can close this shift after 05:30/);
     const card=id=>page.locator('details[data-truck="'+id+'"]');
     for(const id of ['A','B'])await card(id).locator('summary').click();
     assert.equal(await card('A').locator('select[data-hfield]').inputValue(),'loading');

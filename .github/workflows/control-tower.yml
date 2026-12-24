@@ -1,0 +1,47 @@
+# Checks for control-tower-production only. It never deploys and holds no secrets.
+name: Control Tower checks
+on:
+  push:
+    branches: [release/control-tower-production, "claude/**"]
+    paths: ["control-tower-production/**", "tests/db/supabase-shim.sql", "supabase/seed.sql", ".github/workflows/control-tower.yml"]
+  pull_request:
+    paths: ["control-tower-production/**", "tests/db/supabase-shim.sql", "supabase/seed.sql", ".github/workflows/control-tower.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    defaults:
+      run:
+        working-directory: control-tower-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        working-directory: .
+      - run: npx eslint control-tower-production
+        working-directory: .
+      - run: node tests/dispatch-model.mjs
+      - run: node tests/snapshot-api.mjs
+      - run: node tests/isolation.mjs
+      - run: node tests/live-normalize.cjs
+      - run: node tests/live-ui.cjs
+      - run: node tests/database.mjs
+      - run: npm install --no-save --no-package-lock playwright@1.63.0
+        working-directory: .
+      - run: npx playwright install --with-deps chromium
+        working-directory: .
+      - run: node tests/dispatch-browser.cjs

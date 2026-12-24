@@ -3,6 +3,8 @@ export const PENDING_FILE='__NOT_SURE__';
 export const HANDOVER_STATES={available:'Available / main work finished',on_road:'On the way',at_customer:'At customer premises',waiting_fuel:'Waiting for fuel',loading:'Loading',offloading:'Offloading',waiting_job:'Waiting for main job',breakdown:'Breakdown / workshop',standby:'Standby'};
 export const SHIFT_TIMES={'1st':'06:00–15:00','2nd':'15:30–23:00','3rd':'23:00–05:30 (+1 day)'};
 export function currentShift(now=Date.now()){const m=new Date(now+10800000),n=m.getUTCHours()*60+m.getUTCMinutes();return {shift:n<360||n>=1380?'3rd':n<930?'1st':'2nd',date:new Date(m.getTime()-(n<360?86400000:0)).toISOString().slice(0,10)}}
+// Same instants as app.ct_shift_end, which refuses an earlier close.
+export function shiftEnd(date,shift){const end={'1st':'15:00','2nd':'23:00','3rd':'05:30'}[shift];return end?Date.parse(date+'T'+end+':00+03:00')+(shift==='3rd'?86400000:0):0}
 export const SHIFTS=['1st','2nd','3rd'];
 export const SLOTS=['day',...SHIFTS];
 const key=()=>crypto.randomUUID();
@@ -14,7 +16,8 @@ export function groupsFrom(data,date,base,slot){
   return {...j,key:j.id,originalClient:j.client_id,originalCustomer:j.ethos_customer||'',originalConsignee:partyKey(j.ethos_consignee),ethos_customer:j.ethos_customer||'',ethos_consignee:partyKey(j.ethos_consignee),file:trucks.length&&trucks.every(t=>t.file===trucks[0].file)?trucks[0].file:'',trucks};
  });
 }
-export function copyGroups(groups){return groups.map(j=>({...structuredClone(j),key:key(),id:undefined,originalClient:undefined,originalCustomer:undefined,originalConsignee:undefined,file:'',trucks:j.trucks.map(t=>({...structuredClone(t),key:key(),id:undefined,file:'',originalFile:undefined}))}))}
+// A copied plan is new work: it starts at Allocated and never inherits yesterday's progress.
+export function copyGroups(groups,allocatedId=''){return groups.map(j=>({...structuredClone(j),key:key(),id:undefined,status_id:allocatedId,originalClient:undefined,originalCustomer:undefined,originalConsignee:undefined,file:'',trucks:j.trucks.map(t=>({...structuredClone(t),key:key(),id:undefined,truck_status_id:'',file:'',originalFile:undefined}))}))}
 export function effectiveSlot(groups,shift){
  if(shift==='Day')return 'day';const have=new Set(groups.map(j=>j.slot));
  if(have.has(shift))return shift;if(have.has('day'))return 'day';
@@ -46,9 +49,10 @@ export function validateAllocation(groups,data,slot){
    if(truckMap.has(t.truck_id))errs.push(plate+' has been allocated twice in this slot.');
    truckMap.set(t.truck_id,true);
    if(others.some(x=>x.truck_id===t.truck_id&&x.base_id!==data.base))errs.push(plate+' already allocated at another base. Resolve the existing allocation before saving.');
+   // Same rule as the database: one truck per slot, and one base per day. Another shift at this base is allowed.
    for(const [field,map,label] of [['driver_id',driver,'Driver'],['trailer_id',trailer,'Trailer']]){
     const value=t[field];if(!value)continue;
-    if(map.has(value)&&map.get(value)!==t.truck_id||others.some(x=>x[field]===value&&x.truck_id!==t.truck_id))errs.push(label+' is already assigned to another truck: '+plate+'.');
+    if(map.has(value)&&map.get(value)!==t.truck_id||others.some(x=>x[field]===value&&x.base_id!==data.base))errs.push(label+' is already assigned to another truck: '+plate+'.');
     map.set(value,t.truck_id);
    }
    if(!validFile(j,t))errs.push(plate+': choose an eligible job file or explicitly select No job file created.');

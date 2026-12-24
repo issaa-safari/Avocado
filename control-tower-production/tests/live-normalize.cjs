@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 const fs=require('fs'),vm=require('vm');
 const ctx=vm.createContext({console,Date,Intl,URL,URLSearchParams,Map,Set});
 vm.runInContext(fs.readFileSync('public/live-data.js','utf8'),ctx);
