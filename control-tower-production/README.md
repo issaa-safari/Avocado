@@ -18,11 +18,11 @@ The release depends on the Control Tower functions `ct_handover_context`,
 `ct_work_summary`, `ct_shift_activity_choices`, `ct_save_trip_lines_v3`,
 `ct_mark_trip_arrived_v3` and `ct_close_shift_v3`.
 
-`migrations/` holds the 16 migrations recorded on the hosted project, named by their hosted
-version, plus `ct_15_continuity`, which is **not applied yet** (see Pending release). The text is as deployed, except one personal email replaced by a placeholder in
-ct_03. The first 16 are a record of what is already live: do not apply them to that project again.
-The hosted data is not included. `functions/` holds the GPS and Ethos sync source as deployed,
-and `staff-accounts`, which is not deployed yet.
+`migrations/` holds the 17 migrations recorded on the hosted project, named by their hosted
+version. The text is as deployed, except one personal email replaced by a placeholder in
+ct_03. They are a record of what is already live: do not apply them to that project again.
+The hosted data is not included. `functions/` holds the GPS sync, Ethos sync and
+`staff-accounts` source as deployed.
 
 `node tests/database.mjs` builds a throwaway database from those migrations and exercises
 the real save, handover and close functions. It needs a local Postgres in
@@ -42,16 +42,18 @@ browser tab, for at most 10 hours.
 records (set `SHOTS=<folder>` for pictures). `node preview/build.mjs <folder>` builds that same
 clickable preview. It holds invented records only and no live address.
 
-## Pending release: continuity-1
+## Release record: continuity-1 (24 December 2026)
 
-Nothing below is live. Each step needs the owner's approval, in this order:
-1. Take a database backup, then apply `ct_15_continuity`. The current site keeps working with it.
-2. Deploy the `staff-accounts` Edge Function (verify JWT on).
-3. Deploy the Worker. It needs `ct_continuity_context` and `ct_staff_list` from step 1.
-
-To go back, redeploy the previous Worker version. The migration only adds to the database, apart
-from two rules: handovers carry without the earlier shift being closed, and trips are no longer
-set equal to containers when both are given.
+Live, approved by the owner. Order used: backup, `ct_15_continuity`, `staff-accounts`, Worker.
+- Backup: schema `backup_20261224` in the same database, closed to all app roles. Remove it only
+  with the owner's approval.
+- `staff-accounts` runs with the gateway JWT check off because this project signs ES256 tokens.
+  The function verifies the caller with Supabase Auth and requires an active administrator.
+- The Worker was sent with `release/pack.mjs`, which puts the public files inside the Worker for
+  networks where the separate asset upload fails. A normal `wrangler deploy` also works elsewhere.
+- To go back, redeploy Worker version `1b412525-9c80-49da-b62f-88582bba2d90`. The database rules
+  stay: handovers carry without the earlier shift being closed, and trips are no longer set equal
+  to containers when both are given.
 
 ## Tracking and handover
 

@@ -41,6 +41,7 @@ jobs:
       - run: node tests/live-ui.cjs
       - run: node tests/whatsapp-report.mjs
       - run: node tests/staff-accounts.mjs
+      - run: node tests/pack.mjs
       - run: node tests/database.mjs
   browser:
     runs-on: ubuntu-latest
