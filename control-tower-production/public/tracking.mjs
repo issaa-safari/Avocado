@@ -6,9 +6,10 @@ const badge=(t,c='')=>'<span class="badge '+c+'">'+esc(t)+'</span>';
 const button=(id,label,cls='',extra='')=>'<button type="button" data-action="'+id+'" class="'+cls+'" '+extra+'>'+esc(label)+'</button>';
 // Plain words, colour and filter group for each position status.
 export const STATES={Moving:['Moving','#177245','moving','good'],'At customer':['At customer','#b45309','customer','warn'],'At yard':['In the yard','#176bba','yard',''],'At site':['At a loading place or border','#176bba','yard',''],Idle:['Stopped for over an hour','#5d7184','stopped',''],Stationary:['Stopped','#5d7184','stopped',''],'Unknown motion':['Stopped','#5d7184','stopped',''],
- 'GPS stale':['No recent position','#a12d2d','silent','warn'],Offline:['No signal for a day or more','#a12d2d','silent','warn'],'No GPS fix':['Tracker has sent nothing','#a12d2d','silent','warn'],'No tracker link':['No tracker','#7a7a7a','none','']};
-export const GROUPS={moving:'Moving',customer:'At customer',yard:'Yard or loading',stopped:'Stopped',silent:'No signal',none:'No tracker'};
-export const state=t=>STATES[t.status]||[t.status,'#5d7184','stopped',''];
+ Parked:['Parked, tracker resting','#7c8fa1','parked',''],'GPS stale':['No recent position','#a12d2d','silent','warn'],Offline:['No signal for a day or more','#a12d2d','silent','warn'],'No GPS fix':['Tracker has sent nothing','#a12d2d','silent','warn'],'No tracker link':['No tracker','#7a7a7a','none','']};
+export const GROUPS={moving:'Moving',customer:'At customer',yard:'Yard or loading',stopped:'Stopped',parked:'Parked',silent:'No signal',none:'No tracker'};
+// A tracker reports rarely while the engine is off, so a truck last seen standing is parked, not lost.
+export const state=t=>t.status==='GPS stale'&&!t.lastMoving?STATES.Parked:STATES[t.status]||[t.status,'#5d7184','stopped',''];
 export const fileText=r=>file(r);
 const EVIDENCE={'Corroborated evidence':['Delivered · note and trip in Ethos','good'],'Operational + note evidence':['Delivered · note in Ethos','good'],'Operational progress · review ERP':['Offloaded · no Ethos note found','warn'],'ERP link · operational progress unverified':['Ethos note found · not yet offloaded',''],'Awaiting evidence':['Not delivered yet','']};
 export const freshState=()=>({q:'',group:'',tab:'',limit:60});

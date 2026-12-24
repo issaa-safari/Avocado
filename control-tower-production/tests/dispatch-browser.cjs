@@ -44,7 +44,7 @@ async function run(){
       if(url.origin===project && url.pathname==='/auth/v1/token'){
         return route.fulfill({json:{access_token:'test',refresh_token:'test',expires_in:3600,user:{id:'test'}}});
       }
-      if(url.origin===project && url.pathname==='/rest/v1/rpc/ct_save_trip_lines_v3'){
+      if(url.origin===project && url.pathname==='/rest/v1/rpc/ct_save_truck_report'){
         const {p}=request.postDataJSON();
         saves.push(p);
         workspace.handover.current.push({truck_id:p.truck_id,shift:p.shift,state:p.handover_state});

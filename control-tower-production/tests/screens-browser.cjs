@@ -57,10 +57,17 @@ async function run(){
   await page.fill('#pasteText','DATE 23/12/2026 REPORT\nSAMPLE LOADS\n2nd shift\nKZA 101A = 2 trips\nKZB 107A = 2c\nKZB 108D = 1 trip\nKZA 105E = nil\nTotal trips = 5');
   await page.click('[data-action="paste-read"]');await snap(page,'paste');assert.match(await text(page),/Total matches: 5/);
   assert.equal(await page.locator('[data-pfield="use"]:checked').count(),3,'An unknown truck is never ticked by itself');
-  await page.click('[data-action="paste-save"]');await says(page,/need attention/);assert.match(await text(page),/Choose the status at handover/);assert.equal((await calls(page,'ct_save_trip_lines_v3')).length,0);
+  await page.click('[data-action="paste-save"]');await says(page,/need attention/);assert.match(await text(page),/Choose the status at handover/);assert.equal((await calls(page,'ct_save_truck_report')).length,0);
   await page.selectOption('[data-pall]','waiting_job');await page.selectOption('[data-pfield="nil_reason"]','no_cargo');await page.check('[data-prow="2"][data-pfield="use"]');
   await page.click('[data-action="paste-save"]');await says(page,/4 line\(s\) saved/);
-  let sent=await calls(page,'ct_save_trip_lines_v3');assert.deepEqual(sent.map(p=>[p.truck_id,p.handover_state,p.lines.at(-1).trips]).sort(),[['t1','waiting_job',2],['t5','waiting_job',0],['t7','waiting_job',2],['t8','waiting_job',1]].sort());
+  let sent=await calls(page,'ct_save_truck_report');assert.deepEqual(sent.map(p=>[p.truck_id,p.handover_state,p.lines.at(-1).trips]).sort(),[['t1','waiting_job',2],['t5','waiting_job',0],['t7','waiting_job',2],['t8','waiting_job',1]].sort());
+  // Two people report the same truck: the second is asked, and nothing is lost in silence.
+  const other=(state,trips)=>page.evaluate(async([state,trips])=>{const rpc=(n,b)=>fetch('/rpc/'+n,{method:'POST',body:JSON.stringify(b)}).then(r=>r.json());const p={date:'2026-12-23',base_id:'mombasa',shift:'2nd',truck_id:'t2',handover_state:state,lines:[{trips}],seen:{at:null,lines:{}}};const r=await rpc('ct_save_truck_report',{p});if(r.changed)return rpc('ct_save_truck_report',{p:{...p,seen:r.seen}});return r},[state,trips]);
+  const t2=()=>card('t2').locator('select[data-hfield]'),openT2=async()=>{if(!await card('t2').evaluate(e=>e.open))await card('t2').locator('summary').click()};
+  await openT2();await t2().selectOption('loading');assert.equal((await other('at_customer',1)).ok,true);await card('t2').locator('[data-action="save-trip"]').click();
+  await page.waitForSelector('dialog.ask');assert.match(await dialog(page).innerText(),/Sample colleague saved .*1 trip/);await page.click('dialog.ask [data-cancel]');await says(page,/still here/);assert.equal(await t2().inputValue(),'loading');
+  await card('t2').locator('[data-action="save-trip"]').click();await page.check('dialog.ask input[value="theirs"]');await submit(page);await says(page,/Their report was kept/);await openT2();assert.equal(await t2().inputValue(),'at_customer');
+  await t2().selectOption('standby');await other('waiting_fuel',1);await card('t2').locator('[data-action="save-trip"]').click();await page.check('dialog.ask input[value="mine"]');await submit(page);await says(page,/saved successfully/);await openT2();assert.equal(await t2().inputValue(),'standby');
   // A report for another day offers to open that day.
   await page.click('[data-action="paste-open"]');await page.fill('#pasteText','22/12/2026 3rd shift\nKZA 101A 1 trip');await page.click('[data-action="paste-read"]');await page.click('[data-action="paste-scope"]');await page.waitForSelector('[data-action="paste-save"]');
   assert.equal(await page.inputValue('#date'),'2026-12-22');assert.equal(await page.locator('[data-pfield="use"]:checked').count(),0,'Already reported trucks start unticked');
@@ -70,6 +77,12 @@ async function run(){
   await page.fill('dialog.ask textarea','KZC 115C kzc116d KZX 999X');await submit(page);await says(page,/2 truck\(s\) added. Not found: KZX999X/);
   await page.locator('select[data-search="Driver"] + .picker').last().click();await page.fill('dialog.ask input[type=search]','noor');
   assert.equal(await page.locator('dialog.ask option').count(),1);await page.click('dialog.ask [data-cancel]');assert.equal(await dialog(page).count(),0);
+  // Someone else saves the plan meanwhile: the person chooses.
+  await page.click('[data-action="discard-allocation"]');if(await dialog(page).count())await submit(page);await page.click('[data-action="edit-allocation"]');await page.fill('[data-jfield="note"] >> nth=0','Mine');await page.locator('[data-jfield="note"]').first().blur();
+  const slot=await page.locator('[data-action="slot"].primary').getAttribute('data-value');await page.clock.setFixedTime(new Date('2026-12-23T18:05:00+03:00'));
+  await page.evaluate(async slot=>{const go=p=>fetch('/rpc/ct_save_allocation',{method:'POST',body:JSON.stringify({p})}).then(r=>r.json()),p={date:'2026-12-23',base_id:'mombasa',slot,jobs:[],seen:null},r=await go(p);if(r.changed)await go({...p,seen:r.seen})},slot);
+  await page.click('[data-action="save-allocation"] >> nth=0');await submit(page);await page.waitForSelector('dialog.ask input[value="theirs"]');assert.match(await dialog(page).innerText(),/Sample colleague saved it/);
+  await page.click('dialog.ask [data-cancel]');await says(page,/still here/);await page.click('[data-action="save-allocation"] >> nth=0');await submit(page);await page.check('dialog.ask input[value="mine"]');await submit(page);await says(page,/Allocation saved/);
   await snap(page,'allocation');await page.click('#nav [data-page="registers"]');await page.click('[data-action="register-tab"][data-value="drivers"]');assert.match(await text(page),/ALLOCATED ON 2026-12-23/i);
   await page.click('#nav [data-page="reports"]');assert.ok((await text(page)).length>100);
   await page.context().close();

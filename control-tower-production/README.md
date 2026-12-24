@@ -42,7 +42,7 @@ browser tab, for at most 10 hours.
 records (set `SHOTS=<folder>` for pictures). `node preview/build.mjs <folder>` builds that same
 clickable preview. It holds invented records only and no live address.
 
-## One system (one-system-1, not yet released)
+## One system (one-system-1, released 24 December 2026)
 
 Dispatch and tracking are one site at `/`. `/dispatch` redirects there and the old `#page` links still open the right page.
 - `public/access.mjs` lists the pages, the roles and the Hidden / Can see / Can work choices. `ct_17_page_access` applies the same rules in the database (`profiles.pages`, `app.ct_sees`): truck positions, movements and site visits need a tracking page; allocations and shift records need the base. `tests/database.mjs` compares the two for every role.
@@ -61,6 +61,15 @@ Dispatch and tracking are one site at `/`. `/dispatch` redirects there and the o
 - A signed version cannot be edited or deleted. A later change shows on the report and needs a new version with a reason; the old figures stay.
 - A delivery note matches a trip only on slip digits, the same truck, a submitted note and a posting date from one day before to seven days after.
 - Undo: put the previous Worker version back. The table and functions may stay; nothing else reads them.
+
+## Release record: one-system-1 (24 December 2026)
+
+- Database: `ct_16_daily_report`, `ct_17_page_access`, `ct_18_no_lost_reports`, `ct_19_no_lost_allocations`.
+- Worker versions: `71d8935b` (first), `94c67c3c`, `ffafba23`, current `3fb96599-6af7-4132-92c5-da512701eee4`. To go back to continuity-1: `289509bd-224a-4f20-9b5a-cc01a714737b`; the four migrations can stay, the older page works with them.
+- `ct_18` and `ct_19`: a save sends what the page knew (`seen`). If someone else saved the truck or the allocation since, nothing is written and the person chooses which version to keep. `ct_save_trip_lines_v3` and `ct_save_allocation_plan_v2` stay for pages opened before this release.
+- A truck last seen standing with a quiet tracker is shown as parked, not as "No signal".
+- The operational records of 22-23 December were deleted with the owner's approval. They are in the schema `backup_20261224_evening`; restoring them was tried in a transaction that was rolled back, and every row matched. Keep both backup schemas until the owner approves their removal.
+- The live A to Z test used temporary TEST accounts, trucks, drivers and trailers, all removed afterwards. The TEST signed reports were removed with `ct_signed_report_is_final` switched off for that one transaction and on again. The audit history keeps the trace.
 
 ## Release record: continuity-1 (24 December 2026)
 

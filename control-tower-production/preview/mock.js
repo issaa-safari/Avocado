@@ -141,7 +141,9 @@ async function snapshot(){
 }
 const fail=message=>{throw Error(message)};
 const rpcs={
- ct_save_allocation_plan_v2({p:x}){
+ ct_save_allocation({p:x}){
+  const was=db.saves.find(s=>s.date===x.date&&s.base_id===x.base_id&&s.slot===x.slot);
+  if((was?.saved_at||'')!==(x.seen||''))return {ok:false,changed:true,by:'Sample colleague',at:was.saved_at,seen:was.saved_at,trucks:db.lines.filter(l=>l.date===x.date&&l.base_id===x.base_id&&l.slot===x.slot).length};
   for(const j of x.jobs){
    const old=db.jobs.find(q=>q.id===j.id);
    if(j.removed){db.jobs=db.jobs.filter(q=>q!==old);db.lines=db.lines.filter(l=>l.job_id!==j.id);continue}
@@ -151,12 +153,14 @@ const rpcs={
   }
   db.saves=db.saves.filter(s=>!(s.date===x.date&&s.base_id===x.base_id&&s.slot===x.slot));db.saves.push({date:x.date,base_id:x.base_id,slot:x.slot,saved_at:iso(Date.now()),saved_by_name:me});return {ok:true};
  },
- ct_save_trip_lines_v3({p:x}){
+ ct_save_truck_report({p:x}){
   const same=t=>t.date===x.date&&t.base_id===x.base_id&&t.shift===x.shift&&t.truck_id===x.truck_id;
+  const was=db.handovers.find(same),mine=db.trips.filter(same),known=Object.keys(x.seen.lines);
+  if((was?.reported_at||null)!==x.seen.at||known.length!==mine.length||mine.some(t=>!known.includes(t.id)))return {ok:false,changed:true,message:'This truck was saved by someone else while you were working on it.',by:'Sample colleague',at:was?.reported_at||iso(Date.now()),state:was?.state,trips:mine.reduce((n,t)=>n+Number(t.trips),0),on_road:0,seen:{at:was?.reported_at||null,lines:Object.fromEntries(mine.map(t=>[t.id,iso(Date.now())]))}};
   if(x.handover_state==='available'&&db.side.some(w=>w.truck_id===x.truck_id&&w.state==='open'))fail('Secondary work is still open. Finish or cancel it before making the truck available');
   const a=expected(x.base_id,x.date,x.shift).find(e=>e.truck_id===x.truck_id)?.allocation_truck_id||null;
   db.trips=db.trips.filter(t=>!same(t));
-  for(const l of x.lines)db.trips.push({...l,id:l.id||uid(),date:x.date,base_id:x.base_id,shift:x.shift,truck_id:x.truck_id,allocation_truck_id:a,activity_customer_name:db.customers.find(c=>c.id===l.activity_ethos_customer)?.name||null,activity_job_file:l.activity_job_file?.startsWith('__')?null:l.activity_job_file,activity_file_state:l.activity_job_file==='__NO_FILE__'?'none_yet':'not_sure',road_trips:l.trips,...(l.on_road?{trips:0,started_date:x.date,started_shift:x.shift}:{})});
+  for(const l of x.lines)db.trips.push({...l,id:l.id||uid(),updated_at:iso(Date.now()),date:x.date,base_id:x.base_id,shift:x.shift,truck_id:x.truck_id,allocation_truck_id:a,activity_customer_name:db.customers.find(c=>c.id===l.activity_ethos_customer)?.name||null,activity_job_file:l.activity_job_file?.startsWith('__')?null:l.activity_job_file,activity_file_state:l.activity_job_file==='__NO_FILE__'?'none_yet':'not_sure',road_trips:l.trips,...(l.on_road?{trips:0,started_date:x.date,started_shift:x.shift}:{})});
   if(x.handover_state){db.handovers=db.handovers.filter(h=>!same(h));db.handovers.push({date:x.date,base_id:x.base_id,shift:x.shift,truck_id:x.truck_id,allocation_truck_id:a,state:x.handover_state,remarks:x.handover_remarks||'',reported_at:iso(Date.now())})}
   return {ok:true};
  },
@@ -165,7 +169,7 @@ const rpcs={
  ct_confirm_handover({p_base:b,p_date:d,p_shift:s,p_note:n}){db.receipts.push({date:d,base_id:b,shift:s,items:carry(b,d,s).map(h=>({truck_id:h.truck_id,plate:plate(h.truck_id),state:h.state})),note:n,confirmed_at:iso(Date.now()),confirmed_by_name:me});return {ok:true}},
  ct_finish_work({p:x}){if(db.side.some(w=>w.truck_id===x.truck_id&&w.state==='open'))fail('Finish or cancel the open secondary work first');for(const l of db.lines)if(l.truck_id===x.truck_id&&l.date<x.before&&!l.finished_at)l.finished_at=iso(Date.now());return {ok:true}},
  ct_side_work_start({p:x}){const {job_file:f,date,shift,...r}=x;db.side.push({...r,id:uid(),allocation_truck_id:expected(x.base_id,date,shift).find(e=>e.truck_id===x.truck_id)?.allocation_truck_id||null,started_date:date,started_shift:shift,customer_name:db.customers.find(c=>c.id===x.ethos_customer)?.name||null,job_file:f.startsWith('__')?null:f,file_state:f==='__NO_FILE__'?'none_yet':'linked',state:'open'});return {ok:true}},
- ct_side_work_finish({p:x}){const w=db.side.find(q=>q.id===x.id);Object.assign(w,{state:x.outcome,finished_date:x.date,finished_shift:x.shift});if(x.outcome==='done')db.trips.push({id:uid(),date:x.date,base_id:w.base_id,shift:x.shift,truck_id:w.truck_id,allocation_truck_id:w.allocation_truck_id,trips:Number(x.trips),units:null,unit_type:null,container_no:'',dn_or_gate_pass:'',weight_t:null,remarks:x.note||w.remarks||'',nil_reason:null,on_road:false,arrived_at:null,activity_kind:'secondary',activity_ethos_customer:w.ethos_customer,activity_customer_name:w.customer_name,activity_ethos_consignee:w.ethos_consignee,activity_job_file:w.job_file,activity_file_state:w.file_state,activity_route:w.route});return {ok:true}},
+ ct_side_work_finish({p:x}){const w=db.side.find(q=>q.id===x.id);Object.assign(w,{state:x.outcome,finished_date:x.date,finished_shift:x.shift});if(x.outcome==='done')db.trips.push({id:uid(),updated_at:iso(Date.now()),date:x.date,base_id:w.base_id,shift:x.shift,truck_id:w.truck_id,allocation_truck_id:w.allocation_truck_id,trips:Number(x.trips),units:null,unit_type:null,container_no:'',dn_or_gate_pass:'',weight_t:null,remarks:x.note||w.remarks||'',nil_reason:null,on_road:false,arrived_at:null,activity_kind:'secondary',activity_ethos_customer:w.ethos_customer,activity_customer_name:w.customer_name,activity_ethos_consignee:w.ethos_consignee,activity_job_file:w.job_file,activity_file_state:w.file_state,activity_route:w.route});return {ok:true}},
  ct_staff_list:()=>db.staff,
  ct_staff_save({p:{temporary_password:t,...x}}){const u=db.staff.find(q=>q.id===x.id);Object.assign(u,x,{ready:true,must_change_password:u.must_change_password||!!t});return {ok:true}},
  ct_password_changed:()=>null,

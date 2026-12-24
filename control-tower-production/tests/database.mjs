@@ -125,6 +125,20 @@ try{
  assert.equal((await openFor('2026-12-09','TST001A')).filter(x=>x.date==='2026-12-08').length,1);
  r=await save(dispatcher,daily('2026-12-09'));assert.equal(r.ok,true,JSON.stringify(r));
  assert.equal((await openFor('2026-12-09','TST001A')).filter(x=>x.date==='2026-12-08').length,0);
+ // Two people on one allocation: the second is refused until it has seen the first.
+ const saveSeen=(seen,q)=>as(dispatcher,'select public.ct_save_allocation($1)',[{...q,seen}]),two=main('2026-09-21','1st',trucks[2]);
+ r=await saveSeen(null,two);assert.equal(r.ok,true,JSON.stringify(r));
+ r=await saveSeen(null,main('2026-09-21','1st',trucks[1]));assert.equal(r.changed,true);assert.equal(r.trucks,1);assert.ok(r.by&&r.seen);
+ assert.equal(await one("select count(*)::int from public.allocation_trucks where date='2026-09-21' and truck_id=$1",[trucks[1]]),0,'Nothing written');
+ assert.match((await saveSeen(undefined,two)).error,/Reload/);
+ // Two people on one truck: the second save is refused until it has seen the first.
+ const saveTruck=(seen,lines,state='loading')=>as(dispatcher,'select public.ct_save_truck_report($1)',[{date:'2026-09-20',base_id:'mombasa',shift:'1st',truck_id:trucks[2],handover_state:state,confirm_containers:[],lines,seen}]);
+ const unseen={at:null,lines:{}},stored=async()=>(await db.query("select count(*)::int n,coalesce(sum(trips),0)::int t from public.trip_lines where date='2026-09-20' and truck_id=$1",[trucks[2]])).rows[0];
+ r=await saveTruck(unseen,[{trips:2}]);assert.equal(r.ok,true,JSON.stringify(r));
+ r=await saveTruck(unseen,[{trips:1}]);assert.equal(r.ok,false);assert.equal(r.changed,true);assert.equal(Number(r.trips),2);assert.equal(r.state,'loading');assert.ok(r.by);assert.deepEqual(await stored(),{n:1,t:2});
+ const first=r.seen;r=await saveTruck(first,[{id:Object.keys(first.lines)[0],trips:2},{trips:1}]);assert.equal(r.ok,true,JSON.stringify(r));assert.deepEqual(await stored(),{n:2,t:3});
+ r=await saveTruck(first,[]);assert.equal(r.changed,true,'An older view is refused again');
+ assert.match((await saveTruck(undefined,[])).error,/Reload/);
  console.log('Work of any age, fuel waiting and secondary work across shifts passed.');
 
  // The incoming shift confirms once what it received.

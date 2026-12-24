@@ -1,7 +1,7 @@
 // Page access rules, alerts, waiting times and map arithmetic, without a browser.
 import assert from 'node:assert/strict';
 import {PAGES,ROLES,levelsOf,permissionsFor,roleFor} from '../public/access.mjs';
-import {alerts,late,trackingRows,trackingHtml,truckHtml,freshLine,freshState} from '../public/tracking.mjs';
+import {alerts,late,trackingRows,trackingHtml,truckHtml,freshLine,freshState,state} from '../public/tracking.mjs';
 import {fit,groups,project} from '../public/map.mjs';
 for(const [key,r] of Object.entries(ROLES)){
  const {permissions,pages}=permissionsFor(r.levels,r.anyDate);
@@ -25,6 +25,7 @@ assert.deepEqual(alerts(s).map(a=>[a.kind,a.rows.map(r=>r.truck).join()]),[['act
 for(const p of ['map','delays','jobs','alerts','trackers','places','km'])for(const tab of ['','visits','customers','gps','ethos']){const st={...freshState(),tab},r=trackingRows(p,s,st);assert.ok(r.rows.every(x=>x.length===r.headers.length),p);const h=trackingHtml(p,s,st);assert.ok(!h.includes('Place <b>'),p+' escapes text');assert.ok(!/undefined|null|NaN|SLA|geofence|Wialon|ERP/.test(h.replace(/<[^>]+>/g,' ')),p+tab+' has a technical word')}
 assert.equal(trackingRows('km',s,freshState()).rows[0][1],1,'Short movements are not trips');
 assert.equal(trackingRows('map',s,{...freshState(),q:'kza4'}).rows.length,1,'Spaces in a registration do not matter');
+assert.deepEqual([state(T('a','GPS stale'))[2],state(T('b','GPS stale',{lastMoving:true}))[2],state(T('c','Offline'))[2]],['parked','silent','silent'],'A resting tracker on a standing truck is not a lost signal');
 assert.match(freshLine(s,'',Date.parse(now)+60000),/Positions updated/);assert.match(freshLine(s,'',Date.parse(now)+30*60000),/stopped updating/);
 assert.match(truckHtml({truck:{id:'1',plate:'KZA 1'},driver:'D',trailer:'—',base:'M',today:[],open:'',snap:s,tracking:true,buttons:''}),/Late by 2 h/);
 const pts=[{lat:-4.05,lon:39.66},{lat:-1.29,lon:36.82}],f=fit(pts,600,400);
