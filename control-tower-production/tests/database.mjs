@@ -158,4 +158,60 @@ try{
  // The new tables are reachable only through these functions.
  for(const table of ['ct_side_work','ct_handover_receipt']){r=await as(boss,'select * from public.'+table);assert.match(r?.error||'',/permission denied/,table)}
  console.log('Handover receipt, container counting and staff accounts passed.');
+ // ---- Daily management report ----
+ {
+ const d='2026-12-10',boss2=await staff(['shift.enter','shift.close','shift.reopen','allocation.edit','reports','any_date']);
+ const daily=(user=boss2)=>as(user,'select public.ct_daily_report($1,$2)',['mombasa',d]);
+ const sign=(extra={},user=boss2)=>as(user,'select public.ct_sign_daily_report($1)',[{base_id:'mombasa',date:d,...extra}]);
+ const shift3=async s=>as(boss2,'select public.ct_close_shift_v3($1,$2,$3)',[d,'mombasa',s]);
+ // Earlier parts of this test left open work. End it so this day holds only its own trucks.
+ await db.query("update public.ct_shift_handover set state='available'");await db.query("update public.allocation_trucks set finished_at=now(),finished_how='job_completed'");
+ const two=plan(d,'day',trucks[0]);two.jobs[0].trucks.push({truck_id:trucks[1],driver_id:null,trailer_id:null,file_choice:'__NO_FILE__'});
+ r=await save(dispatcher,two);assert.equal(r.ok,true,JSON.stringify(r));
+ assert.match((await daily(reader)).error,/Not authorized/);
+ for(const [s,start] of [['1st','06:30'],['2nd','16:00']])await db.query("insert into public.gps_trips(truck_id,started_at,ended_at,km) values($1,$2::timestamptz,$2::timestamptz+interval '1 hour',12)",[trucks[1],`${d}T${start}:00+03:00`]);
+ r=await daily();
+ assert.deepEqual([r.live.totals.expected,r.live.totals.missing,r.live.totals.missing_moved,r.live.totals.trips],[6,6,2,0]);
+ assert.match((await sign({fingerprint:r.live.fingerprint,note:'x'})).error,/Close first: 1st shift, 2nd shift, 3rd shift/);
+ // Trips and containers stay separate; a slip matches a note only for the same truck and a submitted note.
+ assert.equal((await report(d,'1st',trucks[0],'waiting_job',[{trips:1,units:2,unit_type:'containers',dn_or_gate_pass:'GATE 4567'}])).ok,true);
+ assert.equal((await report(d,'1st',trucks[1],'waiting_job',[{trips:0,nil_reason:'no_cargo'}])).ok,true);
+ const note=(id,truck,status)=>db.query("insert into public.ethos_delivery_notes(name,docstatus,truck_id,slips,posting_date) values($1,$2,$3,array['4567'],$4)",[id,status,truck,d]);
+ await note('DN-OTHER',trucks[1],1);await note('DN-DRAFT',trucks[0],0);assert.equal((await daily()).live.totals.matched_trips,0);
+ await note('DN-RIGHT',trucks[0],1);r=await daily();
+ assert.deepEqual([r.live.totals.trips,r.live.totals.containers,r.live.totals.matched_trips,r.live.totals.nil,r.live.totals.missing],[1,2,1,1,4]);assert.equal(r.live.work[0].delivery_note,'DN-RIGHT');
+ assert.deepEqual(r.live.clients.map(c=>[c.customer,Number(c.trips)]),[['Test Customer',1]]);
+ for(const s of ['2nd','3rd'])for(const t of trucks.slice(0,2))assert.equal((await report(d,s,t,'waiting_fuel')).ok,true);
+ for(const s of ['1st','2nd','3rd'])assert.equal((await shift3(s)).ok,true);
+ r=await daily();assert.deepEqual([r.blockers,r.can_sign,r.live.totals.missing,Number(r.live.totals.closed_trips)],[[],true,0,1]);
+ assert.match((await sign({fingerprint:'old'})).error,/figures changed/);assert.match((await sign({fingerprint:r.live.fingerprint},dispatcher)).error,/Only a supervisor/);
+ assert.deepEqual(await sign({fingerprint:r.live.fingerprint}),{ok:true,version:1});assert.match((await sign({fingerprint:r.live.fingerprint})).error,/already signed/);
+ // A later correction shows old and new figures, who reopened the shift and why, and needs its own signature.
+ assert.equal((await as(boss2,'select public.reopen_shift($1,$2,$3,$4)',[d,'mombasa','1st','Missed one trip'])).ok,true);
+ assert.equal((await report(d,'1st',trucks[0],'waiting_job',[{trips:3,units:2,unit_type:'containers'}])).ok,true);
+ r=await daily();assert.equal(r.changes.length,1);assert.deepEqual([Number(r.changes[0].was.trips),Number(r.changes[0].now.trips),r.changes[0].reopen_reason],[1,3,'Missed one trip']);
+ assert.equal(Number(r.versions[0].report.totals.trips),1);assert.match((await sign({fingerprint:r.live.fingerprint,reason:'x'})).error,/Close first: 1st shift/);
+ assert.equal((await shift3('1st')).ok,true);r=await daily();assert.match((await sign({fingerprint:r.live.fingerprint})).error,/reason/);
+ assert.deepEqual(await sign({fingerprint:r.live.fingerprint,reason:'One trip was missed'}),{ok:true,version:2});
+ r=await daily();assert.deepEqual(r.versions.map(v=>[v.version,Number(v.report.totals.trips),v.changes.length]),[[2,3,1],[1,1,0]]);assert.equal(r.changes.length,0);
+ // Work finished later, or a job file added later, does not disturb a signed day.
+ await db.query("update public.allocation_trucks set finished_at=now(),finished_how='job_completed',job_file_state='not_sure',driver_id=null where date=$1",[d]);assert.equal((await daily()).changes.length,0);
+ await assert.rejects(db.query('delete from public.ct_daily_report_version'),/cannot be changed/);await assert.rejects(db.query("update public.ct_daily_report_version set note='x'"),/cannot be changed/);
+ r=await as(boss2,'select * from public.ct_daily_report_version');assert.match(r?.error||'',/permission denied/);
+ r=await as(boss2,'select public.ct_daily_overview($1)',[d]);assert.deepEqual(r.map(x=>[x.base_id,x.signed.version,x.changed]),[['mombasa',2,false]]);
+ // Bases without shifts sign one whole-day report, and gaps need an explanation.
+ const n=await staff(['shift.enter','shift.close','shift.reopen','allocation.edit','reports','any_date'],['nairobi']),nt=[];
+ for(const x of ['NBO001A','NBO002B'])nt.push(await one("insert into public.trucks(plate,base_id) values($1,'nairobi') returning id",[x]));
+ const np=plan(d,'day',nt[0],{driver_id:null,trailer_id:null},'nairobi');np.jobs[0].trucks.push({truck_id:nt[1],driver_id:null,trailer_id:null,file_choice:'__NO_FILE__'});
+ r=await save(n,np);assert.equal(r.ok,true,JSON.stringify(r));
+ r=await as(n,'select public.ct_save_trip_lines_v3($1)',[{date:d,base_id:'nairobi',shift:'Day',truck_id:nt[0],confirm_containers:[],lines:[{trips:2}]}]);assert.equal(r.ok,true,JSON.stringify(r));
+ const nday=(t,lines)=>as(n,'select public.ct_save_trip_lines_v3($1)',[{date:d,base_id:'nairobi',shift:'Day',truck_id:t,confirm_containers:[],lines}]),nclose=()=>as(n,'select public.ct_close_shift_v3($1,$2,$3)',[d,'nairobi','Day']);
+ assert.match((await nclose()).error,/NBO002B/);assert.equal((await nday(nt[1],[{trips:0,nil_reason:'no_cargo'}])).ok,true);r=await nclose();assert.equal(r.ok,true,JSON.stringify(r));
+ // A truck added after closing is the only way a gap reaches the signature.
+ nt.push(await one("insert into public.trucks(plate,base_id) values('NBO003C','nairobi') returning id"));r=await save(n,plan(d,'day',nt[2],{driver_id:null,trailer_id:null},'nairobi'));assert.equal(r.ok,true,JSON.stringify(r));
+ r=await as(n,'select public.ct_daily_report($1,$2)',['nairobi',d]);assert.deepEqual([r.live.totals.expected,r.live.totals.missing,Number(r.live.totals.trips)],[3,1,2]);
+ const ns=extra=>as(n,'select public.ct_sign_daily_report($1)',[{base_id:'nairobi',date:d,fingerprint:r.live.fingerprint,...extra}]);
+ assert.match((await ns()).error,/Explain the trucks/);assert.equal((await ns({note:'Truck in workshop'})).ok,true);
+ console.log('Daily report, signing, corrections and delivery-note matching passed.');
+ }
 }finally{await db.end()}

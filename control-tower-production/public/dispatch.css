@@ -49,3 +49,12 @@ td .actions { margin:0; }
 @media (max-width:480px) { .triprow, .fields { grid-template-columns:minmax(0,1fr); } .wide { grid-column:auto; } }
 @media (max-width:850px) { .sidebar a:not([hidden]), .sidebar .boundary { display:block; margin:0; flex:none; } .sidebar .boundary { border:0; padding:0 8px; } .sidebar .boundary span { display:none; } }
 #content > p.muted { margin-bottom:10px; }
+/* Daily report */
+.signline { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); background:#122637; color:white; border-radius:10px; margin:14px 0; }
+.signline div { padding:14px 16px; } .signline div+div { border-left:1px solid #39546a; }
+.signline small { color:#c5d3df; } .signline strong { display:block; font-size:1.9rem; line-height:1.15; }
+button.metric { text-align:left; font-weight:400; }
+button.metric[aria-expanded=true] { border-color:#176bba; background:#edf4fb; }
+.reporthead .badge { margin-left:6px; }
+label.inline select { width:auto; }
+@media print { button.metric { display:block !important; } .noprint { display:none; } .signline { color:#000; background:none; border:1px solid #888; } .signline small { color:#000; } .job, tr { break-inside:avoid; } h2, #content > p { break-after:avoid; } }

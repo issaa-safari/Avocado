@@ -42,6 +42,17 @@ browser tab, for at most 10 hours.
 records (set `SHOTS=<folder>` for pictures). `node preview/build.mjs <folder>` builds that same
 clickable preview. It holds invented records only and no live address.
 
+## Daily management report (daily-report-1, not yet released)
+
+`ct_16_daily_report` adds `ct_daily_report(base,date)`, `ct_daily_overview(date)`, `ct_sign_daily_report(jsonb)` and the table `ct_daily_report_version`.
+
+- Every figure on the page, in the PDF, the CSV and the WhatsApp text comes from `app.ct_daily_build`. No screen counts for itself.
+- A truck is missing when it owed an answer in an ended shift and has no trip, NIL reason, on-road record or handover status. GPS kilometres are shown beside it as evidence only.
+- Provisional from 07:00 the next morning, due by 09:00. Signing needs `shift.reopen` (Supervisor, Administrator), an ended day and closed shifts.
+- A signed version cannot be edited or deleted. A later change shows on the report and needs a new version with a reason; the old figures stay.
+- A delivery note matches a trip only on slip digits, the same truck, a submitted note and a posting date from one day before to seven days after.
+- Undo: put the previous Worker version back. The table and functions may stay; nothing else reads them.
+
 ## Release record: continuity-1 (24 December 2026)
 
 Live, approved by the owner. Order used: backup, `ct_15_continuity`, `staff-accounts`, Worker.

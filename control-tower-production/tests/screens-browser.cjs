@@ -80,6 +80,27 @@ async function run(){
   page=await open('management');await page.waitForSelector('.tasks');
   for(const p of ['allocation','shift']){await page.click('[data-page="'+p+'"]');assert.equal(await page.locator('[data-action="edit-allocation"],[data-action="paste-open"],[data-action="receive"],[data-action="save-trip"]').count(),0)}
   await page.context().close();
+  // Daily report: gaps first, numbers open their trucks, then close, sign and correct.
+  page=await open('supervisor');await page.waitForSelector('[data-action="daily-go"]');assert.match(await text(page),/Sign yesterday’s report/);await page.click('[data-action="daily-go"]');await page.waitForSelector('.signline');
+  assert.equal(await page.inputValue('#date'),'2026-12-22');let t=await text(page);assert.match(t,/signature overdue/i);assert.match(t,/2 truck shifts with no report/i);assert.match(t,/1 of them moved 2 km or more by GPS/);assert.match(t,/Close first: 3rd shift/);
+  assert.ok(await page.isDisabled('[data-action="daily-sign"]'));assert.match(await page.innerText('#content table >> nth=0'),/KZA 103C[\s\S]*KZB 108B|KZA 103C/);await snap(page,'daily');
+  await page.click('[data-metric="matched"]');assert.match(await text(page),/SAMPLE-DN-1206/);await page.click('[data-metric="trips"]');const listed=await page.locator('#dailyBehind + .tablewrap tbody tr td:nth-child(6)').allInnerTexts();
+  assert.equal(listed.reduce((n,x)=>n+Number(x),0),Number(await page.innerText('[data-metric="trips"] strong')),'A number equals the rows behind it');
+  await page.click('[data-action="daily-copy"]');const wa=await page.inputValue('dialog.ask textarea');assert.match(wa,/PROVISIONAL/);assert.match(wa,/No report: 2 truck shifts/);assert.ok(wa.length<1500);await page.click('dialog.ask [data-cancel]');
+  // Fill the two gaps, close the shift and sign.
+  for(const id of ['t3','t8']){
+   await page.click('[data-page="daily"]');await page.click('[data-action="goto"][data-truck="'+id+'"]');const c=page.locator('details[data-truck="'+id+'"]');await c.locator('select[data-hfield]').selectOption('waiting_job');
+   await c.locator('[data-action="save-trip"]').first().click();await page.waitForFunction(()=>/saved/i.test(document.querySelector('#notice').textContent));
+  }
+  await page.click('[data-action="close-shift"]');await submit(page);await page.waitForTimeout(200);await page.click('[data-page="daily"]');await page.waitForSelector('[data-action="daily-sign"]:not([disabled])');
+  await page.click('[data-action="daily-sign"]');await submit(page);await says(page,/version 1/);await page.waitForSelector('.signline');assert.match(await text(page),/Signed · version 1/i);assert.equal(await page.locator('[data-action="daily-sign"]').count(),0);
+  // A signed report with a correction shows the old and new figure, the reason and who made it.
+  await page.click('[data-action="daily-day"][data-step="-1"]');await page.waitForFunction(()=>/Signed · version 2/i.test(document.querySelector('#content').innerText));t=await text(page);
+  assert.match(t,/One trip was missed on the first count/);assert.match(t,/Weighbridge slip found/);const now2=Number(await page.innerText('[data-metric="trips"] strong'));await snap(page,'daily-signed');
+  await page.selectOption('[data-daily-view]','1');assert.equal(Number(await page.innerText('[data-metric="trips"] strong')),now2-1);assert.match(await text(page),/Viewing signed version 1 of 2/i);
+  assert.match(await page.innerText('.signline'),/Signed trips \(version 1\)/i);await page.selectOption('[data-daily-view]','live');await page.click('[data-metric="trips"]');
+  if(shots)await page.pdf({path:path.join(shots,'daily.pdf'),format:'A4',margin:{top:'10mm',bottom:'10mm',left:'8mm',right:'8mm'}});await page.context().close();
+  page=await open('management');await page.click('[data-page="daily"]');await page.waitForSelector('.signline');assert.equal(await page.locator('[data-action="daily-sign"],[data-action="goto"]').count(),0);assert.match(await text(page),/ALL BASES/i);await page.context().close();
   // Staff accounts.
   page=await open('admin');await page.waitForSelector('.tasks');await page.click('#staffNav');await page.waitForSelector('[data-action="staff-add"]');await page.click('[data-action="staff-add"]');
   await page.fill('dialog.ask [data-f=full_name]','New Clerk');await page.fill('dialog.ask [data-f=email]','clerk@example.com');await page.check('dialog.ask input[value=clerk]');await page.check('dialog.ask input[value=mombasa]');await snap(page,'staff');await submit(page);
@@ -88,7 +109,7 @@ async function run(){
   sent=await calls(page,'ct_staff_save');assert.ok(!sent[0].permissions.includes('job_control'));await page.context().close();
   // Phone: nothing wider than the screen.
   page=await open('supervisor','dispatch.html',{viewport:{width:390,height:844},isMobile:true,hasTouch:true});await page.waitForSelector('.tasks');
-  for(const p of ['today','allocation','shift','reports','drivers']){await page.click('[data-page="'+p+'"]');assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),p+' overflows on a phone');await snap(page,'phone-'+p)}
+  for(const p of ['today','allocation','shift','daily','reports','drivers']){await page.click('[data-page="'+p+'"]');if(p==='daily')await page.waitForSelector('.signline');assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),p+' overflows on a phone');await snap(page,'phone-'+p)}
   await page.context().close();
   // Tracking pages.
   page=await open('supervisor','tracking.html');await page.waitForSelector('.live-banner');await page.waitForTimeout(200);await snap(page,'tracking');
@@ -100,7 +121,7 @@ async function run(){
   // The preview frame itself: role and page switches.
   page=await open('x','index.html');const frame=()=>page.frameLocator('iframe');await frame().locator('.tasks').waitFor();
   await page.selectOption('#role','admin');await frame().locator('#staffNav').waitFor();await page.click('#toTracking');await frame().locator('.live-banner').waitFor();await page.click('#reset');await frame().locator('.tasks').waitFor();
-  assert.deepEqual(errors,[]);console.log('Screens passed: today, handover, secondary work, recovery, WhatsApp report, allocation, roles, staff, phone and tracking.');
+  assert.deepEqual(errors,[]);console.log('Screens passed: today, handover, secondary work, recovery, WhatsApp report, allocation, roles, staff, daily report, phone and tracking.');
  }catch(e){const p=browser.contexts().at(-1)?.pages()[0];console.error(errors,await p?.innerText('body').then(t=>t.slice(0,1800)).catch(()=>''));throw e}finally{await browser.close();fs.rmSync(dir,{recursive:true,force:true})}
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
