@@ -18,13 +18,13 @@ function secure(response) {
 export default {
   async fetch(request, env) {
     if (!['GET','HEAD'].includes(request.method)) return secure(new Response("Method not allowed",{status:405,headers:{Allow:"GET, HEAD"}}));
-    if (new URL(request.url).pathname === '/health') return secure(new Response(request.method==='HEAD'?null:JSON.stringify({status:"ok",service:"autotrucks-control-tower",release:"dispatch-draft-protection-1-carryover"}),{headers:{"Content-Type":"application/json"}}));
+    if (new URL(request.url).pathname === '/health') return secure(new Response(request.method==='HEAD'?null:JSON.stringify({status:"ok",service:"autotrucks-control-tower",release:"continuity-1"}),{headers:{"Content-Type":"application/json"}}));
     if (new URL(request.url).pathname === "/api/dispatch") return secure(await dispatchWorkspace(request));
     if (new URL(request.url).pathname === "/api/snapshot") return secure(await buildSnapshot(request));
     // Assets canonicalizes /index.html to /. Forward the original path to avoid a loop.
     const asset = await env.ASSETS.fetch(request);
     const response = secure(asset);
-    if (asset.ok && ['/dispatch-ui.mjs', '/dispatch-model.mjs'].includes(new URL(request.url).pathname)) {
+    if (asset.ok && new URL(request.url).pathname.endsWith('.mjs')) {
       response.headers.set('Content-Type', 'text/javascript; charset=utf-8');
     }
     return response;

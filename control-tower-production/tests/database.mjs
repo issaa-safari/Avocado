@@ -68,4 +68,94 @@ try{
   r=await as(dispatcher,sql);assert.match(r?.error||'',/permission denied/,sql);
  }
  console.log('Shift closing, handover lock and direct-write protection passed.');
+ // ---- Continuity ----
+ const context=(date,user=dispatcher)=>as(user,'select public.ct_continuity_context($1,$2)',['mombasa',date]);
+ const openFor=async(date,plate='TST003C')=>(await context(date)).open_work.filter(x=>x.plate===plate);
+ const expected=async(date,shift)=>(await db.query('select t.plate from app.ct_shift_expected($1,$2,$3) e join public.trucks t on t.id=e.truck_id order by 1',[date,'mombasa',shift])).rows.map(r=>r.plate);
+ const report=(date,shift,truck,state,lines=[])=>as(dispatcher,'select public.ct_save_trip_lines_v3($1)',[{date,base_id:'mombasa',shift,truck_id:truck,handover_state:state,confirm_containers:[],lines}]);
+ const long=await one("select id from public.job_types where not is_shunting order by sort_order limit 1");
+ const main=(date,slot,truck)=>{const p=plan(date,slot,truck,{driver_id:null,trailer_id:null});p.jobs[0].job_type_id=long;return p};
+ // Waiting for fuel carries to the next shift, day and month, although no shift was closed.
+ const old='2026-10-05';
+ r=await save(dispatcher,main(old,'1st',trucks[2]));assert.equal(r.ok,true,JSON.stringify(r));
+ r=await report(old,'1st',trucks[2],'waiting_fuel');assert.equal(r.ok,true,JSON.stringify(r));
+ assert.ok((await expected(old,'2nd')).includes('TST003C'));
+ assert.ok((await expected('2026-12-05','1st')).includes('TST003C'));
+ r=await context('2026-12-05');
+ const work=r.open_work.find(x=>x.plate==='TST003C');
+ assert.equal(work.state,'waiting_fuel');assert.equal(work.since,old);
+ assert.equal((await openFor(old)).length,0);
+ const finish=(user,extra={})=>as(user,'select public.ct_finish_work($1)',[{base_id:'mombasa',truck_id:trucks[2],line_id:work.line_id,before:'2026-12-05',outcome:'completed',note:'Delivered',...extra}]);
+ assert.match((await finish(reader)).error,/Not authorized/);
+ assert.match((await finish(dispatcher,{note:' '})).error,/note/);
+ assert.match((await finish(dispatcher,{line_id:trucks[0]})).error,/changed/);
+
+ // Secondary work spans shifts, keeps the main job reserved and is counted once.
+ const side=(action,p,user=dispatcher)=>as(user,`select public.ct_side_work_${action}($1)`,[p]);
+ const start={base_id:'mombasa',date:'2026-12-05',shift:'1st',truck_id:trucks[2],ethos_customer:'CUST-1',job_file:'__NO_FILE__',route:'Yard to wagon'};
+ assert.match((await side('start',{...start,ethos_customer:''})).error,/client or consignee/);
+ assert.match((await side('start',start,reader)).error,/not authorized/);
+ r=await side('start',start);assert.equal(r.ok,true,JSON.stringify(r));const sideId=r.id;
+ assert.match((await side('start',start)).error,/already has open/);
+ assert.equal(await one('select allocation_truck_id from public.ct_side_work where id=$1',[sideId]),work.line_id);
+ assert.match((await report('2026-12-05','1st',trucks[2],'available')).error,/Secondary work is still open/);
+ assert.match((await finish(dispatcher)).error,/secondary work/);
+ r=await report('2026-12-05','1st',trucks[2],'waiting_job');assert.equal(r.ok,true,JSON.stringify(r));
+ assert.ok((await expected('2026-12-05','2nd')).includes('TST003C'));
+ const done={id:sideId,date:'2026-12-05',shift:'2nd',outcome:'done',trips:2};
+ assert.match((await side('finish',{...done,trips:0})).error,/completed trips/);
+ r=await side('finish',done);assert.equal(r.ok,true,JSON.stringify(r));
+ assert.match((await side('finish',done)).error,/already closed/);
+ r=(await db.query("select shift,trips,activity_kind,activity_customer_name from public.trip_lines where truck_id=$1",[trucks[2]])).rows;
+ assert.deepEqual(r,[{shift:'2nd',trips:2,activity_kind:'secondary',activity_customer_name:'Test Customer'}]);
+ // The main job is still open, then ends with a record and stops carrying.
+ assert.equal((await openFor('2026-12-05')).length,1);
+ r=await finish(dispatcher);assert.deepEqual(r,{ok:true,lines:1});
+ assert.equal((await openFor('2026-12-05')).length,0);
+ assert.ok(!(await expected('2026-12-06','1st')).includes('TST003C'));
+ assert.equal(await one("select count(*)::int from public.allocation_changes where note='Delivered'"),1);
+ // Nairobi and other day bases have no handover: a main job without a completed trip stays open.
+ r=await save(dispatcher,main('2026-11-10','day',trucks[1]));assert.equal(r.ok,true,JSON.stringify(r));
+ r=await openFor('2026-12-05','TST002B');assert.equal(r.length,1);assert.equal(r[0].state,null);
+ // Shunting planned again on a later day continues there; without a new plan the open line stays listed.
+ const shunt=await one("select id from public.job_types where is_shunting order by sort_order limit 1");
+ const daily=date=>{const p=plan(date,'day',trucks[0],{driver_id:null,trailer_id:null});p.jobs[0].job_type_id=shunt;return p};
+ r=await save(dispatcher,daily('2026-12-08'));assert.equal(r.ok,true,JSON.stringify(r));
+ r=await report('2026-12-08','1st',trucks[0],'waiting_job');assert.equal(r.ok,true,JSON.stringify(r));
+ assert.equal((await openFor('2026-12-09','TST001A')).filter(x=>x.date==='2026-12-08').length,1);
+ r=await save(dispatcher,daily('2026-12-09'));assert.equal(r.ok,true,JSON.stringify(r));
+ assert.equal((await openFor('2026-12-09','TST001A')).filter(x=>x.date==='2026-12-08').length,0);
+ console.log('Work of any age, fuel waiting and secondary work across shifts passed.');
+
+ // The incoming shift confirms once what it received.
+ r=await report('2026-12-05','2nd',trucks[2],'loading');assert.equal(r.ok,true,JSON.stringify(r));
+ const confirm=(user,note)=>as(user,'select public.ct_confirm_handover($1,$2,$3,$4)',['mombasa','2026-12-05','3rd',note]);
+ assert.match((await confirm(reader)).error,/not authorized/);
+ r=await confirm(dispatcher,'One seal missing');assert.equal(r.ok,true,JSON.stringify(r));
+ assert.match((await confirm(dispatcher)).error,/already confirmed/);
+ r=(await context('2026-12-05')).receipts[0];
+ assert.equal(r.note,'One seal missing');assert.equal(r.items.find(x=>x.plate==='TST003C').state,'loading');
+
+ // Two containers on one truck are one trip; a single number still fills both.
+ r=await report('2026-12-05','3rd',trucks[2],'loading',[{trips:1,units:2,unit_type:'containers'},{units:3,unit_type:'containers'}]);
+ assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.trips,4);assert.equal(Number(r.units),5);
+
+ // Staff accounts: administrators only, and never lock yourself out.
+ const boss=await staff(['users'],['mombasa']);
+ const id=await one("insert into auth.users(email) values('new.person@example.test') returning id");
+ const staffSave=(user,p)=>as(user,'select public.ct_staff_save($1)',[p]);
+ const person={id,full_name:'New Person',permissions:['shift.enter'],bases:['mombasa'],active:true,temporary_password:true};
+ assert.match((await staffSave(dispatcher,person)).error,/Not authorized/);
+ assert.match((await as(dispatcher,'select public.ct_staff_list()')).error,/Not authorized/);
+ assert.match((await staffSave(boss,{...person,bases:[]})).error,/at least one base/);
+ assert.match((await staffSave(boss,{...person,permissions:['shift.enter','job_control']})).error,/Job control/);
+ r=await staffSave(boss,person);assert.equal(r.ok,true,JSON.stringify(r));
+ assert.match((await staffSave(boss,{id:boss,full_name:'Boss',permissions:['reports'],bases:['mombasa']})).error,/your own/);
+ r=(await as(boss,'select public.ct_staff_list()')).find(x=>x.id===id);
+ assert.equal(r.must_change_password,true);assert.deepEqual(r.permissions,['shift.enter']);
+ await as(id,'select public.ct_password_changed()');
+ assert.equal(await one('select must_change_password from public.profiles where id=$1',[id]),false);
+ // The new tables are reachable only through these functions.
+ for(const table of ['ct_side_work','ct_handover_receipt']){r=await as(boss,'select * from public.'+table);assert.match(r?.error||'',/permission denied/,table)}
+ console.log('Handover receipt, container counting and staff accounts passed.');
 }finally{await db.end()}

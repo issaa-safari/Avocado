@@ -34,7 +34,9 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
     if(result.length>=max)throw new HttpError(503,'Data snapshot exceeded its row limit; no incomplete totals returned.');
    }
   };
-  const profile=(await select('profiles','id,active,permissions,bases,all_bases',{id:'eq.'+user.id,limit:'1'}))[0];
+  const profile=(await select('profiles','id,active,permissions,bases,all_bases,must_change_password',{id:'eq.'+user.id,limit:'1'}))[0];
+  const dispatch=['allocation.view','allocation.edit','shift.enter','shift.close','shift.reopen'].some(x=>profile?.permissions?.includes?.(x));
+  if(profile?.active&&dispatch&&!profile.permissions.includes('dashboard'))return json({error:'This account uses the dispatch pages.',dispatchOnly:true},403);
   if(!profile?.active||!Array.isArray(profile.permissions)||!profile.permissions.includes('dashboard'))throw new HttpError(403,'Active Dashboard permission is required. Ask your Auto Trucks administrator.');
   const allowed=true;
   const startDay=eatDay(now-6*DAY_MS),start=new Date(startDay+'T00:00:00+03:00').toISOString();
@@ -55,7 +57,14 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
    }));
    return groups.flat();
   }
+  // Unfinished jobs of any age, including those older than the seven-day window.
+  async function unfinishedWork(){
+   const {date}=currentShift(now);
+   const bases=(await select('bases','id',{active:'eq.true',order:'id.asc'})).filter(b=>profile.all_bases||profile.bases?.includes(b.id));
+   return (await Promise.all(bases.map(b=>api('/rest/v1/rpc/ct_continuity_context?'+new URLSearchParams({p_base:b.id,p_date:date}))))).flatMap(c=>c.open_work.map(w=>({line:w.line_id,since:w.since})));
+  }
   const q={
+   openWork:unfinishedWork(),
    handovers:incomingHandovers(),
    trucks:select('trucks','id,plate,base_id,type,ownership,active,usual_driver_id,wialon_unit_id',{active:'eq.true',order:'plate.asc,id.asc'}),
    drivers:select('drivers','id,full_name,base_id,active',{active:'eq.true',order:'full_name.asc,id.asc'}),
@@ -83,6 +92,13 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
   const names=Object.keys(q),values=await Promise.all(Object.values(q));
   const raw={...Object.fromEntries(names.map((n,i)=>[n,values[i]])),ethosAllowed:allowed,startDay,orders:[]};
   raw.notes??=[];raw.erpTrips??=[];raw.links??=[];raw.ethosSync??=null;
+  const loaded=new Set(raw.allocations.map(a=>a.id)),older=raw.openWork.map(w=>w.line).filter(id=>!loaded.has(id));
+  for(let i=0;i<older.length;i+=50){
+   const rows=await select('allocation_trucks','id,job_id,date,base_id,slot,truck_id,driver_id,status,truck_status_id,job_file,step_at,updated_at,finished_at,finished_how',{id:'in.('+older.slice(i,i+50).join(',')+')',order:'id.asc'});
+   raw.allocations.push(...rows);
+   const known=new Set(raw.jobs.map(j=>j.id)),need=[...new Set(rows.map(a=>a.job_id))].filter(id=>!known.has(id));
+   if(need.length)raw.jobs.push(...await select('allocation_jobs','id,date,base_id,slot,client_id,from_place_id,to_place_id,status_id,updated_at',{id:'in.('+need.join(',')+')',order:'id.asc'}));
+  }
   if(allowed){
    const validID=s=>typeof s==='string'&&/^[\w .:/-]{1,120}$/.test(s);
    const known=new Set(raw.notes.map(n=>n.name));
@@ -93,7 +109,7 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
    if(missing.length)raw.notes.push(...(await Promise.all(batches(missing).map(b=>select('ethos_delivery_notes','name,docstatus,status,so_name,truck_id,plate,customer,customer_name,posting_date,is_return,source_system,company',{name:toFilter(b),order:'name.asc'})))).flat());
    if(orderNames.length)raw.orders=(await Promise.all(batches(orderNames).map(b=>select('ethos_sales_orders','name,customer_name,job_location',{name:toFilter(b),order:'name.asc'})))).flat();
   }
-  return json(liveNormalize(raw,now));
+  return json({...liveNormalize(raw,now),access:{dispatch:dispatch||profile.permissions.includes('reports'),staff:profile.permissions.includes('users'),mustChangePassword:profile.must_change_password===true}});
  }catch(err){
   if(err instanceof HttpError)return json({error:err.message},err.status);
   // Do not log tokens, records, request headers, or backend error detail.

@@ -6,7 +6,7 @@ Independent production release for the Auto Trucks operational workflow. It does
 - Operator authentication is scoped to this database. Dashboard permission permits read-only access to evidence; allocation and shift mutations use validated RPCs and date/base authorization. The provider integrations are server-side read-only.
 - Allocation pulls the full active Ethos customer master and consignee catalogue. Job files filter by exact ERP customer ID or normalized consignee, or both when both are selected. Saves validate the selected parties and an eligible job file or the explicit "No job file created" or "Pending confirmation" state. Billing client and consignee are retained separately; the consignee is preferred for operational reporting when selected. Customer catalogue refreshes hourly.
 - Do not copy provider credentials, service-role keys, driver personal data or database exports into this repository. Do not point this release at the existing OPS database.
-- Tests: `node tests/dispatch-model.mjs`, `node tests/snapshot-api.mjs`, `node tests/live-normalize.cjs`, `node tests/live-ui.cjs`.
+- Tests: `node tests/dispatch-model.mjs`, `node tests/snapshot-api.mjs`, `node tests/live-normalize.cjs`, `node tests/live-ui.cjs`, `node tests/whatsapp-report.mjs`, `node tests/staff-accounts.mjs`.
 - Deployment configuration is in `wrangler.jsonc`. The frontend must be deployed separately; existing OPS CI/CD remains unchanged.
 
 ## Dispatch and local checks
@@ -18,10 +18,11 @@ The release depends on the Control Tower functions `ct_handover_context`,
 `ct_work_summary`, `ct_shift_activity_choices`, `ct_save_trip_lines_v3`,
 `ct_mark_trip_arrived_v3` and `ct_close_shift_v3`.
 
-`migrations/` holds all 16 migrations recorded on the hosted project, named by their hosted
-version. The text is as deployed, except one personal email replaced by a placeholder in
-ct_03. They are a record of what is already live: do not apply them to that project again.
-The hosted data and Edge Function source are not included.
+`migrations/` holds the 16 migrations recorded on the hosted project, named by their hosted
+version, plus `ct_15_continuity`, which is **not applied yet** (see Pending release). The text is as deployed, except one personal email replaced by a placeholder in
+ct_03. The first 16 are a record of what is already live: do not apply them to that project again.
+The hosted data is not included. `functions/` holds the GPS and Ethos sync source as deployed,
+and `staff-accounts`, which is not deployed yet.
 
 `node tests/database.mjs` builds a throwaway database from those migrations and exercises
 the real save, handover and close functions. It needs a local Postgres in
@@ -33,8 +34,24 @@ and Vault, so nothing is sent or scheduled.
 Run `node tests/dispatch-browser.cjs` with Playwright and Chromium installed.
 For system Chromium set `CHROMIUM_PATH=/usr/bin/chromium`. The test intercepts
 all page requests and simulates sign-in and saves without touching a live account.
-Drafts stay in memory. Saving one truck leaves other edits open, and reloading or
-signing out with pending edits requires confirmation.
+Saving one truck leaves other edits open. Unsaved work is kept on the device per user for 24
+hours and offered again after a reload or a new sign-in. The sign-in itself lives only in the
+browser tab, for at most 10 hours.
+
+`node tests/screens-browser.cjs` clicks through every dispatch and tracking screen with sample
+records (set `SHOTS=<folder>` for pictures). `node preview/build.mjs <folder>` builds that same
+clickable preview. It holds invented records only and no live address.
+
+## Pending release: continuity-1
+
+Nothing below is live. Each step needs the owner's approval, in this order:
+1. Take a database backup, then apply `ct_15_continuity`. The current site keeps working with it.
+2. Deploy the `staff-accounts` Edge Function (verify JWT on).
+3. Deploy the Worker. It needs `ct_continuity_context` and `ct_staff_list` from step 1.
+
+To go back, redeploy the previous Worker version. The migration only adds to the database, apart
+from two rules: handovers carry without the earlier shift being closed, and trips are no longer
+set equal to containers when both are given.
 
 ## Tracking and handover
 
@@ -58,8 +75,8 @@ An unfinished active line with on-road shift evidence or recorded operational pr
 forward. A plan alone stays on its allocation date. The lookup uses the recorded on-way time
 when available, otherwise midnight on the allocation date. A recorded finish ends the window.
 Overlapping windows stay unmatched for review. A GPS match never proves delivery.
-The snapshot includes seven calendar days. Older open work requires a separate authorized
-lookup before this can cover arbitrarily long journeys.
+The snapshot includes seven calendar days, plus unfinished allocations of any age from
+`ct_continuity_context`.
 
 ## Production verification before release
 

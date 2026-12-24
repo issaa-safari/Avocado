@@ -13,7 +13,8 @@ assert.equal(effectiveSlot([{slot:'1st'}],'2nd'),'1st');assert.equal(effectiveSl
 assert.equal(shiftExpected(g,data,'2nd').rows.length,1);
 assert.equal(shiftExpected(g,{...data,bases:[{id:'mombasa',has_shifts:false}]},'Day').rows.length,2);
 assert.ok(isCarry({started_date:'2026-12-21',started_shift:'3rd'},'2026-12-22','1st'));
-assert.equal(normalizeTrip({mode:'worked',unit_type:'containers',units:'2',trips:'1',weight_t:''}).trips,2);
+assert.equal(normalizeTrip({mode:'worked',unit_type:'containers',units:'2',trips:'1',weight_t:''}).trips,1);
+for(const one of [{units:'2',trips:''},{units:'',trips:'2'}]){const r=normalizeTrip({mode:'worked',unit_type:'containers',weight_t:'',...one});assert.equal(r.trips,2);assert.equal(r.units,2)}
 assert.equal(counts([{mode:'road',trips:2,units:2,unit_type:'containers'}]).trips,0);
 assert.equal(validateTrips([{mode:'nil',nil_reason:'other',remarks:''}],{},'T').length,1);
 assert.ok(validateTrips([{mode:'worked',trips:1,dn_or_gate_pass:'DN1',weight_t:'',units:'',unit_type:''}],{U:[{dn_or_gate_pass:'DN1'}]},'T').some(x=>x.includes('Duplicate')));

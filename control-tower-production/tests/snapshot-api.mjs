@@ -13,6 +13,7 @@ function fake(permissions,active=true){
   if(url.pathname==='/auth/v1/user')return response({id});
   if(url.pathname==='/rest/v1/profiles')return response([{id,active,permissions}]);
   if(url.pathname==='/rest/v1/trucks')return response([{id:'t1',plate:'TEST-A',active:true,wialon_unit_id:null}]);
+  if(url.pathname.endsWith('/ct_continuity_context'))return response({open_work:[]});
   return response([]);
  }
 }
@@ -68,6 +69,23 @@ for(const change of [{base_id:'nairobi'},{target_shift:'1st'},{truck_id:'t2'},{a
  assert.equal(mismatch.trucks[0].jobId,'');
  assert.equal(mismatch.jobs[0].handover,'');
 }
+// Work older than the seven-day window is fetched by id and shown as unfinished.
+{
+ const other=fake(['dashboard','users']);const asked=[];
+ const res=await buildSnapshot(req(),{now:overnight,fetcher:async(u,o)=>{
+  const url=new URL(u),table=url.pathname.split('/').at(-1),ids=url.searchParams.get('id');
+  if(table==='profiles')return response([{id,active:true,permissions:['dashboard'],bases:['mombasa']}]);
+  if(table==='bases')return response([{id:'mombasa'}]);
+  if(table==='ct_handover_context')return response({carry:[]});
+  if(table==='ct_continuity_context')return response({open_work:[{line_id:'old',since:'2026-10-05'}]});
+  if(ids&&table==='allocation_trucks'){asked.push(ids);return response([{id:'old',job_id:'oldjob',truck_id:'t1',status:'active',date:'2026-10-05'}])}
+  if(ids&&table==='allocation_jobs'){asked.push(ids);return response([{id:'oldjob',date:'2026-10-05',base_id:'mombasa'}])}
+  return other(u,o);
+ }});
+ const r=await res.json();assert.deepEqual(asked,['in.(old)','in.(oldjob)']);
+ assert.equal(r.jobs[0].openSince,'2026-10-05');assert.equal(r.jobs[0].carryover,true);assert.equal(r.trucks[0].jobId,'','Age alone never assigns a truck to a job');
+}
+{const r=await buildSnapshot(req(),{fetcher:fake(['shift.enter'])});assert.equal(r.status,403);assert.equal((await r.json()).dispatchOnly,true)}
 const stopped=await fromShift({state:'breakdown'});
 assert.equal(stopped.jobs[0].carryover,true);
 assert.equal(stopped.trucks[0].jobId,'');

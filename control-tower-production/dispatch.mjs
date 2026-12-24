@@ -45,7 +45,7 @@ export async function dispatchWorkspace(req,{fetcher=fetch,now=Date.now()}={}){
   };
   const user=await get('/auth/v1/user');
   if(!user?.id||!/^[0-9a-f-]{36}$/i.test(user.id))throw new GateError(401,'Invalid session.');
-  const profile=(await read('profiles','id,active,permissions,bases,all_bases',{id:'eq.'+user.id,limit:'1'}))[0];
+  const profile=(await read('profiles','id,full_name,active,permissions,bases,all_bases,must_change_password',{id:'eq.'+user.id,limit:'1'}))[0];
   if(!profile?.active||!Array.isArray(profile.permissions))throw new GateError(403,'Active Auto Trucks account required.');
   const p=new Set(profile.permissions);
   if(!['allocation.view','allocation.edit','shift.enter','shift.close','shift.reopen','reports','dashboard','history'].some(x=>p.has(x)))throw new GateError(403,'Your account has no dispatch or reporting permission.');
@@ -80,6 +80,7 @@ export async function dispatchWorkspace(req,{fetcher=fetch,now=Date.now()}={}){
    saves:read('allocation_saves','date,base_id,slot,saved_at,saved_by_name',{date:'eq.'+date,base_id:'eq.'+base,order:'slot.asc'}),
   };
   view.handover=get('/rest/v1/rpc/ct_handover_context?'+new URLSearchParams({p_base:base,p_date:date}));
+  view.continuity=get('/rest/v1/rpc/ct_continuity_context?'+new URLSearchParams({p_base:base,p_date:date}));
   view.workSummary=get('/rest/v1/rpc/ct_work_summary?'+new URLSearchParams({p_base:base,p_date:date}));
   const fileAllowed=p.has('job_control')||p.has('allocation.edit')||p.has('shift.enter');
   if(p.has('job_control')||p.has('allocation.edit')) view.fileSelection=get('/rest/v1/rpc/ct_dispatch_choices');
@@ -88,6 +89,6 @@ export async function dispatchWorkspace(req,{fetcher=fetch,now=Date.now()}={}){
   const data=Object.fromEntries(keys.map((k,i)=>[k,values[i]]));
   const selected=fileAllowed?data.fileSelection:{files:[],customers:[],consignees:[],customerSyncAt:null};
   delete data.fileSelection;
-  return json({...data,...selected,base,bases,allBases,date,prev,today,jobFilesAuthorized:fileAllowed,capabilities:{allocate:p.has('allocation.edit')&&dateWritable,enter:p.has('shift.enter')&&dateWritable&&date<=today,close:p.has('shift.close')&&dateWritable&&date<=today,reopen:p.has('shift.reopen')&&dateWritable&&date<=today,view:true,anyDate:p.has('any_date')},testOnly:false,source:'Auto Trucks Control Tower'});
+  return json({...data,...selected,base,bases,allBases,date,prev,today,jobFilesAuthorized:fileAllowed,capabilities:{allocate:p.has('allocation.edit')&&dateWritable,enter:p.has('shift.enter')&&dateWritable&&date<=today,close:p.has('shift.close')&&dateWritable&&date<=today,reopen:p.has('shift.reopen')&&dateWritable&&date<=today,finish:p.has('allocation.edit')||p.has('shift.enter'),staff:p.has('users'),dashboard:p.has('dashboard'),view:true,anyDate:p.has('any_date')},viewer:profile.full_name||'',mustChangePassword:profile.must_change_password===true,testOnly:false,source:'Auto Trucks Control Tower'});
  }catch(e){return json({error:e instanceof GateError?e.message:'Unable to load an authorized workspace.'},e instanceof GateError?e.status:502)}
 }

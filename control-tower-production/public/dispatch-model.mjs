@@ -79,7 +79,8 @@ export function blankTrip(unit=''){return {key:key(),mode:'worked',trips:'',unit
 export function normalizeTrip(r){
  const n=v=>v===''||v==null?null:Number(v);let trips=n(r.trips),units=n(r.units),weight=n(r.weight_t);
  if(r.mode==='nil')return {...r,trips:0,units:null,weight_t:null,container_no:'',dn_or_gate_pass:''};
- if(r.unit_type==='containers'){trips=units??trips;units=trips}
+ // Two containers on one truck are one trip. A single number fills both, as the database does.
+ if(r.unit_type==='containers'){trips=trips||units;units??=trips}
  if(r.unit_type==='bags'&&trips==null&&units>0)trips=Math.max(1,Math.round(units/600));
  return {...r,trips,units,weight_t:weight};
 }
@@ -99,4 +100,4 @@ export function validateTrips(rows,all,truckId,allowEmpty=false){
  }
  return [...new Set(errors)];
 }
-export const counts=(lines)=>lines.map(normalizeTrip).reduce((a,r)=>({trips:a.trips+(r.mode==='worked'?(r.trips||0):0),weight:a.weight+(r.mode==='worked'?(r.weight_t||0):0),road:a.road+(r.mode==='road'?1:0),nil:a.nil+(r.mode==='nil'?1:0)}),{trips:0,weight:0,road:0,nil:0});
+export const counts=(lines)=>lines.map(normalizeTrip).reduce((a,r)=>({containers:a.containers+(r.mode==='worked'&&r.unit_type==='containers'?(r.units||0):0),trips:a.trips+(r.mode==='worked'?(r.trips||0):0),weight:a.weight+(r.mode==='worked'?(r.weight_t||0):0),road:a.road+(r.mode==='road'?1:0),nil:a.nil+(r.mode==='nil'?1:0)}),{containers:0,trips:0,weight:0,road:0,nil:0});

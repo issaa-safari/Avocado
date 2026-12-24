@@ -33,6 +33,7 @@ export function liveNormalize(raw,nowMs=Date.now()){
 
  const noteMap=liveMap(raw.notes,'name'),orderMap=liveMap(raw.orders,'name');
  const handovers=liveMap(raw.handovers||[],'line');
+ const openWork=liveMap(raw.openWork||[],'line');
  const timelines=new Map();
  const conflicts=new Map();
  const noteLinks=new Map(),tripLinks=new Map();
@@ -71,7 +72,7 @@ export function liveNormalize(raw,nowMs=Date.now()){
   if(!['Cancelled','Replaced'].includes(status)){
    timelines.get(truckKey).push({id:String(a.id),date:job.date,start,finish,active,carry,carryFrom});
   }
-  jobs.push({handover:handover?.label||'',carryover:Boolean(carry||handover)&&job.date<today,id:String(a.id),reference:a.job_file||String(job.id).slice(0,8),truck:String(a.truck_id),truckPlate:truckName(a.truck_id),driver:driverName(a.driver_id),customer:cust?.name||'Unassigned customer',origin:placeIndex.get(String(job.from_place_id))?.name||'Unknown',destination:placeIndex.get(String(job.to_place_id))?.name||'Unknown',status,source:'Auto Trucks allocation',date:job.date,dispatchAt:stepAt('on_way'),arrivalAt:stepAt('arrived')||(s?.step==='arrived'?liveIso(a.step_at):''),departureAt:stepAt('on_way_back'),deliveryEvidence,finishedAt:liveIso(a.finished_at),recordedOffloaded,reportedTrips,confirmedNote:Boolean(verified),confirmedTripCount:recordedTripLinks.length,confirmedNoteStatus:verified?noteMap.get(String(verified.ethos_name))?.status||'Unknown':'',progressSteps:recordedSteps.map(x=>({step:x.step,at:liveIso(x.at),source:x.source||'Unknown',site:x.site_name||''})),slot:a.slot||job.slot||'',baseId:a.base_id||job.base_id||'',dispatchStateAt:liveIso(a.step_at||a.updated_at),clientId:job.client_id||'',allocationId:job.id,deliveryNote:verified?.ethos_name||candidate?.ethos_name||''})
+  jobs.push({handover:handover?.label||'',openSince:openWork.get(String(a.id))?.since||'',carryover:Boolean(carry||handover||active&&openWork.has(String(a.id)))&&job.date<today,id:String(a.id),reference:a.job_file||String(job.id).slice(0,8),truck:String(a.truck_id),truckPlate:truckName(a.truck_id),driver:driverName(a.driver_id),customer:cust?.name||'Unassigned customer',origin:placeIndex.get(String(job.from_place_id))?.name||'Unknown',destination:placeIndex.get(String(job.to_place_id))?.name||'Unknown',status,source:'Auto Trucks allocation',date:job.date,dispatchAt:stepAt('on_way'),arrivalAt:stepAt('arrived')||(s?.step==='arrived'?liveIso(a.step_at):''),departureAt:stepAt('on_way_back'),deliveryEvidence,finishedAt:liveIso(a.finished_at),recordedOffloaded,reportedTrips,confirmedNote:Boolean(verified),confirmedTripCount:recordedTripLinks.length,confirmedNoteStatus:verified?noteMap.get(String(verified.ethos_name))?.status||'Unknown':'',progressSteps:recordedSteps.map(x=>({step:x.step,at:liveIso(x.at),source:x.source||'Unknown',site:x.site_name||''})),slot:a.slot||job.slot||'',baseId:a.base_id||job.base_id||'',dispatchStateAt:liveIso(a.step_at||a.updated_at),clientId:job.client_id||'',allocationId:job.id,deliveryNote:verified?.ethos_name||candidate?.ethos_name||''})
  }
  const byLine=liveMap(jobs);
  function assignmentAt(truck,at,current=false){

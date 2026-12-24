@@ -15,6 +15,7 @@ const workspace = {
     current:[], expected:trucks.map(t => ({shift,truck_id:t.id})),
     carry:[{target_shift:shift, shift:'2nd', truck_id:'A', date:'2026-12-22', state:'loading'}]
   },
+  continuity:{open_work:[],side_work:[],receipts:[]},
   workSummary:{rows:[{period:'week',kind:'secondary',customer:'Weekly sample',trips:3,trucks:2}]},
   shifts:[],trips:[],jobs:[],lines:[],statuses:[],saves:[],road:[],arrived:[],
   clients:[],cargo:[],places:[],drivers:[],trailers:[],types:[],files:[],customers:[],consignees:[]
@@ -56,6 +57,7 @@ async function run(){
     await page.click('#signIn');
     await page.waitForSelector('#workspace');
     assert.deepEqual(dates,['2026-12-23','2026-12-22']);
+    await page.click('[data-page="allocation"]');
     await page.click('[data-action="edit-allocation"]');
     await page.click('[data-page="shift"]');
     // 02:00: the third shift is running, so it cannot be closed until 05:30.
@@ -76,9 +78,8 @@ async function run(){
     assert.equal(await card('B').locator('select[data-hfield]').inputValue(),'waiting_fuel');
     await page.click('[data-page="allocation"]');
     assert.ok(await page.isVisible('[data-action="save-allocation"]'));
-    const prompt = page.waitForEvent('dialog').then(dialog=>dialog.dismiss());
     await page.click('#reload');
-    await prompt;
+    await page.click('dialog.ask [value="cancel"], dialog.ask button[type="button"]:has-text("Cancel")');
     assert.equal(dates.length,3);
     await page.click('[data-page="reports"]');
     await page.click('[data-action="report-week"]');

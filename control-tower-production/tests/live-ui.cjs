@@ -4,7 +4,7 @@ const elements=new Map();
 const classList={add(){},remove(){},toggle(){},contains(){return false}};
 const el=id=>{if(!elements.has(id))elements.set(id,{id,innerHTML:'',textContent:'',value:'',style:{},dataset:{},classList,addEventListener(){},setAttribute(){},focus(){},setSelectionRange(){},showModal(){},close(){},querySelector(){return null},querySelectorAll(){return []}});return elements.get(id)};
 const doc={getElementById:el,addEventListener(){},visibilityState:'visible',activeElement:el('active')};
-const ctx=vm.createContext({document:doc,window:{addEventListener(){},scrollTo(){}},console,setTimeout(){},clearTimeout(){},setInterval(){},clearInterval(){},URL,URLSearchParams,Blob,AbortSignal,Date,Intl});
+const ctx=vm.createContext({document:doc,window:{addEventListener(){},scrollTo(){}},console,setTimeout(){},clearTimeout(){},setInterval(){},clearInterval(){},location:{hash:''},history:{replaceState(){}},URL,URLSearchParams,Blob,AbortSignal,Date,Intl});
 for(const f of ['data.js','live-config.js','live-data.js','app.js','live-ui.js']) vm.runInContext(fs.readFileSync('public/'+f,'utf8'),ctx,{filename:f});
 if(!el('appShell').hidden||el('productionGate').hidden)throw Error('Production should be locked before login');
 let engine=fs.readFileSync('engine.mjs','utf8'); engine=engine.slice(engine.indexOf('function geoDistance')).replace('export function liveNormalize','function liveNormalize');vm.runInContext(engine,ctx);vm.runInContext(fs.readFileSync('tests/normalize-check.txt','utf8'),ctx);

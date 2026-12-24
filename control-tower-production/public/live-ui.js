@@ -16,7 +16,7 @@ const knownDur=v=>v==null?'Unknown':dur(v);
 function liveButtons(extra=''){return button('Refresh live data','refresh','refresh')+extra}
 function liveSourceBanner(){
  const g=freshLabel(data.gpsSync,LIVE_GPS_STALE_MINS),e=data.ethosAllowed?freshLabel(data.ethosSync,LIVE_ERP_STALE_MINS):['gray','Permission required'];
- const stale=Boolean(liveError)||g[0]!=='green';let message=liveError?'Last snapshot retained: '+liveError:'Authenticated production data feed · read-only · server-verified · refreshes every two minutes';
+ const stale=Boolean(liveError)||g[0]!=='green';let message=liveError?'Last snapshot retained: '+liveError:'Refreshes every two minutes';
  return '<div class="banner live-banner '+(stale?'stale':'')+'"><span class="dot '+(stale?'amber':'green')+'"></span><div><strong>'+(liveError?'LIVE DATA · REFRESH ISSUE':'LIVE DATA · READ ONLY')+'</strong> &nbsp; '+esc(message)+'</div><div class="right">Retrieved '+esc(fmtDate(data.generatedAt))+' EAT</div></div><div class="source-flags"><div class="source-flag"><i class="dot '+g[0]+'"></i><b>Wialon positions</b>'+g[1]+' · '+esc(data.gpsSync?fmtDate(data.gpsSync.at):'No sync timestamp')+'</div><div class="source-flag"><i class="dot '+e[0]+'"></i><b>Ethos</b>'+e[1]+' · '+esc(data.ethosSync?fmtDate(data.ethosSync.at):'No accessible timestamp')+'</div><div class="source-flag"><i class="dot blue"></i><b>Viewer</b> Control Tower permissions</div></div>'
 }
 banner=function(){return mode==='live'?liveSourceBanner():''}
@@ -48,7 +48,7 @@ exceptions=function(){
 }
 const liveC={
  truck:[['Truck','registration',r=>truckLink(r.id,r.registration)],['Driver','driver'],['Status','status',r=>tag(r.status)],['Latest location','location'],['Tracker health','fixState',r=>tag(r.fixState)],['GPS coordinates','lat',r=>r.lat==null||r.lon==null?'—':esc(r.lat.toFixed(5)+', '+r.lon.toFixed(5))],['Last speed','speed',r=>r.speed==null?'—':r.speed+' km/h'],['Recorded dwell / stop','dwell',r=>knownDur(r.dwell)],['Job','jobId',r=>r.assignmentConflict?tag('Overlap · review'):jobLink(r.jobId)],['Last GPS update (EAT)','updatedAt',r=>fmtDate(r.updatedAt)]],
- job:[['Allocation date','date'],['Job file / reference','reference',r=>jobLink(r.id,r.reference)],['Truck','truckPlate',r=>truckLink(r.truck,r.truckPlate)],['Driver','driver'],['Customer','customer'],['Origin','origin'],['Destination','destination'],['Dispatch status','status',r=>tag(r.status)],['Status updated','dispatchStateAt',r=>fmtDate(r.dispatchStateAt)],['Recorded arrival','arrivalAt',r=>fmtDate(r.arrivalAt)],['ERP evidence','deliveryEvidence',r=>tag(r.deliveryEvidence)],['Primary trips','reportedTrips'],['Incoming handover','handover']],
+ job:[['Allocation date','date'],['Job file / reference','reference',r=>jobLink(r.id,r.reference)],['Truck','truckPlate',r=>truckLink(r.truck,r.truckPlate)],['Driver','driver'],['Customer','customer'],['Origin','origin'],['Destination','destination'],['Dispatch status','status',r=>tag(r.status)],['Status updated','dispatchStateAt',r=>fmtDate(r.dispatchStateAt)],['Recorded arrival','arrivalAt',r=>fmtDate(r.arrivalAt)],['ERP evidence','deliveryEvidence',r=>tag(r.deliveryEvidence)],['Primary trips','reportedTrips'],['Incoming handover','handover'],['Unfinished since','openSince',r=>r.openSince?esc(r.openSince):'—']],
  trip:[['GPS trip','id',r=>link('trip',r.id,'GPS · '+fmtTime(r.start))],['Truck','truckPlate',r=>truckLink(r.truck,r.truckPlate)],['Job','jobReference',r=>jobLink(r.jobId,r.jobReference)],['Customer','customer'],['Start (EAT)','start',r=>fmtDate(r.start)],['End (EAT)','end',r=>fmtDate(r.end)],['km','distance',r=>r.distance==null?'—':r.distance.toFixed(1)],['Movement class','movementClass'],['ERP candidates','candidateCount'],['Reconciliation','status',r=>tag(r.status)]],
  delay:[['Truck','truckPlate',r=>truckLink(r.truck,r.truckPlate)],['Customer / geofence','customer'],['Geofence','geofence'],['Arrival (EAT)','arrival',r=>fmtDate(r.arrival)],['Verified dwell','dwell',r=>knownDur(r.dwell)],['Configured SLA (h)','sla',r=>r.sla==null?'Unverified':esc(r.sla)],['Delay over threshold','delay',r=>r.delay==null?'Unknown':r.delay?'<b class="red-text">'+dur(r.delay)+'</b>':'—'],['Job','jobId',r=>jobLink(r.jobId)],['Status','status',r=>r.status==='Delayed'?'<span class="tag red">Delayed</span>':r.status==='Within SLA'?'<span class="tag green">Within SLA</span>':tag(r.status)]],
  event:[['Event type','type',r=>tag(r.type)],['Truck','truckPlate',r=>truckLink(r.truck,r.truckPlate)],['Customer','customer'],['Geofence','geofence'],['Time (EAT)','at',r=>fmtDate(r.at)],['Job','jobId',r=>jobLink(r.jobId)]],
@@ -103,7 +103,7 @@ function liveReports(){let rows=periodLiveRows(data.trips),dates=[];for(let d=li
  let report=dates.map(date=>{let tr=rows.filter(t=>liveDay(t.end||t.start)===date);return {date,trips:tr.length,candidate:count(tr,'status','ERP candidate'),review:count(tr,'status','GPS only · review'),unknown:tr.filter(t=>!['ERP candidate','GPS only · review'].includes(t.status)).length,complete:data.ethosAllowed?data.submittedNotes.filter(n=>n.date===date).length:'Restricted',km:Math.round(tr.reduce((s,t)=>s+(t.distance??0),0)*10)/10}});let max=Math.max(...report.map(r=>r.trips),1);
  return head('Operations reports','Daily and seven-day synchronized GPS / ERP reporting, with distinct evidence classifications.',periodControl()+liveButtons(button('Export report','export','download',true)))+banner()+summary([['GPS trips',rows.length],['GPS distance',Math.round(rows.reduce((s,r)=>s+(r.distance||0),0)).toLocaleString()+' km'],['Submitted ERP notes',data.ethosAllowed?report.reduce((s,r)=>s+r.complete,0):'Restricted']])+'<div class="card table-card"><div class="card-head"><div><h2>GPS trip reconciliation by day</h2><p>Candidate matches are not confirmed deliveries</p></div></div><div class="chart">'+report.map(r=>'<div class="barrow"><span>'+esc(r.date.slice(5))+'</span><div class="bartrack" style="display:flex"><div class="barfill" style="background:#347cdd;width:'+100*r.candidate/max+'%"></div><div class="barfill amber" style="width:'+100*r.review/max+'%"></div><div class="barfill" style="background:#98a6b7;width:'+100*r.unknown/max+'%"></div></div><b>'+r.trips+'</b></div>').join('')+'</div><div class="chart-legend"><span><i class="dot blue"></i> ERP candidate</span><span><i class="dot amber"></i> GPS-only review</span><span><i class="dot gray"></i> Unverified/restricted</span></div></div>'+table('Period performance summary','Daily GPS records and submitted ERP notes, separately counted',report,liveC.report,{search:false})}
 function liveIntegrations(){let g=freshLabel(data.gpsSync,LIVE_GPS_STALE_MINS),e=data.ethosAllowed?freshLabel(data.ethosSync,LIVE_ERP_STALE_MINS):['gray','Permission required'];
- return head('Integration settings','Last recorded synchronization attempts · read-only dashboard.',liveButtons(button('Disconnect live','disconnect','link')))+banner()+'<div class="integration-grid">'+[['WL','Wialon / SafeTrac',g[1],'Last GPS attempt '+fmtDate(data.gpsSync?.at)+' EAT'],['ET','ERPNext / Ethos',e[1],data.ethosAllowed?'Last Ethos attempt '+fmtDate(data.ethosSync?.at)+' EAT':'Dashboard permission required'],['SB','Supabase Control Tower','Connected','Server-side authorized Data API · GET only, Control Tower RLS']].map(a=>'<div class="card integration"><div class="integration-top"><span class="app-mark">'+a[0]+'</span><span class="tag '+(a[2]==='Connected'||a[2]==='Synced'?'green':'gray')+'">'+esc(a[2])+'</span></div><h3>'+esc(a[1])+'</h3><p>'+esc(a[3])+'</p></div>').join('')+'</div><div class="report-grid"><div class="card body-card"><h2>Access & refresh</h2><p>Each viewer signs in with their existing Control Tower account. Dashboard permission is required; ERP records are visible to authorized tracking accounts. Every data query is authenticated and uses Control Tower row-level security.</p><p>The Worker builds an authorized, bounded snapshot every two minutes while the page is open. Incoming freshness depends on direct provider synchronization; nothing is written upstream.</p><div class="callout">No API secret or service-role key is included in the Site. Sessions and loaded records stay in memory until sign-out or page reload.</div></div><div class="card body-card"><h2>Production isolation</h2><p>This dashboard reads Control Tower records. Verify provider credentials, scheduled jobs and source connections in the Control Tower project separately.</p><p>Missing or unauthorized information remains unavailable. GPS-only trips require investigation rather than being labeled failed deliveries.</p></div></div>'}
+ return head('Integration settings','Last recorded synchronization attempts · read-only dashboard.',liveButtons(button('Disconnect live','disconnect','link')))+banner()+'<div class="integration-grid">'+[['WL','Wialon / SafeTrac',g[1],'Last GPS attempt '+fmtDate(data.gpsSync?.at)+' EAT'],['ET','ERPNext / Ethos',e[1],data.ethosAllowed?'Last Ethos attempt '+fmtDate(data.ethosSync?.at)+' EAT':'Dashboard permission required'],['SB','Supabase Control Tower','Connected','Server-side authorized Data API · GET only, Control Tower RLS']].map(a=>'<div class="card integration"><div class="integration-top"><span class="app-mark">'+a[0]+'</span><span class="tag '+(a[2]==='Connected'||a[2]==='Synced'?'green':'gray')+'">'+esc(a[2])+'</span></div><h3>'+esc(a[1])+'</h3><p>'+esc(a[3])+'</p></div>').join('')+'</div><div class="report-grid"><div class="card body-card"><h2>Access & refresh</h2><p>Each viewer signs in with their existing Control Tower account. Dashboard permission is required; ERP records are visible to authorized tracking accounts. Every data query is authenticated and uses Control Tower row-level security.</p><p>The Worker builds an authorized, bounded snapshot every two minutes while the page is open. Incoming freshness depends on direct provider synchronization; nothing is written upstream.</p><div class="callout">No API secret or service-role key is included in the Site. The sign-in lasts for this browser tab, up to ten hours, and is shared with the dispatch pages. Loaded records stay in memory only.</div></div><div class="card body-card"><h2>Production isolation</h2><p>This dashboard reads Control Tower records. Verify provider credentials, scheduled jobs and source connections in the Control Tower project separately.</p><p>Missing or unauthorized information remains unavailable. GPS-only trips require investigation rather than being labeled failed deliveries.</p></div></div>'}
 const qualityTruckCols=[['Truck','registration',r=>truckLink(r.id,r.registration)],['Base','baseId'],['Tracker link','link',r=>tag(r.link)],['GPS fix state','fixState',r=>tag(r.fixState)],['Last fix (EAT)','lastFix',r=>fmtDate(r.lastFix)],['Age (minutes)','age',r=>r.age==null?'Unknown':esc(r.age)],['Last speed (km/h)','lastSpeed'],['Last-known location','location']];
 const qualityGeoCols=[['Wialon geofence ID','id'],['Customer geofence','name'],['Mapped customer','customer'],['Mapping','mapping',r=>tag(r.mapping)],['Configured free hours','sla',r=>r.sla==null?'Unverified':esc(r.sla)]];
 function liveQuality(){
@@ -121,7 +121,8 @@ render=function(focus=false){
  $('connectLive').classList.toggle('primary',mode!=='live');
  $('connectLive').setAttribute('aria-label',mode==='live'?'Sign out of Auto Trucks':'Sign in to Auto Trucks');
 };
-go=function(p,opts={}){if(!opts.keepCluster)liveClusterIds=null;original.go(p,opts)}
+go=function(p,opts={}){if(!opts.keepCluster)liveClusterIds=null;if(mode==='live'&&location.hash.slice(1)!==p)history.replaceState(null,'','#'+p);original.go(p,opts)}
+const hashPage=()=>Object.hasOwn(views,location.hash.slice(1))?location.hash.slice(1):'overview';
 exportRows=function(state){if(mode!=='live')return original.exportRows(state);if(!state)return showToast('No records to export.');let header=state.cols.map(c=>csvValue(c[0])).join(',');let r=state.rows.map(row=>state.cols.map(c=>csvValue(row[c[1]])).join(','));download('auto-trucks-'+page+'-'+nowDay()+'-READ-ONLY.csv',header+'\r\n'+r.join('\r\n'),'text/csv;charset=utf-8');showToast('Exported '+state.rows.length+' live records')}
 detail=function(type,id){original.detail(type,id);if(mode==='live'&&$('drawer').classList.contains('open')){
  let el=$('drawerContent');const c=el.querySelector('.callout');if(c)c.textContent='Live synchronized record · read-only · check source timestamps.';
@@ -139,7 +140,7 @@ detail=function(type,id){original.detail(type,id);if(mode==='live'&&$('drawer').
 }}
 function showLogin(){if(liveLoading)return;$('liveLoginError').hidden=true;$('livePassword').value='';$('liveDialog').showModal();$('liveIdentity').focus()}
 function clearLive(reason='Signed out of Auto Trucks.'){
- loginNonce++;liveGeneration++;liveSession=null;liveProfile=null;liveCache.clear();liveError='';liveLoading=false;liveInFlight=false;clearInterval(liveRefreshHandle);liveRefreshHandle=null;
+ loginNonce++;liveGeneration++;liveSignOut();liveProfile=null;liveError='';liveLoading=false;liveInFlight=false;clearInterval(liveRefreshHandle);liveRefreshHandle=null;
  data=DEMO;mode='locked';window.liveEvidenceRows=[];window.liveQualityGeo=[];window.liveCustomerSummary=[];liveClusterIds=null;closeDrawer();go('overview');showToast(reason)
 }
 async function refreshLive(force=false){
@@ -167,6 +168,15 @@ action=function(a){
  }
  if(mode==='live'&&!['import','fixture','reset'].includes(a))original.action(a)
 };
+async function openLive(current){
+ let snapshot;
+ try{snapshot=await liveSnapshot(true)}catch(e){if(e instanceof LiveDispatchOnly){location.href='dispatch.html';return false}throw e}
+ if(!current())return false;
+ if(snapshot.access?.mustChangePassword){location.href='dispatch.html';return false}
+ mode='live';data=snapshot;liveError='';liveGeneration++;go(hashPage());
+ clearInterval(liveRefreshHandle);liveRefreshHandle=setInterval(()=>{if(document.visibilityState==='visible')refreshLive(false)},LIVE_REFRESH_MS);
+ return true;
+}
 $('connectLive').addEventListener('click',()=>mode==='live'?clearLive():showLogin());
 $('gateSignIn').addEventListener('click',showLogin);
 $('closeLogin').addEventListener('click',()=>{if(!liveLoading)$('liveDialog').close()});
@@ -178,15 +188,20 @@ $('liveForm').addEventListener('submit',async e=>{
   await liveLogin(identity,password);
   if(nonce!==loginNonce)return;
   $('liveSubmit').textContent='Loading fleet records…';
-  const snapshot=await liveSnapshot(true);
-  if(nonce!==loginNonce)return;
-  mode='live';data=snapshot;liveError='';liveGeneration++;$('liveDialog').close();$('liveIdentity').value='';go('overview');showToast('Connected to live Auto Trucks data');
-  clearInterval(liveRefreshHandle);liveRefreshHandle=setInterval(()=>{if(document.visibilityState==='visible')refreshLive(false)},LIVE_REFRESH_MS)
- }catch(err){if(nonce!==loginNonce)return;liveSession=null;liveProfile=null;liveCache.clear();$('liveLoginError').hidden=false;$('liveLoginError').textContent=err instanceof LiveAuthError?err.message:err.message||'Unable to connect. Please verify your Control Tower account and try again.'}
+  if(!await openLive(()=>nonce===loginNonce))return;
+  $('liveDialog').close();$('liveIdentity').value='';showToast('Connected to live Auto Trucks data');
+ }catch(err){if(nonce!==loginNonce)return;liveForget();liveProfile=null;$('liveLoginError').hidden=false;$('liveLoginError').textContent=err instanceof LiveAuthError?err.message:err.message||'Unable to connect. Please verify your Control Tower account and try again.'}
  finally{if(nonce===loginNonce){liveLoading=false;$('liveSubmit').disabled=false;$('closeLogin').disabled=false;$('liveSubmit').textContent='Connect to live data';$('livePassword').value=''}}
 });
 document.addEventListener('click',e=>{const b=e.target.closest('[data-live-cluster]');if(!b||mode!=='live')return;liveClusterIds=liveMapGroups[Number(b.dataset.liveCluster)]||[];page='fleet';query='';filter='All';zoneFilter=null;pageNum=1;render();window.scrollTo(0,0)});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[data-live-cluster]')){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&mode==='live')refreshLive(false)});
-window.addEventListener('pagehide',()=>{liveSession=null;liveProfile=null;liveCache.clear();clearInterval(liveRefreshHandle);data=DEMO;mode='locked';window.liveEvidenceRows=[];window.liveQualityGeo=[];window.liveCustomerSummary=[];$('content').innerHTML='';$('appShell').hidden=true;$('productionGate').hidden=false;});
+window.addEventListener('hashchange',()=>{if(mode==='live'&&hashPage()!==page)go(hashPage())});
+// Clear records from view when leaving. The session itself stays in this tab until sign-out.
+window.addEventListener('pagehide',()=>{clearInterval(liveRefreshHandle);data=DEMO;mode='locked';$('content').innerHTML='';$('appShell').hidden=true;$('productionGate').hidden=false});
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 render();
+if(liveResume()){
+ const nonce=loginNonce;$('gateSignIn').disabled=true;$('gateSignIn').textContent='Loading fleet records…';
+ openLive(()=>nonce===loginNonce).catch(e=>{if(e instanceof LiveAuthError)liveForget();showToast(e.message)}).finally(()=>{$('gateSignIn').disabled=false;$('gateSignIn').textContent='Sign in to Auto Trucks'});
+}
