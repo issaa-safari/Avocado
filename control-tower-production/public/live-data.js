@@ -10,7 +10,7 @@ const liveDateStart=d=>new Date(d+'T00:00:00+03:00').toISOString();
 const liveAgo=(at,now)=>at?Math.max(0,(now-Date.parse(at))/3600000):null;
 const liveLatest=(arr,key,ts)=>{const m=new Map();for(const r of arr){const k=String(r[key]);if(!m.has(k)||Date.parse(r[ts]||'')>Date.parse(m.get(k)[ts]||''))m.set(k,r)}return m};
 class LiveAuthError extends Error{}
-// One sign-in for tracking and dispatch: kept for this browser tab only, at most ten hours.
+// Kept for this browser tab only, at most ten hours.
 const LIVE_SESSION_KEY='ct-session',LIVE_SESSION_MS=10*3600000;
 function liveStore(){try{return window.sessionStorage||null}catch{return null}}
 function liveKeepSession(){try{liveStore()?.setItem(LIVE_SESSION_KEY,JSON.stringify(liveSession))}catch{/* storage unavailable: sign in per page */}}
@@ -46,13 +46,11 @@ async function liveEnsureToken(){
  return liveSession.token;
 }
 
-class LiveDispatchOnly extends Error{}
 async function liveSnapshot(){
  const token=await liveEnsureToken();
  const res=await fetch('/api/snapshot',{method:'GET',headers:{Authorization:'Bearer '+token,Accept:'application/json'},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(55000)});
  const payload=await res.json().catch(()=>null);
- if(res.status===403&&payload?.dispatchOnly)throw new LiveDispatchOnly(payload.error);
- if(res.status===401||res.status===403)throw new LiveAuthError(payload?.error||'Session expired or dashboard access denied.');
+ if(res.status===401)throw new LiveAuthError(payload?.error||'Your session has expired. Sign in again.');
  if(!res.ok||!payload?.live)throw Error(payload?.error||'Snapshot unavailable. Try again shortly.');
  return payload;
 }

@@ -9,6 +9,8 @@ const trucks = ['A', 'B'].map(id => ({id, plate:'TEST-'+id}));
 const shift = '3rd';
 const workspace = {
   base:'mombasa', bases:[{id:'mombasa', name:'Mombasa', has_shifts:true}],
+  allBases:[{id:'mombasa', name:'Mombasa'}],
+  pages:{today:'see',allocation:'work',shift:'work',unfinished:'see',daily:'see',reports:'see',registers:'see'},
   date:'2026-12-22', today:'2026-12-23', trucks,
   capabilities:{allocate:true, enter:true, close:true},
   handover:{
@@ -51,7 +53,7 @@ async function run(){
       errors.push('Unexpected request '+url.pathname);
       return route.abort();
     });
-    await page.goto(origin+'/dispatch.html');
+    await page.goto(origin+'/index.html');
     await page.fill('#identity','operator@example.test');
     await page.fill('#password','synthetic');
     await page.click('#signIn');

@@ -1,35 +1,4 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#111d2c"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="description" content="Auto Trucks tracking-team fleet control and operational reporting.">
-<title>Auto Trucks | Tracking Control Tower</title>
-<link rel="stylesheet" href="styles.css">
-</head>
-<body>
-<main class="production-gate" id="productionGate"><div class="gate-card"><div class="gate-brand"><div class="gate-logo"><svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M9 8h20l5 9v14h-5v-4H11v4H6V17L9 8Z" stroke="currentColor" stroke-width="2.8" stroke-linejoin="round"/><path d="M11 12h16l3 8H9l2-8Z" fill="currentColor"/><path d="M11 23h5m9 0h5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></div><div><strong>AUTO<span>TRUCKS</span></strong><small>CONTROL TOWER</small></div></div><div class="gate-divider"></div><h1>Tracking Control Tower</h1><p>Sign in with your Control Tower account to access synchronized vehicle tracking, dispatch and customer performance records.</p><button class="btn primary gate-button" id="gateSignIn">Sign in to Auto Trucks</button><a class="btn" href="dispatch.html" style="display:block;text-align:center;margin-top:10px">Truck allocation & shift reporting</a><p class="gate-note"><span class="dot green"></span> SECURE OPERATIONS · direct live sources</p><small>Authorized staff only. Your Control Tower permissions determine the data available.</small></div></main><div class="shell" id="appShell" hidden>
-<aside class="sidebar" id="sidebar">
-  <div class="brand"><div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 40 40" fill="none"><path d="M9 8h20l5 9v14h-5v-4H11v4H6V17L9 8Z" stroke="currentColor" stroke-width="2.8" stroke-linejoin="round"/><path d="M11 12h16l3 8H9l2-8Z" fill="currentColor"/><path d="M11 23h5m9 0h5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></div><div><strong>AUTO<span>TRUCKS</span></strong><small>FLEET CONTROL</small></div></div>
-  <div class="workspace"><span class="workspace-symbol">AT</span><div><b>Auto Trucks</b><small>Operations workspace</small></div><span class="chev">▾</span></div>
-  <nav id="nav" aria-label="Main navigation"></nav>
-  <div class="sidebottom"><div class="boundary"><span class="dot amber"></span><div><strong>Control Tower</strong><small>Read-only source access</small></div></div><div class="profile"><div class="avatar">IT</div><div><b>Tracking team</b><small>View-only access</small></div><span class="lock">♙</span></div></div>
-</aside>
-<div class="main">
-  <header class="topbar"><button class="icon-btn mobile-toggle" id="menu" aria-label="Toggle navigation">☰</button><div class="crumb"><span>Operations</span><span class="slash">/</span><strong id="crumb">Overview</strong></div><div class="top-actions"><div class="global-search"><span class="search-icon"></span><input id="globalSearch" placeholder="Search trucks, drivers, jobs…" aria-label="Search all records"><kbd>⌘ K</kbd></div><button class="btn primary" id="connectLive" aria-label="Connect live Auto Trucks data">Sign out</button><span class="read-only"><span class="lock-small">◉</span> View only</span><button class="icon-btn bell" id="alertsBtn" aria-label="View exceptions"><span id="bellDot" class="alert-dot"></span><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8M10 20h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></header>
-  <div class="content" id="content"></div>
-</div>
-</div>
-<div class="scrim" id="scrim"></div><aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Record details"><div id="drawerContent"></div></aside>
-<div class="toast" role="status" id="toast"></div>
-<input type="file" id="importFile" accept=".json,application/json" hidden disabled>
-<dialog id="liveDialog" class="live-dialog" aria-labelledby="liveDialogTitle">
-<form id="liveForm">
-<div class="live-dialog-title"><div><div class="eyebrow">Secure live data</div><h2 id="liveDialogTitle">Sign in to Auto Trucks</h2></div><button type="button" class="icon-btn" id="closeLogin" aria-label="Close sign in">✕</button></div>
-<p>Use your existing Control Tower account. This tracking dashboard reads existing synchronized operational data and never changes jobs or truck records.</p>
-<label for="liveIdentity">Email address</label><input id="liveIdentity" name="identity" autocomplete="username" required placeholder="Your work email">
-<label for="livePassword">Password</label><input id="livePassword" type="password" name="password" autocomplete="current-password" required>
-<div class="login-error" id="liveLoginError" role="alert" hidden></div><button class="btn primary login-submit" type="submit" id="liveSubmit">Connect to live data</button>
-<small>Credentials are sent directly to your independent Supabase Auth service over HTTPS. Your password is never saved. The sign-in lasts for this browser tab, up to ten hours. Access follows your Auto Trucks account permissions.</small>
-</form></dialog>
-<script src="data.js"></script><script src="live-config.js"></script><script src="live-data.js"></script><script src="app.js"></script><script src="live-ui.js"></script>
-</body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Auto Trucks | Control Tower</title><link rel="stylesheet" href="dispatch.css"></head><body>
+<main id="gate" class="gate"><section class="login"><div class="brand">AUTO<span>TRUCKS</span><small>CONTROL TOWER</small></div><h1>Sign in</h1><form id="loginForm"><label>Email address<input name="identity" id="identity" autocomplete="username" required></label><label>Password<input id="password" type="password" autocomplete="current-password" required></label><button id="signIn" class="primary">Sign in</button><p id="loginError" role="alert"></p></form></section></main>
+<div id="workspace" hidden><aside class="sidebar" id="sidebar"><div class="brand">AUTO<span>TRUCKS</span><small>CONTROL TOWER</small></div><nav id="nav" aria-label="Pages"></nav><div class="boundary"><span id="viewer"></span><button id="changePassword" type="button">Change password</button><button id="signOut" type="button">Sign out</button></div></aside><main class="main"><header><button id="menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button><h1 id="title">Today</h1><div class="find"><input type="search" id="find" placeholder="Find truck, driver or job" aria-label="Find truck, driver or job" autocomplete="off"><div id="found" hidden></div></div></header><div class="scope" id="scope"><label>Date<input type="date" id="date"></label><label>Base<select id="base"></select></label><button id="reload" class="secondary">Reload</button></div><div class="notice" id="notice" role="status" hidden></div><section id="content"></section></main></div>
+<script src="live-config.js"></script><script src="live-data.js"></script><script type="module" src="dispatch-ui.mjs"></script></body></html>

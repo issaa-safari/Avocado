@@ -9,7 +9,7 @@ async function run(){
  for(const f of fs.readdirSync(dir))assert.ok(!/supabase\.co|sb_publishable|autotrucks\.co\.ke/.test(fs.readFileSync(path.join(dir,f),'utf8')),f+' names a live address');
  const browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),errors=[];
  const T={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css'};
- const open=async(role,file='dispatch.html',options={viewport:{width:1280,height:900}},at='2026-12-23T18:00:00+03:00')=>{
+ const open=async(role,file='app.html',options={viewport:{width:1280,height:900}},at='2026-12-23T18:00:00+03:00')=>{
   const context=await browser.newContext({serviceWorkers:'block',...options}),page=await context.newPage();page.setDefaultTimeout(5000);
   await page.clock.setFixedTime(new Date(at));
   page.on('pageerror',e=>errors.push(role+': '+e.message));page.on('dialog',d=>{errors.push('Browser dialog: '+d.message());d.dismiss()});
@@ -25,13 +25,14 @@ async function run(){
  const snap=async(page,name)=>{if(shots)await page.screenshot({path:path.join(shots,name+'.png')})};
  try{
   // Today: unfinished work of any age, and what the shift still owes.
-  let page=await open('supervisor');await page.waitForSelector('.tasks');
-  assert.match(await text(page),/2nd shift: 14 of 14 trucks have no report/);assert.match(await text(page),/KZC 113A\s+2026-12-07 16 day\(s\)/);
-  assert.equal(await page.locator('[data-action="finish-work"]').count(),2);assert.ok(await page.isHidden('#staffNav'));await snap(page,'today');
+  let page=await open('supervisor');await page.waitForSelector('.metric[data-page="map"]');
+  assert.match(await text(page),/2nd shift: 14 of 14 trucks have no report/);assert.match(await text(page),/2 unfinished job|3 unfinished job/);await page.click('[data-action="goto"][data-to="unfinished"]');assert.match(await text(page),/KZC 113A[\s\S]*2026-12-07 16 day\(s\)/);
+  assert.equal(await page.locator('[data-action="finish-work"]').count(),2);assert.equal(await page.locator('#nav [data-page="staff"]').count(),0);await snap(page,'unfinished');
   await page.click('[data-action="finish-work"] >> nth=0');await submit(page);assert.match(await dialog(page).innerText(),/Complete: What happened/);
   await page.check('dialog.ask input[value=transferred]');await page.fill('dialog.ask input[type=text]','Moved to KZA 101A');await submit(page);await says(page,/is finished/);
   assert.equal(await page.locator('[data-action="finish-work"]').count(),1);assert.equal((await calls(page,'ct_finish_work'))[0].outcome,'transferred');
   // Handover receipt.
+  await page.click('#nav [data-page="today"]');await snap(page,'today');
   await page.click('[data-to="shift"][data-shift="2nd"] >> nth=0');await page.click('[data-action="receive"]');await submit(page);await says(page,/Handover confirmed/);
   assert.match(await text(page),/Handover confirmed by Joseph/);
   // Secondary work: finish the open one, start another.
@@ -47,12 +48,12 @@ async function run(){
   await card('t1').locator('[data-action="add-trip"]').click();
   // Unsaved work survives a reload, is listed on Today and can be reopened.
   await card('t2').locator('summary').click();await card('t2').locator('select[data-hfield]').selectOption('waiting_fuel');
-  await page.reload();await says(page,/recovered/);assert.ok(await page.isVisible('.shifttruck >> nth=0'),'A reload stays on the same page');await page.click('[data-page="today"]');assert.match(await text(page),/2 unsaved truck report/);
+  await page.reload();await says(page,/recovered/);assert.ok(await page.isVisible('.shifttruck >> nth=0'),'A reload stays on the same page');await page.click('#nav [data-page="today"]');assert.match(await text(page),/2 unsaved truck report/);
   await page.click('[data-action="open-draft"]');await card('t2').locator('summary').click();assert.equal(await card('t2').locator('select[data-hfield]').inputValue(),'waiting_fuel');
   await page.click('#reload');await submit(page);await page.waitForFunction(()=>document.querySelector('#notice').hidden);
-  await page.click('[data-page="today"]');assert.doesNotMatch(await text(page),/unsaved/);
+  await page.click('#nav [data-page="today"]');assert.doesNotMatch(await text(page),/unsaved/);
   // WhatsApp report: review, fix, save.
-  await page.click('[data-page="shift"]');await page.click('[data-action="paste-open"]');
+  await page.click('#nav [data-page="shift"]');await page.click('[data-action="paste-open"]');
   await page.fill('#pasteText','DATE 23/12/2026 REPORT\nSAMPLE LOADS\n2nd shift\nKZA 101A = 2 trips\nKZB 107A = 2c\nKZB 108D = 1 trip\nKZA 105E = nil\nTotal trips = 5');
   await page.click('[data-action="paste-read"]');await snap(page,'paste');assert.match(await text(page),/Total matches: 5/);
   assert.equal(await page.locator('[data-pfield="use"]:checked').count(),3,'An unknown truck is never ticked by itself');
@@ -63,22 +64,22 @@ async function run(){
   // A report for another day offers to open that day.
   await page.click('[data-action="paste-open"]');await page.fill('#pasteText','22/12/2026 3rd shift\nKZA 101A 1 trip');await page.click('[data-action="paste-read"]');await page.click('[data-action="paste-scope"]');await page.waitForSelector('[data-action="paste-save"]');
   assert.equal(await page.inputValue('#date'),'2026-12-22');assert.equal(await page.locator('[data-pfield="use"]:checked').count(),0,'Already reported trucks start unticked');
-  await page.click('[data-action="paste-close"]');await page.click('[data-page="today"]');await page.click('[data-action="goto-now"]');await page.waitForFunction(()=>document.querySelector('#date').value==='2026-12-23');
+  await page.click('[data-action="paste-close"]');await page.click('#nav [data-page="today"]');await page.click('[data-action="goto-now"]');await page.waitForFunction(()=>document.querySelector('#date').value==='2026-12-23');
   // Allocation: bulk trucks and searchable lists.
-  await page.click('[data-page="allocation"]');await page.click('[data-action="edit-allocation"]');await page.click('[data-action="add-many"] >> nth=0');
+  await page.click('#nav [data-page="allocation"]');await page.click('[data-action="edit-allocation"]');await page.click('[data-action="add-many"] >> nth=0');
   await page.fill('dialog.ask textarea','KZC 115C kzc116d KZX 999X');await submit(page);await says(page,/2 truck\(s\) added. Not found: KZX999X/);
   await page.locator('select[data-search="Driver"] + .picker').last().click();await page.fill('dialog.ask input[type=search]','noor');
   assert.equal(await page.locator('dialog.ask option').count(),1);await page.click('dialog.ask [data-cancel]');assert.equal(await dialog(page).count(),0);
-  await snap(page,'allocation');await page.click('[data-page="drivers"]');assert.match(await text(page),/ALLOCATED ON 2026-12-23/i);
-  await page.click('[data-page="reports"]');assert.ok((await text(page)).length>100);
+  await snap(page,'allocation');await page.click('#nav [data-page="registers"]');await page.click('[data-action="register-tab"][data-value="drivers"]');assert.match(await text(page),/ALLOCATED ON 2026-12-23/i);
+  await page.click('#nav [data-page="reports"]');assert.ok((await text(page)).length>100);
   await page.context().close();
   // Leaving with unsaved work asks what to do with it.
-  page=await open('dispatcher');await page.waitForSelector('.tasks');assert.ok(await page.isHidden('[data-tracking]:has-text("Fleet overview")'));
-  await page.click('[data-page="allocation"]');await page.click('[data-action="edit-allocation"]');await page.click('#signOut');assert.match(await dialog(page).innerText(),/Keep it for my next sign-in/);await submit(page);
+  page=await open('dispatcher');await page.waitForSelector('.tasks');assert.equal(await page.locator('#nav [data-page="delays"],#nav [data-page="staff"]').count(),0);
+  await page.click('#nav [data-page="allocation"]');await page.click('[data-action="edit-allocation"]');await page.click('#signOut');assert.match(await dialog(page).innerText(),/Keep it for my next sign-in/);await submit(page);
   assert.ok(await page.isHidden('#workspace'));assert.ok(await page.isVisible('#gate'));await page.context().close();
   // Management can look but not change.
   page=await open('management');await page.waitForSelector('.tasks');
-  for(const p of ['allocation','shift']){await page.click('[data-page="'+p+'"]');assert.equal(await page.locator('[data-action="edit-allocation"],[data-action="paste-open"],[data-action="receive"],[data-action="save-trip"]').count(),0)}
+  for(const p of ['allocation','shift']){await page.click('#nav [data-page="'+p+'"]');assert.equal(await page.locator('[data-action="edit-allocation"],[data-action="paste-open"],[data-action="receive"],[data-action="save-trip"]').count(),0)}
   await page.context().close();
   // Daily report: gaps first, numbers open their trucks, then close, sign and correct.
   page=await open('supervisor');await page.waitForSelector('[data-action="daily-go"]');assert.match(await text(page),/Sign yesterday’s report/);await page.click('[data-action="daily-go"]');await page.waitForSelector('.signline');
@@ -89,10 +90,10 @@ async function run(){
   await page.click('[data-action="daily-copy"]');const wa=await page.inputValue('dialog.ask textarea');assert.match(wa,/PROVISIONAL/);assert.match(wa,/No report: 2 truck shifts/);assert.ok(wa.length<1500);await page.click('dialog.ask [data-cancel]');
   // Fill the two gaps, close the shift and sign.
   for(const id of ['t3','t8']){
-   await page.click('[data-page="daily"]');await page.click('[data-action="goto"][data-truck="'+id+'"]');const c=page.locator('details[data-truck="'+id+'"]');await c.locator('select[data-hfield]').selectOption('waiting_job');
+   await page.click('#nav [data-page="daily"]');await page.click('[data-action="goto"][data-truck="'+id+'"]');const c=page.locator('details[data-truck="'+id+'"]');await c.locator('select[data-hfield]').selectOption('waiting_job');
    await c.locator('[data-action="save-trip"]').first().click();await page.waitForFunction(()=>/saved/i.test(document.querySelector('#notice').textContent));
   }
-  await page.click('[data-action="close-shift"]');await submit(page);await page.waitForTimeout(200);await page.click('[data-page="daily"]');await page.waitForSelector('[data-action="daily-sign"]:not([disabled])');
+  await page.click('[data-action="close-shift"]');await submit(page);await page.waitForTimeout(200);await page.click('#nav [data-page="daily"]');await page.waitForSelector('[data-action="daily-sign"]:not([disabled])');
   await page.click('[data-action="daily-sign"]');await submit(page);await says(page,/version 1/);await page.waitForSelector('.signline');assert.match(await text(page),/Signed · version 1/i);assert.equal(await page.locator('[data-action="daily-sign"]').count(),0);
   // A signed report with a correction shows the old and new figure, the reason and who made it.
   await page.click('[data-action="daily-day"][data-step="-1"]');await page.waitForFunction(()=>/Signed · version 2/i.test(document.querySelector('#content').innerText));t=await text(page);
@@ -100,28 +101,54 @@ async function run(){
   await page.selectOption('[data-daily-view]','1');assert.equal(Number(await page.innerText('[data-metric="trips"] strong')),now2-1);assert.match(await text(page),/Viewing signed version 1 of 2/i);
   assert.match(await page.innerText('.signline'),/Signed trips \(version 1\)/i);await page.selectOption('[data-daily-view]','live');await page.click('[data-metric="trips"]');
   if(shots)await page.pdf({path:path.join(shots,'daily.pdf'),format:'A4',margin:{top:'10mm',bottom:'10mm',left:'8mm',right:'8mm'}});await page.context().close();
-  page=await open('management');await page.click('[data-page="daily"]');await page.waitForSelector('.signline');assert.equal(await page.locator('[data-action="daily-sign"],[data-action="goto"]').count(),0);assert.match(await text(page),/ALL BASES/i);await page.context().close();
-  // Staff accounts.
-  page=await open('admin');await page.waitForSelector('.tasks');await page.click('#staffNav');await page.waitForSelector('[data-action="staff-add"]');await page.click('[data-action="staff-add"]');
-  await page.fill('dialog.ask [data-f=full_name]','New Clerk');await page.fill('dialog.ask [data-f=email]','clerk@example.com');await page.check('dialog.ask input[value=clerk]');await page.check('dialog.ask input[value=mombasa]');await snap(page,'staff');await submit(page);
-  await page.waitForFunction(()=>/Temporary password for New Clerk/.test(document.querySelector('dialog.ask')?.textContent));await submit(page);await page.waitForSelector('td:has-text("New Clerk")');
-  assert.match(await text(page),/clerk@example.com\s+Shift clerk\s+Mombasa\s+Temporary password/);
-  sent=await calls(page,'ct_staff_save');assert.ok(!sent[0].permissions.includes('job_control'));await page.context().close();
-  // Phone: nothing wider than the screen.
-  page=await open('supervisor','dispatch.html',{viewport:{width:390,height:844},isMobile:true,hasTouch:true});await page.waitForSelector('.tasks');
-  for(const p of ['today','allocation','shift','daily','reports','drivers']){await page.click('[data-page="'+p+'"]');if(p==='daily')await page.waitForSelector('.signline');assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),p+' overflows on a phone');await snap(page,'phone-'+p)}
-  await page.context().close();
-  // Tracking pages.
-  page=await open('supervisor','tracking.html');await page.waitForSelector('.live-banner');await page.waitForTimeout(200);await snap(page,'tracking');
-  for(const h of ['fleet','jobs','trips','customers','exceptions','drivers','reports']){await page.evaluate(x=>{location.hash=x},h);await page.waitForTimeout(80);assert.ok((await page.innerText('body')).length>300,h)}
-  assert.equal(await page.locator('a[href="./"],a[href^="./#"]').count(),0,'Preview links stay in the preview');
+  page=await open('management');await page.click('#nav [data-page="daily"]');await page.waitForSelector('.signline');assert.equal(await page.locator('[data-action="daily-sign"],[data-action="goto"]').count(),0);assert.match(await text(page),/ALL BASES/i);await page.context().close();
+  // Staff and access: start from a role, change single pages, see the menu that person gets.
+  page=await open('admin');await page.waitForSelector('.tasks');await page.click('#nav [data-page="staff"]');await page.waitForSelector('[data-action="staff-add"]');await page.click('[data-action="staff-add"]');
+  const pick=(p,l)=>page.locator('.pagerow input[data-key="'+p+'"][value="'+l+'"]').check({force:true}),seen=()=>page.innerText('.seen');
+  await page.click('[data-action="staff-save"]');await says(page,/Enter the full name/);
+  await page.fill('[data-acc="full_name"]','New Clerk');await page.fill('[data-acc="email"]','clerk@example.com');await page.check('[data-acc="base"][value="mombasa"]',{force:true});
+  await page.click('[data-action="staff-save"]');await says(page,/Choose a role/);await page.check('[data-acc="role"][value="clerk"]',{force:true});assert.doesNotMatch(await seen(),/Live map\n/);
+  await pick('map','see');await pick('reports','');assert.match(await seen(),/Shift closing can work[\s\S]*Live map[\s\S]*Hidden:[^\n]*Other reports/);assert.equal(await page.locator('[data-acc="role"]:checked').count(),0);await snap(page,'staff');
+  await page.click('[data-action="staff-save"]');await page.waitForFunction(()=>/Temporary password for New Clerk/.test(document.querySelector('dialog.ask')?.textContent));await submit(page);await page.waitForSelector('td:has-text("New Clerk")');
+  assert.match(await text(page),/clerk@example.com[\s\S]*Custom[\s\S]*Mombasa[\s\S]*Temporary password/);
+  sent=(await calls(page,'ct_staff_save'))[0];assert.deepEqual(sent.permissions,['reports','shift.close','shift.enter']);assert.deepEqual(sent.pages,['today','shift','unfinished','map','daily','registers']);assert.equal(sent.temporary_password,true);
+  await page.click('tr:has-text("Amina") [data-action="staff-edit"]');assert.ok(await page.isChecked('[data-acc="role"][value="dispatcher"]'));await page.click('[data-action="staff-back"]');await page.waitForSelector('[data-action="staff-add"]');await page.context().close();
+  // Each role gets only its pages; a typed address cannot open a hidden one.
+  const {PAGES,ROLES}=await import('../public/access.mjs');
+  for(const [role,r] of Object.entries(ROLES)){
+   page=await open(role);await page.waitForSelector('.tasks');assert.deepEqual(await page.locator('#nav [data-page]').evaluateAll(x=>x.map(b=>b.dataset.page)),PAGES.filter(p=>r.levels[p.id]).map(p=>p.id),role);
+   for(const p of PAGES){await page.evaluate(x=>{location.hash=x},p.id);await page.waitForTimeout(40);assert.equal(await page.innerText('#title'),r.levels[p.id]?p.label:'Today',role+' '+p.id);if(!r.levels[p.id])await page.evaluate(()=>{location.hash='registers'})}
+   await page.context().close();
+  }
+  // Trucks now: map, one truck, delays, jobs, alerts. Old links and the date survive.
+  page=await open('supervisor','app.html#fleet');await page.waitForSelector('.pin');assert.equal(await page.innerText('#title'),'Live map');await snap(page,'map');
+  assert.ok(await page.isHidden('#scope'));assert.equal(await page.locator('.tile').count(),0);
+  const chips=await page.locator('.chips b').allInnerTexts();assert.equal(chips.slice(1).reduce((n,x)=>n+Number(x),0),Number(chips[0]),'Every truck is in one group');
+  await page.click('.mapzoom [data-zoom="1"]');await page.fill('#trackSearch','kza101');assert.equal(await page.locator('#content tbody tr').count(),1);assert.equal(await page.evaluate(()=>document.activeElement.id),'trackSearch');
+  await page.click('.pin');await page.waitForSelector('#truckPanel');assert.match(await page.innerText('#truckPanel'),/KZA 101A[\s\S]*Driver[\s\S]*Ali Mwangome[\s\S]*Jobs, last 7 days/);await snap(page,'truck');
+  await page.click('#truckPanel [data-action="goto"]');assert.equal(await page.innerText('#title'),'Shift closing');assert.equal(await page.locator('#truckPanel').count(),0);
+  await page.fill('#find','highland');await page.waitForSelector('#found button');await page.click('#found button >> nth=0');await page.waitForSelector('#truckPanel');await page.click('[data-action="truck-close"]');
+  await page.click('#nav [data-page="delays"]');assert.match(await text(page),/Late\n1|Late\n2/i);await snap(page,'delays');for(const v of ['visits','customers']){await page.click('[data-action="track-tab"][data-value="'+v+'"]');assert.ok(await page.locator('tbody tr').count()>1,v)}
+  await page.click('#nav [data-page="jobs"]');assert.match(await text(page),/Highland Steel/);assert.doesNotMatch(await text(page),/Unassigned|\b[0-9a-f]{8}\b/);await snap(page,'jobs');
+  await page.click('#nav [data-page="alerts"]');assert.match(await text(page),/Waiting too long at a customer/);await snap(page,'alerts');assert.ok(await page.locator('.alarm').count()<=9);
+  await page.click('#nav [data-page="registers"]');for(const v of ['drivers','trackers','places','trucks'])await page.click('[data-action="register-tab"][data-value="'+v+'"]');
+  await page.click('#nav [data-page="reports"]');await page.click('[data-action="report-gps"]');assert.match(await text(page),/GPS DISTANCE/);
+  for(const [was,is] of [['integrations','Today'],['exceptions','Alerts'],['customers','Customer delays'],['drivers','Trucks and drivers']]){await page.evaluate(x=>{location.hash=x},was);await page.waitForFunction(x=>document.querySelector('#title').textContent===x,is)}
+  assert.doesNotMatch(await page.innerText('body'),/Integration|Wialon|authorized|ERP|geofence/i);await page.context().close();
+  // Phone: one menu, cards instead of wide tables, nothing wider than the screen, nothing too small to press.
+  page=await open('admin','app.html',{viewport:{width:390,height:844},isMobile:true,hasTouch:true});await page.waitForSelector('.tasks');await snap(page,'phone-today');
+  for(const p of PAGES.map(p=>p.id)){
+   await page.click('#menu');if(p==='shift')await snap(page,'phone-menu');await page.click('#nav [data-page="'+p+'"]');assert.ok(await page.isHidden('#nav'));assert.equal(await page.innerText('#menu'),'Menu');if(p==='daily')await page.waitForSelector('.signline');if(p==='staff')await page.click('[data-action="staff-edit"] >> nth=0');await page.waitForTimeout(80);await snap(page,'phone-'+p);
+   const bad=await page.evaluate(()=>({wide:document.documentElement.scrollWidth-innerWidth,tables:[...document.querySelectorAll('.tablewrap')].filter(t=>t.scrollWidth>t.clientWidth+2).length,small:[...document.querySelectorAll('button:not(.plate):not(.link):not(.pin),select,input:not([type=radio]):not([type=checkbox])')].filter(b=>b.offsetParent&&b.getBoundingClientRect().height<43).map(b=>b.outerHTML.slice(0,90))}));
+   assert.ok(bad.wide<=1,p+' is wider than the phone');assert.equal(bad.tables,0,p+' has a table that must be dragged sideways');assert.deepEqual(bad.small,[],p);
+  }
   await page.context().close();
   // The same data holds just after midnight and at the start of a day.
-  for(const at of ['2026-12-23T02:00:00+03:00','2026-12-23T07:00:00+03:00']){page=await open('supervisor','dispatch.html',{},at);await page.waitForSelector('.tasks');await page.click('[data-page="shift"]');assert.ok(await page.locator('.shifttruck').count()>5,at);await page.context().close()}
+  for(const at of ['2026-12-23T02:00:00+03:00','2026-12-23T07:00:00+03:00']){page=await open('supervisor','app.html',{},at);await page.waitForSelector('.tasks');await page.click('#nav [data-page="shift"]');assert.ok(await page.locator('.shifttruck').count()>5,at);await page.context().close()}
   // The preview frame itself: role and page switches.
   page=await open('x','index.html');const frame=()=>page.frameLocator('iframe');await frame().locator('.tasks').waitFor();
-  await page.selectOption('#role','admin');await frame().locator('#staffNav').waitFor();await page.click('#toTracking');await frame().locator('.live-banner').waitFor();await page.click('#reset');await frame().locator('.tasks').waitFor();
-  assert.deepEqual(errors,[]);console.log('Screens passed: today, handover, secondary work, recovery, WhatsApp report, allocation, roles, staff, daily report, phone and tracking.');
+  await page.selectOption('#role','clerk');await frame().locator('#nav [data-page="shift"]').waitFor();assert.equal(await frame().locator('#nav [data-page="map"]').count(),0);await page.click('#reset');await frame().locator('.tasks').waitFor();
+  assert.deepEqual(errors,[]);console.log('Screens passed: today, handover, secondary work, recovery, WhatsApp report, allocation, roles, staff access, daily report, one menu for every role, live map, truck panel, alerts and phone.');
  }catch(e){const p=browser.contexts().at(-1)?.pages()[0];console.error(errors,await p?.innerText('body').then(t=>t.slice(0,1800)).catch(()=>''));throw e}finally{await browser.close();fs.rmSync(dir,{recursive:true,force:true})}
 }
 run().catch(e=>{console.error(e);process.exitCode=1});

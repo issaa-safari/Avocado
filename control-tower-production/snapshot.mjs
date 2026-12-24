@@ -1,4 +1,5 @@
 import {liveNormalize} from './engine.mjs';
+import {levelsOf,TRACKING} from './public/access.mjs';
 import {currentShift,HANDOVER_STATES} from './public/dispatch-model.mjs';
 const URL_BASE='https://fsdecqszibvqgmkvwgai.supabase.co';
 const PUBLIC_KEY='sb_publishable_D1HIGQxEZnGNAEI6Rfs_zg_oA_s5_22';
@@ -34,11 +35,12 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
     if(result.length>=max)throw new HttpError(503,'Data snapshot exceeded its row limit; no incomplete totals returned.');
    }
   };
-  const profile=(await select('profiles','id,active,permissions,bases,all_bases,must_change_password',{id:'eq.'+user.id,limit:'1'}))[0];
-  const dispatch=['allocation.view','allocation.edit','shift.enter','shift.close','shift.reopen'].some(x=>profile?.permissions?.includes?.(x));
-  if(profile?.active&&dispatch&&!profile.permissions.includes('dashboard'))return json({error:'This account uses the dispatch pages.',dispatchOnly:true},403);
-  if(!profile?.active||!Array.isArray(profile.permissions)||!profile.permissions.includes('dashboard'))throw new HttpError(403,'Active Dashboard permission is required. Ask your Auto Trucks administrator.');
-  const allowed=true;
+  const profile=(await select('profiles','id,active,permissions,pages,bases,all_bases,must_change_password',{id:'eq.'+user.id,limit:'1'}))[0];
+  if(!profile?.active||!Array.isArray(profile.permissions))throw new HttpError(403,'Your account is not active. Ask your administrator.');
+  const levels=levelsOf(profile.permissions,profile.pages);
+  if(!TRACKING.some(p=>levels[p]))throw new HttpError(403,'Truck tracking is not switched on for your account.');
+  // Ethos documents are readable only with the dashboard permission.
+  const allowed=profile.permissions.includes('dashboard');
   const startDay=eatDay(now-6*DAY_MS),start=new Date(startDay+'T00:00:00+03:00').toISOString();
   // Use dispatch's shift date and authorized RPC. Do not read the private handover table.
   async function incomingHandovers(){
@@ -74,7 +76,7 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
    geofences:select('gps_geofences','wialon_id,name,site_type,shape,lat,lon,radius_m,points',{order:'name.asc,wialon_id.asc'}),
    clientGeofences:select('client_geofences','client_id,wialon_geofence_id,free_hours,role',{order:'wialon_geofence_id.asc,id.asc'}),
    positions:select('gps_last_position','truck_id,at,lat,lon,place,speed',{order:'at.desc,truck_id.asc'}),
-   jobs:select('allocation_jobs','id,date,base_id,slot,client_id,from_place_id,to_place_id,status_id,updated_at',{date:'gte.'+startDay,order:'date.desc,id.asc'}),
+   jobs:select('allocation_jobs','id,date,base_id,slot,client_id,ethos_customer,ethos_customer_name,ethos_consignee,from_place_id,to_place_id,status_id,updated_at',{date:'gte.'+startDay,order:'date.desc,id.asc'}),
    allocations:select('allocation_trucks','id,job_id,date,base_id,slot,truck_id,driver_id,status,truck_status_id,job_file,step_at,updated_at,finished_at,finished_how',{date:'gte.'+startDay,order:'date.desc,id.asc'}),
    visits:select('site_visits','id,truck_id,geofence_id,geofence_name,site_type,arrived_at,left_at,hours,ongoing',{or:'(arrived_at.gte.'+start+',ongoing.eq.true)',order:'arrived_at.desc,id.asc'}),
    stops:select('gps_stops','truck_id,started_at,ended_at,minutes,place,lat,lon',{ended_at:'gte.'+new Date(now-4*3600000).toISOString(),order:'ended_at.desc,truck_id.asc'}),
@@ -97,7 +99,7 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
    const rows=await select('allocation_trucks','id,job_id,date,base_id,slot,truck_id,driver_id,status,truck_status_id,job_file,step_at,updated_at,finished_at,finished_how',{id:'in.('+older.slice(i,i+50).join(',')+')',order:'id.asc'});
    raw.allocations.push(...rows);
    const known=new Set(raw.jobs.map(j=>j.id)),need=[...new Set(rows.map(a=>a.job_id))].filter(id=>!known.has(id));
-   if(need.length)raw.jobs.push(...await select('allocation_jobs','id,date,base_id,slot,client_id,from_place_id,to_place_id,status_id,updated_at',{id:'in.('+need.join(',')+')',order:'id.asc'}));
+   if(need.length)raw.jobs.push(...await select('allocation_jobs','id,date,base_id,slot,client_id,ethos_customer,ethos_customer_name,ethos_consignee,from_place_id,to_place_id,status_id,updated_at',{id:'in.('+need.join(',')+')',order:'id.asc'}));
   }
   if(allowed){
    const validID=s=>typeof s==='string'&&/^[\w .:/-]{1,120}$/.test(s);
@@ -109,7 +111,7 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
    if(missing.length)raw.notes.push(...(await Promise.all(batches(missing).map(b=>select('ethos_delivery_notes','name,docstatus,status,so_name,truck_id,plate,customer,customer_name,posting_date,is_return,source_system,company',{name:toFilter(b),order:'name.asc'})))).flat());
    if(orderNames.length)raw.orders=(await Promise.all(batches(orderNames).map(b=>select('ethos_sales_orders','name,customer_name,job_location',{name:toFilter(b),order:'name.asc'})))).flat();
   }
-  return json({...liveNormalize(raw,now),access:{dispatch:dispatch||profile.permissions.includes('reports'),staff:profile.permissions.includes('users'),mustChangePassword:profile.must_change_password===true}});
+  return json(liveNormalize(raw,now));
  }catch(err){
   if(err instanceof HttpError)return json({error:err.message},err.status);
   // Do not log tokens, records, request headers, or backend error detail.

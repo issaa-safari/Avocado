@@ -1,7 +1,7 @@
 import {dispatchWorkspace} from './dispatch.mjs';
 import {buildSnapshot} from './snapshot.mjs';
 const headers = {
-  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://fsdecqszibvqgmkvwgai.supabase.co; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://fsdecqszibvqgmkvwgai.supabase.co; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
   "X-Frame-Options": "DENY",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
@@ -18,9 +18,11 @@ function secure(response) {
 export default {
   async fetch(request, env) {
     if (!['GET','HEAD'].includes(request.method)) return secure(new Response("Method not allowed",{status:405,headers:{Allow:"GET, HEAD"}}));
-    if (new URL(request.url).pathname === '/health') return secure(new Response(request.method==='HEAD'?null:JSON.stringify({status:"ok",service:"autotrucks-control-tower",release:"daily-report-1"}),{headers:{"Content-Type":"application/json"}}));
+    if (new URL(request.url).pathname === '/health') return secure(new Response(request.method==='HEAD'?null:JSON.stringify({status:"ok",service:"autotrucks-control-tower",release:"one-system-1"}),{headers:{"Content-Type":"application/json"}}));
     if (new URL(request.url).pathname === "/api/dispatch") return secure(await dispatchWorkspace(request));
     if (new URL(request.url).pathname === "/api/snapshot") return secure(await buildSnapshot(request));
+    // The dispatch site moved into the one system; the browser keeps the #page part of the link.
+    if (['/dispatch','/dispatch.html'].includes(new URL(request.url).pathname)) return secure(new Response(null,{status:302,headers:{Location:'/'}}));
     // Assets canonicalizes /index.html to /. Forward the original path to avoid a loop.
     const asset = await env.ASSETS.fetch(request);
     const response = secure(asset);

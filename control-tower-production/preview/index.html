@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Control Tower preview</title>
-<meta name="claude:search" content="Clickable preview of a truck dispatch and tracking control tower. A viewer picks a role and tries the to-do page, allocation, shift closing, handover, reports and live tracking screens on invented sample records. A dark top bar holds the role and page controls above the working screens.">
+<meta name="claude:search" content="Clickable preview of a truck dispatch and tracking control tower. A viewer picks a role and tries the one system: to-do page, allocation, shift closing, live map, alerts, daily report and staff access on invented sample records. A yellow top bar holds the role control above the working screens.">
 <style>
 :root{color-scheme:light}*{box-sizing:border-box}
 body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;background:#f3f6fa;color:#15273a}
@@ -14,23 +14,14 @@ button[aria-pressed=true]{background:#122637;color:#fff;border-color:#122637}
 iframe{flex:1;border:0;width:100%;background:#fff}
 </style></head><body>
 <div class="bar"><b>Preview</b><p>Sample records only. Nothing here touches the real system.</p>
-<label for="role">View as <select id="role"><option value="supervisor">Supervisor</option><option value="dispatcher">Dispatcher</option><option value="management">Management</option><option value="admin">Administrator</option></select></label>
-<button id="toDispatch" type="button" aria-pressed="true">Dispatch</button><button id="toTracking" type="button" aria-pressed="false">Tracking</button><button id="reset" type="button">Start over</button></div>
+<label for="role">View as <select id="role"><option value="admin">Administrator</option><option value="supervisor">Supervisor</option><option value="dispatcher">Dispatcher</option><option value="clerk">Shift clerk</option><option value="tracking">Tracking team</option><option value="management">Management</option></select></label>
+<button id="reset" type="button">Start over</button></div>
 <script>
 {
-const $=id=>document.getElementById(id);let frame=null,file='dispatch.html',hash='';
-function show(){
- if(frame)frame.remove();
- frame=document.createElement('iframe');frame.title='Control Tower preview';frame.name='role:'+$('role').value;frame.src=file+(hash?'#'+hash:'');document.body.append(frame);
- $('toDispatch').setAttribute('aria-pressed',file==='dispatch.html');$('toTracking').setAttribute('aria-pressed',file==='tracking.html');
- // Dispatchers have no tracking permission in the plan.
- $('toTracking').disabled=$('role').value==='dispatcher';
-}
-$('role').addEventListener('change',()=>{file='dispatch.html';hash='';show()});
-$('toDispatch').addEventListener('click',()=>{file='dispatch.html';hash='';show()});
-$('toTracking').addEventListener('click',()=>{file='tracking.html';hash='';show()});
-$('reset').addEventListener('click',()=>{try{sessionStorage.removeItem('ct-preview-db');for(const k of Object.keys(localStorage))if(k.startsWith('ct-drafts:preview'))localStorage.removeItem(k)}catch{}file='dispatch.html';hash='';show()});
-addEventListener('message',e=>{if(frame&&e.source===frame.contentWindow&&['dispatch.html','tracking.html'].includes(e.data?.ctPreview)){file=e.data.ctPreview;hash=/^\w*$/.test(e.data.hash)?e.data.hash:'';show()}});
+const $=id=>document.getElementById(id);let frame=null;
+function show(){if(frame)frame.remove();frame=document.createElement('iframe');frame.title='Control Tower preview';frame.name='role:'+$('role').value;frame.src='app.html';document.body.append(frame)}
+$('role').addEventListener('change',show);
+$('reset').addEventListener('click',()=>{try{sessionStorage.removeItem('ct-preview-db');for(const k of Object.keys(localStorage))if(k.startsWith('ct-drafts:preview'))localStorage.removeItem(k)}catch{}show()});
 show();
 }
 </script></body></html>

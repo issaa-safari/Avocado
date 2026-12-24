@@ -1,10 +1,13 @@
 import {NO_FILE,PENDING_FILE,HANDOVER_STATES,SHIFT_TIMES,shiftEnd,currentShift,SHIFTS,SLOTS,newJob,newLine,groupsFrom,copyGroups,validateAllocation,shiftExpected,isCarry,existingTrip,blankTrip,validateTrips,normalizeTrip,counts,matchingFiles,partiesUnchanged,partyKey} from './dispatch-model.mjs';
 import {ask,sure,searchable} from './dialogs.mjs';
 import {readReports,platesIn} from './whatsapp-report.mjs';
+import {PAGES,ROLES,TRACKING,OLD_PAGES,levelName,levelsOf,permissionsFor,roleFor} from './access.mjs';
+import {trackingHtml,trackingRows,truckHtml,freshLine,freshState,fileText,mapPoints,state as truckState,alerts,late} from './tracking.mjs';
+import {mountMap} from './map.mjs';
 import {dailyHtml,summaryText,csvRows,longDate} from './daily-report.mjs';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const names={today:'Today',daily:'Daily report',staff:'Staff accounts',allocation:'Truck allocation',shift:'Shift closing report',reports:'Allocation & shift reports',trucks:'Truck register',drivers:'Driver register'};
+const names=Object.fromEntries(PAGES.map(p=>[p.id,p.label]));
 const slotName=s=>s==='day'||s==='Day'?'Whole day':s+' shift · '+(SHIFT_TIMES[s]||'');
 const eDate=()=>new Date(Date.now()+10800000).toISOString().slice(0,10);
 const fmt=v=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Africa/Nairobi',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
@@ -17,6 +20,10 @@ const action=(id,label,cls='',disabled=false,extra='')=>'<button type="button" d
 let data=null,page='today',slot='day',shift='Day',registerSearch='',reportKind='allocation',loadGeneration=0,saving=false;
 const drafts=new Map(),shiftStates=new Map();
 let paste=null,staffList=null,recovered='',daily=null,dailyOpen='',dailyView='live',yesterdayReport=null;
+let snap=null,snapError='',snapAt=0,snapLoading=false,registerTab='trucks',access=null,mapState={};
+const views={};
+const track=()=>{const k=page==='registers'?registerTab:page;return views[k]||=freshState()};
+const tracks=()=>TRACKING.some(p=>data?.pages[p]);
 const NIL_REASONS=['breakdown','no_cargo','waiting','loading','offloading','waiting_fuel','driver_absent','other'];
 // Unsaved work survives a reload or an expired sign-in: per user, on this device, for one day.
 const DRAFT_MS=86400000,draftKey=()=>'ct-drafts:'+liveSession?.userId;
@@ -57,7 +64,7 @@ async function fetchWorkspace(date='',base='',discard=false){
  if(changed){slot=defaultSlot();shift=defaultShift();dailyView='live'}
  $('date').value=js.date;$('base').innerHTML=js.bases.map(b=>opt(b.id,b.name,js.base)).join('');
  if(!js.capabilities.anyDate){$('date').max=new Date(Date.parse(js.today+'T00:00:00Z')+86400000).toISOString().slice(0,10)}else $('date').removeAttribute('max');
- $('content').inert=false;$('gate').hidden=true;$('workspace').hidden=false;$('staffNav').hidden=!js.capabilities.staff;document.querySelectorAll('[data-tracking]').forEach(a=>a.hidden=!js.capabilities.dashboard);$('viewer').textContent=js.viewer||'';notify(recovered);render();
+ $('content').inert=false;$('gate').hidden=true;$('workspace').hidden=false;drawNav();$('viewer').textContent=js.viewer||'';notify(recovered);render();
  if(js.mustChangePassword)await changePassword(true);
 }
 $('loginForm').addEventListener('submit',async e=>{
@@ -66,7 +73,7 @@ $('loginForm').addEventListener('submit',async e=>{
  catch(err){$('password').value='';liveForget();$('loginError').textContent=err.message||'Unable to sign in.'}
  finally{b.disabled=false;b.textContent='Sign in'}
 });
-function clearView(){loadGeneration++;data=null;drafts.clear();shiftStates.clear();paste=null;staffList=null;daily=null;yesterdayReport=null;dailyOpen='';$('content').innerHTML='';$('workspace').hidden=true;$('gate').hidden=false}
+function clearView(){loadGeneration++;data=null;drafts.clear();shiftStates.clear();paste=null;staffList=null;daily=null;yesterdayReport=null;dailyOpen='';snap=null;snapError='';snapAt=0;access=null;for(const k in views)delete views[k];mapState={};closeTruck();$('find').value='';$('found').hidden=true;$('content').innerHTML='';$('workspace').hidden=true;$('gate').hidden=false}
 function signout(){liveSignOut();clearView()}
 $('signOut').addEventListener('click',async()=>{
  if(unsaved()){
@@ -98,7 +105,7 @@ async function changeScope(discard){
  if(saving)return;
  if(discard&&unsaved()&&!await sure('Discard unsaved work?','All unsaved allocations and truck reports will be lost, then records reload.','Discard and reload',true))return;
  // Changing the date or base keeps unsaved work; it is listed on the Today page.
- busy(true);notify('Loading authorized records…');try{await fetchWorkspace($('date').value,$('base').value,discard)}catch(e){notify(e.message,true);if(data){$('date').value=data.date;$('base').value=data.base}}finally{busy(false)}}
+ busy(true);notify('Loading…');try{await fetchWorkspace($('date').value,$('base').value,discard)}catch(e){notify(e.message,true);if(data){$('date').value=data.date;$('base').value=data.base}}finally{busy(false)}}
 $('reload').addEventListener('click',()=>changeScope(true));$('date').addEventListener('change',()=>changeScope(false));$('base').addEventListener('change',()=>changeScope(false));
 async function rpc(name,args){
  const token=await liveEnsureToken();
@@ -195,13 +202,13 @@ function jobCard(j,idx,edit){
  const rowAttr='data-job="'+esc(j.key)+'" data-row="'+esc(t.key)+'"';
  return '<tr><td>'+getRow(j,t,'truck_id',data.trucks,'Truck',!edit)+(truck?'<div style="margin-top:5px">'+(truck.wialon_unit_id?badge('GPS linked','good'):badge('No GPS link','warn'))+' <small>'+esc(daily?daily.km+' km':'')+'</small></div>':'')+(pos?'<small>'+esc(pos.place||'Location unknown')+' · '+esc(fmt(pos.at))+'</small>':'')+'</td><td>'+getRow(j,t,'driver_id',data.drivers,'Driver',!edit)+'</td><td>'+getRow(j,t,'trailer_id',data.trailers,'Trailer',!edit)+'</td><td>'+getRow(j,t,'truck_status_id',data.statuses.filter(s=>!s.system_only),'Status',!edit)+'</td><td><select data-search="Job file" aria-label="Truck job file" '+rowAttr+' data-rfield="file" '+(!edit?'disabled':'')+'>'+fileOptions(j,t.file,t)+'</select></td><td><input aria-label="Truck remarks" '+rowAttr+' data-rfield="remarks" value="'+esc(t.remarks||'')+'" '+(!edit?'disabled':'')+'></td><td>'+(edit?action('remove-line','Remove','danger',false,rowAttr):'')+'</td></tr>'
  }).join('');
- return '<article class="job"><div class="jobhead"><h2>Job '+(idx+1)+' · '+esc(jobPartyName(j)!=='—'?jobPartyName(j):j.job_type_id?name(data.types,j.job_type_id):'New job')+'</h2><div>'+(edit?action('remove-job','Remove job','danger',false,'data-job="'+esc(j.key)+'"'):'')+'</div></div><div class="jobbody"><div class="fields">'+field(j,'job_type_id','Job type',data.types,'Choose job type','name',!edit)+partyField(j,'ethos_customer','Client (Ethos)',data.customers,edit)+partyField(j,'ethos_consignee','Consignee (Ethos)',data.consignees,edit)+field(j,'status_id','Job status',data.statuses.filter(s=>!s.system_only),'Select status','name',!edit)+field(j,'from_place_id','From',data.places,'Select origin','name',!edit)+field(j,'to_place_id','To',data.places,'Select destination','name',!edit)+field(j,'cargo_type_id','Cargo',data.cargo,'Select cargo','name',!edit)+'<label>Vessel / reference<input data-job="'+esc(j.key)+'" data-jfield="vessel" value="'+esc(j.vessel||'')+'" '+(!edit?'disabled':'')+'></label><label class="wide">Job note<input data-job="'+esc(j.key)+'" data-jfield="note" value="'+esc(j.note||'')+'" '+(!edit?'disabled':'')+'></label></div><div class="jobfile"><label>Ethos job file for selected client / consignee<select data-search="Job file" data-job="'+esc(j.key)+'" data-jfield="file" '+(!edit?'disabled':'')+'>'+fileOptions(j,j.file)+'</select></label>'+(edit?action('apply-file','Apply to all trucks','',!j.file,'data-job="'+esc(j.key)+'"'):'')+'<small>'+esc(!has?'This account has no authorized job-file access.':!j.ethos_customer&&!j.ethos_consignee?'Select a client or consignee to see matching open Ethos files.':files.length+' matching open Ethos job files'+(j.ethos_customer&&j.ethos_consignee?' (matching both selections)':'')+'. Select No job file created if appropriate.')+'</small></div><div class="tablewrap"><table>'+cols+'<tbody>'+lines+'</tbody></table></div>'+(edit?'<div class="actions">'+action('add-line','+ Add truck','',false,'data-job="'+esc(j.key)+'"')+action('add-many','+ Add several trucks','',false,'data-job="'+esc(j.key)+'"')+'</div>':'')+'</div></article>';
+ return '<article class="job"><div class="jobhead"><h2>Job '+(idx+1)+' · '+esc(jobPartyName(j)!=='—'?jobPartyName(j):j.job_type_id?name(data.types,j.job_type_id):'New job')+'</h2><div>'+(edit?action('remove-job','Remove job','danger',false,'data-job="'+esc(j.key)+'"'):'')+'</div></div><div class="jobbody"><div class="fields">'+field(j,'job_type_id','Job type',data.types,'Choose job type','name',!edit)+partyField(j,'ethos_customer','Client (Ethos)',data.customers,edit)+partyField(j,'ethos_consignee','Consignee (Ethos)',data.consignees,edit)+field(j,'status_id','Job status',data.statuses.filter(s=>!s.system_only),'Select status','name',!edit)+field(j,'from_place_id','From',data.places,'Select origin','name',!edit)+field(j,'to_place_id','To',data.places,'Select destination','name',!edit)+field(j,'cargo_type_id','Cargo',data.cargo,'Select cargo','name',!edit)+'<label>Vessel / reference<input data-job="'+esc(j.key)+'" data-jfield="vessel" value="'+esc(j.vessel||'')+'" '+(!edit?'disabled':'')+'></label><label class="wide">Job note<input data-job="'+esc(j.key)+'" data-jfield="note" value="'+esc(j.note||'')+'" '+(!edit?'disabled':'')+'></label></div><div class="jobfile"><label>Ethos job file for selected client / consignee<select data-search="Job file" data-job="'+esc(j.key)+'" data-jfield="file" '+(!edit?'disabled':'')+'>'+fileOptions(j,j.file)+'</select></label>'+(edit?action('apply-file','Apply to all trucks','',!j.file,'data-job="'+esc(j.key)+'"'):'')+'<small>'+esc(!has?'Your account cannot see job files.':!j.ethos_customer&&!j.ethos_consignee?'Select a client or consignee to see matching open Ethos files.':files.length+' matching open Ethos job files'+(j.ethos_customer&&j.ethos_consignee?' (matching both selections)':'')+'. Select No job file created if appropriate.')+'</small></div><div class="tablewrap"><table>'+cols+'<tbody>'+lines+'</tbody></table></div>'+(edit?'<div class="actions">'+action('add-line','+ Add truck','',false,'data-job="'+esc(j.key)+'"')+action('add-many','+ Add several trucks','',false,'data-job="'+esc(j.key)+'"')+'</div>':'')+'</div></article>';
 }
 function allocationScreen(){
  const d=allocation(),edit=d.editing&&data.capabilities.allocate,save=data.saves.find(x=>x.slot===slot);
  const truckCount=d.groups.reduce((n,j)=>n+j.trucks.filter(t=>t.truck_id).length,0);
  const stale=edit&&(save?.saved_at||'')!==(d.savedAt||'');
- return (stale?'<div class="notice error">Someone else saved this allocation after you started. Discard your edits to see their version, or check carefully before saving.</div>':'')+'<div class="toolbar"><div>'+((baseObj().has_shifts?SLOTS:['day']).map(s=>action('slot',slotName(s),s===slot?'primary':'',false,'data-value="'+s+'"')).join(''))+'</div><div>'+(data.capabilities.allocate?(edit?action('save-allocation','Save allocation','primary')+action('discard-allocation','Discard edits','danger'):action('edit-allocation',d.saved?'Amend allocation':'Create allocation','primary')):badge('View only'))+action('report-allocation','Allocation report')+'</div></div><div class="metrics"><div class="metric"><small>Allocation jobs</small><strong>'+d.groups.length+'</strong></div><div class="metric"><small>Trucks allocated</small><strong>'+truckCount+'</strong></div><div class="metric"><small>Report status</small><strong style="font-size:1rem">'+esc(d.saved?'Saved':save?'Saved':'Not saved')+'</strong><small>'+esc(save?fmt(save.saved_at)+' · '+(save.saved_by_name||''):'')+'</small></div></div>'+(edit?'<div class="toolbar"><div>'+action('copy-previous','Copy previous day')+action('add-job','+ Add new job','primary')+'</div><small>Truck selection defaults to usual driver and trailer. Reassignments are checked before saving.</small></div>':'')+(d.groups.length?d.groups.map((j,i)=>jobCard(j,i,edit)).join(''):'<div class="empty">No jobs in this allocation. '+(data.capabilities.allocate?'Create an allocation to create a draft.':'No authorized allocations to view.')+'</div>')+(edit?'<div class="actions">'+action('add-job','+ Add job')+action('save-allocation','Save allocation','primary')+'</div>':'');
+ return (stale?'<div class="notice error">Someone else saved this allocation after you started. Discard your edits to see their version, or check carefully before saving.</div>':'')+'<div class="toolbar"><div>'+((baseObj().has_shifts?SLOTS:['day']).map(s=>action('slot',slotName(s),s===slot?'primary':'',false,'data-value="'+s+'"')).join(''))+'</div><div>'+(data.capabilities.allocate?(edit?action('save-allocation','Save allocation','primary')+action('discard-allocation','Discard edits','danger'):action('edit-allocation',d.saved?'Amend allocation':'Create allocation','primary')):badge('View only'))+action('report-allocation','Allocation report')+'</div></div><div class="metrics"><div class="metric"><small>Allocation jobs</small><strong>'+d.groups.length+'</strong></div><div class="metric"><small>Trucks allocated</small><strong>'+truckCount+'</strong></div><div class="metric"><small>Report status</small><strong style="font-size:1rem">'+esc(d.saved?'Saved':save?'Saved':'Not saved')+'</strong><small>'+esc(save?fmt(save.saved_at)+' · '+(save.saved_by_name||''):'')+'</small></div></div>'+(edit?'<div class="toolbar"><div>'+action('copy-previous','Copy previous day')+action('add-job','+ Add new job','primary')+'</div><small>Truck selection defaults to usual driver and trailer. Reassignments are checked before saving.</small></div>':'')+(d.groups.length?d.groups.map((j,i)=>jobCard(j,i,edit)).join(''):'<div class="empty">No jobs in this allocation. '+(data.capabilities.allocate?'Create an allocation to create a draft.':'There is no allocation to view.')+'</div>')+(edit?'<div class="actions">'+action('add-job','+ Add job')+action('save-allocation','Save allocation','primary')+'</div>':'');
 }
 function shiftState(){
  const prior=shiftStates.get(shiftStateKey(shift));if(prior&&!prior.refresh)return prior;
@@ -256,10 +263,15 @@ function shiftScreen(){
  if(paste)return pasteScreen(editable);
  return '<div class="toolbar"><div>'+((baseObj().has_shifts?SHIFTS:['Day']).map(s=>action('shift',slotName(s),s===shift?'primary':'',false,'data-value="'+s+'"')).join(''))+'</div><div>'+(editable?action('paste-open','Paste WhatsApp report'):'')+action('report-shift','View shift report')+(state.closed?(data.capabilities.reopen?action('reopen-shift','Reopen shift','danger'):''):action('close-shift','Close shift','primary',!data.capabilities.close||Date.now()<end))+'</div></div><div class="notice">Working from '+esc(slotName(ctx.slot))+' allocation '+(baseObj().has_shifts?'· All assigned trucks and unresolved handovers':'· All allocated trucks')+'. '+(shift==='3rd'?'Overnight report belongs to the date the shift started. ':'')+(Date.now()<start?'This shift has not started yet. ':Date.now()<end&&!state.closed?'You can close this shift after '+new Date(end+10800000).toISOString().slice(11,16)+'. ':'')+(state.closed?'Report locked ('+(state.isTestClosed?'closed':'closed')+').':'')+'</div>'+receiptPanel(shift,editable)+'<div class="metrics"><div class="metric"><small>Reported allocation trucks</small><strong>'+done+' / '+expected+'</strong><div class="progress"><div style="width:'+100*done/Math.max(1,expected)+'%"></div></div></div><div class="metric"><small>Completed trips</small><strong>'+stats.trips+'</strong><small>'+(stats.containers?stats.containers+' containers':'')+'</small></div><div class="metric"><small>Still on road</small><strong>'+stats.road+'</strong></div><div class="metric"><small>NIL reports</small><strong>'+stats.nil+'</strong></div></div>'+(cards||'<div class="empty">No eligible allocation or reports in this shift.</div>')+(editable?'<div class="toolbar"><div><label>Add other truck'+select('id="otherTruck" data-search="Truck"',data.trucks.filter(t=>!all.some(x=>x.truck_id===t.id)),'','Select truck','plate')+'</label>'+action('other-truck','Add other truck')+'</div></div>':'');
 }
-function registerScreen(kind){
+function registerScreen(){
+ const kind=registerTab,list=[['trucks','Trucks'],['drivers','Drivers'],...(tracks()?[['trackers','Trackers'],['places','Customer places']]:[])];
+ if(!list.some(x=>x[0]===kind)){registerTab='trucks';return registerScreen()}
+ return '<div class="tabs" role="group">'+list.map(([v,l])=>'<button type="button" data-action="register-tab" data-value="'+v+'" aria-pressed="'+(v===kind)+'">'+l+'</button>').join('')+'</div>'+(['trackers','places'].includes(kind)?trackScreen(kind):registerTable(kind));
+}
+function registerTable(kind){
  const list=kind==='trucks'?data.trucks:data.drivers,q=registerSearch.trim().toLowerCase();
- const cols=kind==='trucks'?['Registration','Base','Type','Ownership','Usual driver','Usual trailer','Allocated on '+data.date,'Wialon']:['Driver','Base','Usual truck','Allocated on '+data.date,'Status'];
- return '<div class="toolbar"><input class="register-search" id="registerSearch" type="search" value="'+esc(registerSearch)+'" placeholder="Search '+(kind==='trucks'?'truck registration':'driver name')+'"><small>'+list.length+' active master records</small></div><div class="tablewrap"><table><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+list.filter(x=>JSON.stringify(x).toLowerCase().includes(q)).map(x=>'<tr>'+(kind==='trucks'?[x.plate,name(data.allBases,x.base_id),x.type,x.ownership,name(data.drivers,x.usual_driver_id,'full_name'),name(data.trailers,x.usual_trailer_id,'plate'),allocatedTo('truck_id',x.id),x.wialon_unit_id?'Linked':'No link']:[x.full_name,name(data.allBases,x.base_id),data.trucks.filter(t=>t.usual_driver_id===x.id).map(t=>t.plate).join(', ')||'—',allocatedTo('driver_id',x.id),allocatedTo('driver_id',x.id)==='—'&&!data.trucks.some(t=>t.usual_driver_id===x.id)?'Unassigned':'Assigned']).map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ const cols=kind==='trucks'?['Registration','Base','Type','Ownership','Usual driver','Usual trailer','Allocated on '+data.date,'Tracker']:['Driver','Base','Usual truck','Allocated on '+data.date,'Status'];
+ return '<div class="toolbar"><input class="register-search" id="registerSearch" type="search" value="'+esc(registerSearch)+'" placeholder="Search '+(kind==='trucks'?'truck registration':'driver name')+'"><small>'+list.length+(kind==='trucks'?' trucks':' drivers')+'</small></div><div class="tablewrap"><table><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+list.filter(x=>JSON.stringify(x).toLowerCase().includes(q)).map(x=>'<tr>'+(kind==='trucks'?[x.plate,name(data.allBases,x.base_id),x.type,x.ownership,name(data.drivers,x.usual_driver_id,'full_name'),name(data.trailers,x.usual_trailer_id,'plate'),allocatedTo('truck_id',x.id),x.wialon_unit_id?'Yes':'No tracker']:[x.full_name,name(data.allBases,x.base_id),data.trucks.filter(t=>t.usual_driver_id===x.id).map(t=>t.plate).join(', ')||'—',allocatedTo('driver_id',x.id),allocatedTo('driver_id',x.id)==='—'&&!data.trucks.some(t=>t.usual_driver_id===x.id)?'Unassigned':'Assigned']).map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 }
 const allocatedTo=(field,id)=>[...new Set(data.lines.filter(l=>l.date===data.date&&l[field]===id).map(l=>field==='truck_id'?name(data.bases,l.base_id)+' · '+(l.slot==='day'?'whole day':l.slot+' shift'):name(data.trucks,l.truck_id,'plate')))].join(', ')||'—';
 const inShift=(s,fn)=>{const was=shift;shift=s;try{return fn()}finally{shift=was}};
@@ -280,10 +292,71 @@ function receiptPanel(s,editable){
  return '<div class="notice todo"><b>'+carry.length+' truck(s) handed over to this shift.</b> '+carry.map(h=>esc(name(data.trucks,h.truck_id,'plate'))+' '+badge(HANDOVER_STATES[h.state])).join(' ')+' '+action('receive','Confirm handover','primary')+'</div>';
 }
 function task(done,title,detail,button=''){return '<li class="task '+(done?'done':'')+'"><span class="mark" aria-hidden="true">'+(done?'✓':'!')+'</span><div><b>'+esc(title)+'</b><small>'+detail+'</small></div>'+button+'</li>'}
+function drawNav(){
+ let group='';$('nav').innerHTML=PAGES.filter(p=>data.pages[p.id]).map(p=>(p.group!==group?'<div class="navlabel">'+esc(group=p.group)+'</div>':'')+'<button type="button" data-page="'+p.id+'">'+esc(p.label)+'</button>').join('');
+}
+function menu(open){$('sidebar').classList.toggle('open',open);$('menu').setAttribute('aria-expanded',open);$('menu').textContent=open?'Close':'Menu'}
+$('menu').addEventListener('click',()=>menu(!$('sidebar').classList.contains('open')));
+/** Opens a page if the person has it; links from the two earlier sites still work. */
+function openPage(p){
+ const old=!Object.hasOwn(names,p)&&OLD_PAGES[p];if(p==='drivers')registerTab='drivers';if(p==='dataquality')registerTab='trackers';
+ page=old||p;if(!Object.hasOwn(names,page))page='today';if(data&&!data.pages[page]){page='today';return false}return true;
+}
+// ---- Live trucks ----
+async function loadSnap(force=false){
+ if(!data||!tracks()||snapLoading||!force&&Date.now()-snapAt<110000)return;
+ const who=liveSession?.userId,first=!snap;snapLoading=true;
+ try{const s=await liveSnapshot();if(liveSession?.userId===who&&data){snap=s;snapError=''}}
+ catch(e){if(liveSession?.userId===who){snapError=e.message;if(e instanceof LiveAuthError){keep();liveForget();clearView();$('loginError').textContent=e.message}}}
+ finally{snapLoading=false;snapAt=Date.now()}
+ if(!data||saving)return;
+ const typing=$('content').contains(document.activeElement)&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+ if((first||force||!typing)&&!access&&(page==='today'||page==='registers'||page==='reports'||TRACKING.includes(page)))render();
+ if(truckOpen)openTruck(truckOpen);
+}
+setInterval(()=>{if(data&&!document.hidden&&(TRACKING.includes(page)||page==='today'))loadSnap()},120000);
+function trackScreen(kind=page){
+ if(!snap)return snapError?'<div class="empty">'+esc(snapError)+' '+action('track-refresh','Try again')+'</div>':'<div class="empty">Loading the trucks…</div>';
+ return freshLine(snap,snapError)+trackingHtml(kind,snap,track());
+}
+let truckOpen='';
+function closeTruck(){truckOpen='';$('truckPanel')?.remove()}
+function openTruck(id){
+ const t=data.trucks.find(x=>x.id===id);if(!t)return;
+ const lines=data.lines.filter(l=>l.truck_id===id&&l.date===data.date),l=lines.at(-1),w=(data.continuity?.open_work||[]).find(x=>x.truck_id===id);
+ const today=lines.map(x=>{const j=data.jobs.find(q=>q.id===x.job_id);return [j&&jobClientName(j),j&&name(data.places,j.from_place_id)+' → '+name(data.places,j.to_place_id),x.job_file].filter(Boolean).join(' · ')});
+ const at=snap?.trucks.find(x=>x.id===id),can=data.capabilities,report=can.enter&&data.pages.shift&&inShift(defaultShift(),()=>shiftContext().all.some(x=>x.truck_id===id));
+ const html=truckHtml({truck:t,driver:name(data.drivers,l?.driver_id||t.usual_driver_id,'full_name'),trailer:name(data.trailers,l?.trailer_id||t.usual_trailer_id,'plate'),base:name(data.allBases,l?.base_id||t.base_id),today,open:w?.since,snap,tracking:tracks(),
+  buttons:(report?action('goto','Report this truck','primary',false,'data-to="shift" data-shift="'+defaultShift()+'" data-truck="'+esc(id)+'"'):'')+(w&&can.finish&&data.pages.unfinished?action('finish-work','Finish old job','',false,'data-truck="'+esc(id)+'"'):'')+(at?.lat!=null&&data.pages.map?action('truck-map','Show on map','',false,'data-truck="'+esc(id)+'"'):'')});
+ let d=$('truckPanel');if(!d){d=document.createElement('dialog');d.id='truckPanel';d.className='panel';d.setAttribute('aria-label','Truck '+t.plate);d.addEventListener('close',closeTruck);d.addEventListener('click',e=>{if(e.target===d)closeTruck()});$('workspace').append(d)}
+ d.innerHTML=html;if(!d.open)d.showModal();truckOpen=id;loadSnap();
+}
+/** On a phone each table row becomes a card with its column names; a registration opens the truck. */
+function finishTables(root){
+ const plates=new Map(data.trucks.map(t=>[t.plate,t.id]));
+ for(const t of root.querySelectorAll('table')){
+  const heads=[...t.querySelectorAll('thead th')].map(x=>x.textContent);
+  for(const tr of t.querySelectorAll('tbody tr'))[...tr.children].forEach((td,i)=>{
+   if(tr.children.length===heads.length)td.dataset.label=heads[i];
+   const n=td.firstChild,id=n?.nodeType===3&&plates.get(n.data.trim());if(id){const b=document.createElement('button');b.type='button';b.className='plate';b.dataset.action='truck';b.dataset.truck=id;b.textContent=n.data.trim();n.replaceWith(b,' ')}
+  });
+ }
+}
+$('find').addEventListener('input',()=>{
+ const q=$('find').value.toLowerCase().replace(/\s+/g,''),out=[],seen=new Set(),add=(id,label,hint)=>{const k=id+label;if(id&&!seen.has(k)&&out.length<8){seen.add(k);out.push('<button type="button" data-action="truck" data-truck="'+esc(id)+'"><b>'+esc(label)+'</b><small> '+esc(hint)+'</small></button>')}},hit=v=>String(v||'').toLowerCase().replace(/\s+/g,'').includes(q);
+ if(q.length>1&&data){
+  for(const t of data.trucks)if(hit(t.plate))add(t.id,t.plate,name(data.drivers,t.usual_driver_id,'full_name'));
+  for(const d of data.drivers)if(hit(d.full_name)){const id=data.lines.find(l=>l.date===data.date&&l.driver_id===d.id)?.truck_id||data.trucks.find(t=>t.usual_driver_id===d.id)?.id;if(id)add(id,d.full_name,name(data.trucks,id,'plate'))}
+  for(const l of data.lines)if(hit(l.job_file))add(l.truck_id,name(data.trucks,l.truck_id,'plate'),l.job_file);
+  for(const j of snap?.jobs||[])if(hit(j.reference)||hit(j.customer))add(j.truck,j.truckPlate,fileText(j.reference)+' · '+j.customer);
+ }
+ $('found').innerHTML=out.join('')||(q.length>1?'<p>Nothing found.</p>':'');$('found').hidden=q.length<2;
+});
+document.addEventListener('click',e=>{if(!e.target.closest('.find'))$('found').hidden=true;if(!e.target.closest('#sidebar,#menu'))menu(false)});
 function todayScreen(){
  const b=baseObj(),caps=data.capabilities,live=currentShift(),current=b.has_shifts&&data.date===live.date?live.shift:'',open=data.continuity?.open_work||[],side=openSide(),tasks=[];
- const go=(p,label,extra='')=>action('goto',label,'',false,'data-to="'+p+'" '+extra);
- if(data.date!==operationalDate())tasks.push(task(false,'You are viewing '+data.date,'The current operational day is '+operationalDate()+'.',action('goto-now','Go to today')));
+ const go=goButton;
+ if(data.date!==operationalDate())tasks.push(task(false,'You are viewing '+data.date,'The current working day is '+operationalDate()+'.',action('goto-now','Go to today')));
  for(const [key,d] of drafts)if(d.editing){const [day,base,s]=key.split('|');tasks.push(task(false,'Unsaved allocation',esc(day+' · '+name(data.allBases,base)+' · '+slotName(s)),action('open-draft','Open','',false,'data-draft="'+esc(key)+'" data-to="allocation"')))}
  for(const [key,x] of shiftStates){const n=new Set([...Object.keys(x.edits||{}),...Object.keys(x.handoverEdits||{})]).size;if(n){const [day,base,s]=key.split('|');tasks.push(task(false,n+' unsaved truck report(s)',esc(day+' · '+name(data.allBases,base)+' · '+slotName(s)),action('open-draft','Open','',false,'data-draft="'+esc(key)+'" data-to="shift"')))}}
  const saved=data.saves.length,lines=data.lines.filter(l=>l.date===data.date&&l.base_id===data.base),noDriver=new Set(lines.filter(l=>!l.driver_id).map(l=>l.truck_id)).size;
@@ -300,9 +373,16 @@ function todayScreen(){
  });
  const y=yesterdayReport?.rows.find(o=>o.base_id===data.base);
  if(y&&Number(y.totals.expected))tasks.unshift(task(!!y.signed&&!y.changed,y.changed?'Yesterday’s report changed after signing':y.signed?'Yesterday’s report is signed':'Sign yesterday’s report (due 09:00)',esc(y.totals.trips+' trips'+(Number(y.totals.missing)?' · '+y.totals.missing+' with no report':'')+(y.signed||!y.blockers.length?'':' · '+y.blockers.join(' '))),action('daily-go','Open report','',false,'data-date="'+yesterdayReport.date+'"')));
- if(!open.length)tasks.push(task(true,'No unfinished jobs from earlier days',''));
- return '<div class="metrics"><div class="metric"><small>'+(current?'Current shift':'Reporting')+'</small><strong>'+esc(current?current+' shift':b.has_shifts?data.date:'Whole day')+'</strong><small>'+esc(current?SHIFT_TIMES[current]:'')+'</small></div><div class="metric"><small>Trucks reported now</small><strong>'+esc(reported||'—')+'</strong></div><div class="metric"><small>Unfinished from earlier days</small><strong>'+open.length+'</strong></div><div class="metric"><small>Secondary work open</small><strong>'+side.length+'</strong></div></div><h2>To do</h2><ul class="tasks">'+tasks.join('')+'</ul>'
- +(open.length?'<h2>Unfinished jobs from earlier days</h2><p class="muted">These stay here, however old, until someone completes, cancels or transfers them.</p><div class="tablewrap"><table><thead><tr><th>Truck</th><th>Since</th><th>Client / consignee</th><th>Route</th><th>Driver</th><th>Last status</th><th>Notes</th><th></th></tr></thead><tbody>'+open.map(w=>'<tr><td>'+esc(w.plate)+'</td><td>'+esc(w.since)+' <small>'+days(w.since)+' day(s)</small></td><td>'+esc(partyOf(w))+(w.job_file?'<small> '+esc(w.job_file)+'</small>':'')+'</td><td>'+esc((w.from_place||'—')+' → '+(w.to_place||'—'))+'</td><td>'+esc(w.driver||'—')+'</td><td>'+(w.on_road?badge('On the road','warn'):w.state?badge(HANDOVER_STATES[w.state],['breakdown','waiting_fuel'].includes(w.state)?'warn':''):badge('No status reported','warn'))+(w.planned?' '+badge('Also on this day’s plan'):'')+'</td><td>'+esc(w.remarks||'')+'</td><td>'+(caps.finish?action('finish-work','Finish…','',false,'data-truck="'+esc(w.truck_id)+'"'):'')+'</td></tr>').join('')+'</tbody></table></div>':'')
+ tasks.push(task(!open.length&&!side.length,open.length||side.length?(open.length+side.length)+' unfinished job(s)':'No unfinished jobs from earlier days',open.length?esc(open.slice(0,8).map(w=>w.plate).join(', ')+(open.length>8?' and '+(open.length-8)+' more':'')):'',open.length||side.length?go('unfinished','Open list'):''));
+ tasks.sort((a,b)=>a.includes('class="task done')-b.includes('class="task done'));
+ const big=(p,label,value,warn)=>data.pages[p]&&snap?'<button type="button" class="metric '+(warn?'warn':'')+'" data-page="'+p+'"><small>'+label+'</small><strong>'+value+'</strong></button>':'';
+ return '<div class="metrics"><div class="metric"><small>'+(current?'Current shift':'Reporting')+'</small><strong>'+esc(current?current+' shift':b.has_shifts?data.date:'Whole day')+'</strong><small>'+esc(current?SHIFT_TIMES[current]:'')+'</small></div><div class="metric"><small>Trucks reported now</small><strong>'+esc(reported||'—')+'</strong></div>'+(data.pages.unfinished?'<button type="button" class="metric '+(open.length?'warn':'')+'" data-page="unfinished"><small>Unfinished jobs</small><strong>'+(open.length+side.length)+'</strong></button>':'')+(snap?big('map','Trucks moving',snap.trucks.filter(t=>t.status==='Moving').length)+big('delays','Late at customers',snap.trucks.filter(late).length,snap.trucks.some(late))+big('alerts','Alerts',alerts(snap).filter(a=>a.kind==='act').reduce((n,a)=>n+a.rows.length,0)):'')+'</div><h2>To do</h2><ul class="tasks">'+tasks.join('')+'</ul>';
+}
+const goButton=(p,label,extra='')=>data.pages[p]?action('goto',label,'',false,'data-to="'+p+'" '+extra):'';
+function unfinishedScreen(){
+ const open=data.continuity?.open_work||[],side=openSide(),go=goButton,caps=data.capabilities,live=currentShift(),current=baseObj().has_shifts&&data.date===live.date?live.shift:'';
+ if(!open.length&&!side.length)return '<div class="empty">Nothing is unfinished at '+esc(baseObj().name)+'.</div>';
+ return (open.length?'<h2>Unfinished jobs from earlier days</h2><p class="muted">These stay here, however old, until someone completes, cancels or transfers them.</p><div class="tablewrap"><table><thead><tr><th>Truck</th><th>Since</th><th>Client / consignee</th><th>Route</th><th>Driver</th><th>Last status</th><th>Notes</th><th></th></tr></thead><tbody>'+open.map(w=>'<tr><td>'+esc(w.plate)+'</td><td>'+esc(w.since)+' <small>'+days(w.since)+' day(s)</small></td><td>'+esc(partyOf(w))+(w.job_file?'<small> '+esc(w.job_file)+'</small>':'')+'</td><td>'+esc((w.from_place||'—')+' → '+(w.to_place||'—'))+'</td><td>'+esc(w.driver||'—')+'</td><td>'+(w.on_road?badge('On the road','warn'):w.state?badge(HANDOVER_STATES[w.state],['breakdown','waiting_fuel'].includes(w.state)?'warn':''):badge('No status reported','warn'))+(w.planned?' '+badge('Also on this day’s plan'):'')+'</td><td>'+esc(w.remarks||'')+'</td><td>'+(caps.finish?action('finish-work','Finish…','',false,'data-truck="'+esc(w.truck_id)+'"'):'')+'</td></tr>').join('')+'</tbody></table></div>':'')
  +(side.length?'<h2>Secondary work still open</h2><div class="tablewrap"><table><thead><tr><th>Truck</th><th>Started</th><th>Client / consignee</th><th>Route / work</th><th>Notes</th><th></th></tr></thead><tbody>'+side.map(w=>'<tr><td>'+esc(w.plate)+'</td><td>'+esc(w.started_date+' · '+w.started_shift)+'</td><td>'+esc(partyOf(w))+'</td><td>'+esc(w.route||'—')+'</td><td>'+esc(w.remarks||'')+'</td><td>'+go('shift','Open truck','data-truck="'+esc(w.truck_id)+'" '+(current?'data-shift="'+current+'"':''))+'</td></tr>').join('')+'</tbody></table></div>':'');
 }
 // ---- WhatsApp report: paste, review every truck, save ----
@@ -355,18 +435,11 @@ async function savePaste(r){
  return saved;
 }
 // ---- Staff accounts ----
-const ROLES={
- dispatcher:{label:'Dispatcher',hint:'Allocations, shift reports, closing shifts',permissions:['allocation.view','allocation.edit','shift.enter','shift.close','reports']},
- clerk:{label:'Shift clerk',hint:'Shift reports and closing shifts',permissions:['shift.enter','shift.close','reports']},
- supervisor:{label:'Supervisor',hint:'Everything in dispatch on any date, reopening shifts, tracking',permissions:['allocation.view','allocation.edit','shift.enter','shift.close','shift.reopen','reports','dashboard','history','any_date']},
- tracking:{label:'Tracking team',hint:'Live tracking and reports, view only',permissions:['reports','dashboard','history']},
- management:{label:'Management',hint:'All pages, view only',permissions:['allocation.view','reports','dashboard','history']},
- admin:{label:'Administrator',hint:'Everything, including staff accounts',permissions:['allocation.view','allocation.edit','shift.enter','shift.close','shift.reopen','reports','dashboard','history','master_data','users','any_date']},
-};
-const roleOf=u=>{const p=u.permissions.filter(x=>x!=='job_control').sort().join();return Object.keys(ROLES).find(k=>[...ROLES[k].permissions].sort().join()===p)||''};
+const roleOf=u=>roleFor(levelsOf(u.permissions,u.pages),u.permissions.includes('any_date'));
 function staffScreen(){
  if(!data.capabilities.staff)return '<div class="empty">Only an administrator can manage staff accounts.</div>';
- if(!staffList)return '<div class="empty">Loading staff accounts…</div>';
+ if(access)return accessScreen();
+ if(!staffList)return '<div class="empty">Loading…</div>';
  return '<div class="toolbar"><small>'+staffList.filter(u=>u.active).length+' active account(s)</small>'+action('staff-add','+ Add staff member','primary')+'</div><div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Bases</th><th>Status</th><th></th></tr></thead><tbody>'+staffList.map(u=>'<tr><td>'+esc(u.full_name||'—')+'</td><td>'+esc(u.email)+'</td><td>'+esc(ROLES[roleOf(u)]?.label||(u.permissions.length?'Custom':'—'))+'</td><td>'+esc(u.all_bases?'All bases':u.bases.map(b=>name(data.allBases,b)).join(', ')||'—')+'</td><td>'+(!u.ready?badge('Set-up not finished','warn'):!u.active?badge('Switched off','warn'):u.must_change_password?badge('Temporary password'):badge('Active','good'))+'</td><td><div class="actions">'+action('staff-edit',u.ready?'Edit':'Finish set-up','',false,'data-user="'+esc(u.id)+'"')+(u.id===liveSession.userId?'':action('staff-reset','Reset password','',false,'data-user="'+esc(u.id)+'"'))+'</div></td></tr>').join('')+'</tbody></table></div>';
 }
 async function loadStaff(){try{staffList=await rpc('ct_staff_list',{})}catch(e){staffList=[];notify(e.message,true)}if(page==='staff')render()}
@@ -376,20 +449,32 @@ async function staffService(body){
  const out=await res.json().catch(()=>null);if(!res.ok||!out?.password)throw Error(out?.error||'The account service is unavailable.');return out;
 }
 const showPassword=(who,password)=>ask({title:'Temporary password for '+who,message:'Give it to them privately. It is shown only now, and they must change it when they sign in.',ok:'Done',cancel:'',fields:[{id:'p',label:'Temporary password',value:password}]});
-async function editStaff(u){
- const own=u?.id===liveSession.userId,role=u?roleOf(u):'';
- const got=await ask({title:u?'Edit '+(u.full_name||u.email):'Add staff member',ok:'Save',fields:[
-  {id:'full_name',label:'Full name',value:u?.full_name||'',required:true},...(u?[]:[{id:'email',label:'Email address',type:'email',required:true}]),
-  ...(own?[]:[{id:'role',label:'Role',type:'choice',required:true,value:role,options:[...Object.entries(ROLES).map(([value,r])=>({value,label:r.label,hint:r.hint})),...(u&&!role&&u.permissions.length?[{value:'keep',label:'Keep custom permissions'}]:[])]}]),
-  {id:'bases',label:'Bases',type:'checks',required:true,value:u?.all_bases?['*']:u?.bases||[],options:[{value:'*',label:'All bases'},...data.allBases.map(b=>({value:b.id,label:b.name}))]},
-  ...(u&&!own?[{id:'active',label:'Access',type:'choice',value:u.ready&&!u.active?'off':'on',options:[{value:'on',label:'Can sign in and work'},{value:'off',label:'Switched off',hint:'Keeps their history'}]}]:[])]});
- if(!got)return;
- let id=u?.id,password='';
- if(!u){const made=await staffService({action:'create',email:got.email});id=made.id;password=made.password}
- const permissions=own||got.role==='keep'?u.permissions:[...ROLES[got.role].permissions,...(u?.permissions.includes('job_control')?['job_control']:[])];
- try{await rpc('ct_staff_save',{p:{id,full_name:got.full_name,permissions,all_bases:got.bases.includes('*'),bases:got.bases.filter(b=>b!=='*'),active:got.active!=='off',temporary_password:!!password}})}
- finally{if(password)await showPassword(got.full_name,password)}
- notify('Account saved.');
+/** The administrator's page-by-page choice for one person. A role is only a starting point. */
+function editStaff(u){
+ const fresh=!u||!u.permissions.length&&!u.pages?.length;
+ access={user:u||null,id:u?.id||'',own:u?.id===liveSession.userId,password:'',full_name:u?.full_name||'',email:u?.email||'',levels:fresh?{today:'see'}:levelsOf(u.permissions,u.pages),anyDate:!!u?.permissions.includes('any_date'),bases:u?.all_bases?['*']:[...(u?.bases||[])],active:!u||!u.ready||u.active};
+ render();window.scrollTo(0,0);
+}
+function accessScreen(){
+ const a=access,role=roleFor(a.levels,a.anyDate),off=a.own?'disabled':'';let group='';
+ const radio=(field,value,label,on,extra='',dis='')=>'<label class="pick"><input type="radio" name="'+field+extra+'" data-acc="'+field+'" data-key="'+extra+'" value="'+esc(value)+'" '+(on?'checked':'')+' '+dis+'><span>'+esc(label)+'</span></label>';
+ const seen=PAGES.filter(p=>a.levels[p.id]);
+ return '<div class="toolbar"><h2>'+(a.user?esc(a.user.full_name||a.user.email):'New staff member')+'</h2>'+action('staff-back','Back to the list')+'</div><div class="access"><div>'
+ +'<section class="card"><div class="fields"><label>Full name<input data-acc="full_name" value="'+esc(a.full_name)+'"></label><label>Email address<input type="email" data-acc="email" value="'+esc(a.email)+'" '+(a.id?'disabled':'')+'></label>'+(a.user&&!a.own?'<label>Account<select data-acc="active">'+opt('on','Can sign in',a.active?'on':'off')+opt('off','Switched off',a.active?'on':'off')+'</select></label>':'')+'</div><h3>Bases</h3><div class="picks">'+[{id:'*',name:'All bases'},...data.allBases].map(b=>'<label class="pick"><input type="checkbox" data-acc="base" value="'+esc(b.id)+'" '+(a.bases.includes(b.id)?'checked':'')+'><span>'+esc(b.name)+'</span></label>').join('')+'</div></section>'
+ +'<section class="card"><h3>Start from a role</h3>'+(a.own?'<p class="muted">You cannot change your own pages, so that you never lock yourself out.</p>':'')+'<div class="picks roles">'+Object.entries(ROLES).map(([k,r])=>'<label class="pick"><input type="radio" name="role" data-acc="role" value="'+k+'" '+(role===k?'checked':'')+' '+off+'><span>'+esc(r.label)+'<small>'+esc(r.hint)+'</small></span></label>').join('')+'</div></section>'
+ +'<section class="card"><h3>Then choose each page</h3>'+PAGES.filter(p=>p.levels.length>1).map(p=>(p.group!==group?'<h4>'+esc(group=p.group)+'</h4>':'')+'<div class="pagerow"><b id="pg-'+p.id+'">'+esc(p.label)+'</b><div class="picks" role="radiogroup" aria-labelledby="pg-'+p.id+'">'+p.levels.map(l=>radio('level',l,levelName(p,l),(a.levels[p.id]||'')===l,p.id,off)).join('')+'</div></div>').join('')
+ +'<label class="choice"><input type="checkbox" data-acc="anyDate" '+(a.anyDate?'checked':'')+' '+off+'><span>Can change any date<small>Without this, only yesterday, today and tomorrow.</small></span></label></section></div>'
+ +'<aside class="card seen" aria-live="polite"><h3>What '+esc(a.full_name||'this person')+' will see</h3><ul>'+seen.map(p=>'<li>'+esc(p.label)+(a.levels[p.id]==='work'?' '+badge('can work','good'):'')+'</li>').join('')+'</ul><p class="muted">'+(PAGES.length-seen.length?'Hidden: '+esc(PAGES.filter(p=>!a.levels[p.id]).map(p=>p.label).join(', '))+'.':'Nothing is hidden.')+'</p>'+action('staff-save','Save','primary')+'</aside></div>';
+}
+async function saveAccess(){
+ const a=access,name=a.full_name.trim();
+ if(!name)return notify('Enter the full name.',true);if(!a.bases.length)return notify('Choose at least one base.',true);
+ if(!a.own&&!PAGES.some(p=>p.id!=='today'&&a.levels[p.id]))return notify('Choose a role or at least one page.',true);
+ if(!a.id){const made=await staffService({action:'create',email:a.email});a.id=made.id;a.password=made.password}
+ const rights=a.own?{permissions:a.user.permissions,pages:a.user.pages}:permissionsFor(a.levels,a.anyDate,a.user?.permissions||[]),temporary=a.password;
+ try{await rpc('ct_staff_save',{p:{id:a.id,full_name:name,...rights,all_bases:a.bases.includes('*'),bases:a.bases.filter(b=>b!=='*'),active:a.active,temporary_password:!!temporary||!!a.temporary}})}
+ finally{if(temporary){a.password='';a.temporary=true;await showPassword(name,temporary)}}
+ access=null;staffList=null;notify(name+' is saved.'+(a.active?' The change applies the next time they open or reload the system.':''));
 }
 // ---- Daily management report ----
 const addDays=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
@@ -427,29 +512,48 @@ async function shareDaily(){
  try{await navigator.clipboard.writeText(got.text);notify('Summary copied. Paste it into WhatsApp.')}catch{notify('The browser did not allow copying. Open the summary again, select the text and copy it.',true)}
 }
 function reportRows(){
+ if(TRACKING.includes(page)||page==='registers')return trackingRows(page==='registers'?registerTab:page,snap,track());
+ if(reportKind==='gps'&&page==='reports')return trackingRows('km',snap,track());
  if(page==='daily')return csvRows(daily.report.versions.find(v=>String(v.version)===dailyView)?.report||daily.report.live);
  if(reportKind==='allocation')return {headers:['Client (Ethos)','Consignee','Job type','From','To','Job file','Truck','Trailer','Driver','Status','Remarks'],rows:groupsFrom(data,data.date,data.base,slot).flatMap(j=>j.trucks.filter(t=>t.truck_id).map(t=>[jobClientName(j),consigneeName(j),name(data.types,j.job_type_id),name(data.places,j.from_place_id),name(data.places,j.to_place_id),t.file===NO_FILE?'No job file created':t.file===PENDING_FILE?'Pending confirmation':t.file||'Not selected',name(data.trucks,t.truck_id,'plate'),name(data.trailers,t.trailer_id,'plate'),name(data.drivers,t.driver_id,'full_name'),name(data.statuses,t.truck_status_id||j.status_id),t.remarks||'']))};
  if(['day','week'].includes(reportKind)){const sum=data.workSummary||{};return {headers:['Work type','Client (Ethos)','Consignee','Job file','Completed trips','Distinct trucks on this job'],rows:(sum.rows||[]).filter(r=>r.period===reportKind).map(r=>[r.kind==='secondary'?'Secondary / shunting':'Primary',r.customer,r.consignee,r.job_file,r.trips,r.trucks])}}
  const ctx=shiftContext();return {headers:['Truck','Client (Ethos)','Consignee','Activity','Job file','Handover status','Result','Trips','Units','Unit type','DN / gate pass','Container','Weight (t)','NIL reason','Remarks'],rows:ctx.all.flatMap(t=>{const lines=ctx.state.records[t.truck_id]||[],h=ctx.state.handover[t.truck_id],previous=ctx.handoverCarry.find(x=>x.truck_id===t.truck_id),hs=HANDOVER_STATES[h?.state||previous?.state]||'Not reported';if(!lines.length)return [[name(data.trucks,t.truck_id,'plate'),jobClientName(t.job),consigneeName(t.job),'Primary',t.job_file||t.file||'—',hs,ctx.carry.some(l=>l.truck_id===t.truck_id)?'On road from earlier shift':h?'Status recorded · no completed trips':'Not reported',0,'','','','','','',h?.remarks||previous?.remarks||'']];return lines.map(l=>[name(data.trucks,t.truck_id,'plate'),l.activity_kind==='secondary'?(l.activity_customer_name||name(data.customers,l.activity_ethos_customer)):jobClientName(t.job),l.activity_kind==='secondary'?(l.activity_ethos_consignee||'—'):consigneeName(t.job),l.activity_kind==='secondary'?'Secondary / shunting':'Primary',l.activity_kind==='secondary'?(l.activity_job_file===NO_FILE?'No job file created':l.activity_job_file===PENDING_FILE?'Pending':l.activity_job_file):t.job_file||t.file||'—',hs,l.mode==='road'?'Still on road':l.mode==='nil'?'NIL':'Trips completed',l.mode==='worked'?counts([l]).trips:0,l.units??'',l.unit_type,l.dn_or_gate_pass,l.container_no,l.weight_t??'',l.nil_reason,[l.activity_route,l.remarks,h?.remarks].filter(Boolean).join(' · ')])})}
 }
 function reportScreen(){
+ if(reportKind==='gps'&&!tracks())reportKind='allocation';
+ const kinds='<div class="tabs" role="group">'+[['allocation','Allocation'],['shift','Shift closing'],['day','Jobs done today'],['week','Jobs done this week'],...(tracks()?[['gps','GPS distance']]:[])].map(([v,l])=>'<button type="button" data-action="report-'+v+'" aria-pressed="'+(v===reportKind)+'">'+l+'</button>').join('')+'</div>';
+ const out='<div class="actions">'+action('export','Download list')+action('print','Print / Save PDF','primary')+'</div>';
+ if(reportKind==='gps')return kinds+out+'<div class="reporthead"><h2>AUTO TRUCKS — GPS DISTANCE</h2><p>All bases · last 7 days</p></div>'+(snap?trackingHtml('km',snap,{...freshState(),limit:500}):trackScreen());
  const o=reportRows(),sum=data.workSummary||{},isSummary=['day','week'].includes(reportKind),s=reportKind==='allocation'?slotName(slot):reportKind==='day'?'All shifts · daily':reportKind==='week'?(sum.week_start||'Monday')+' to '+data.date:slotName(shift);
- return '<div class="toolbar"><div>'+action('report-allocation','Allocation report',reportKind==='allocation'?'primary':'')+action('report-shift','Shift closing report',reportKind==='shift'?'primary':'')+action('report-day','Daily jobs completed',reportKind==='day'?'primary':'')+action('report-week','Weekly jobs completed',reportKind==='week'?'primary':'')+'</div><div>'+action('export','Export CSV')+action('print','Print / Save PDF','primary')+'</div></div><div class="reporthead"><h2>AUTO TRUCKS — '+esc(reportKind==='allocation'?'TRUCK ALLOCATION':isSummary?'COMPLETED WORK SUMMARY':'SHIFT CLOSING REPORT')+'</h2><p>'+esc(baseObj().name)+' · '+esc(data.date)+' · '+esc(s)+'</p><p class="source">CONTROL TOWER · '+esc(reportKind==='allocation'?(data.saves.some(x=>x.slot===slot)?'Saved allocation':'Not saved'):(isSummary?(reportKind==='week'&&!sum.week_complete?'Partial week (date permissions) · ':'')+'Completed trips only · includes open reports':shiftState().closed?'Closed shift':'Open shift'))+'</p></div>'+(isSummary?'<div class="metrics"><div class="metric"><small>Completed trips</small><strong>'+esc(reportKind==='day'?sum.daily_trips:sum.weekly_trips)+'</strong></div><div class="metric"><small>Distinct trucks</small><strong>'+esc(reportKind==='day'?sum.daily_trucks:sum.weekly_trucks)+'</strong></div></div>':'')+'<div class="tablewrap"><table><thead><tr>'+o.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+o.rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ return kinds+out+'<div class="reporthead"><h2>AUTO TRUCKS — '+esc(reportKind==='allocation'?'TRUCK ALLOCATION':isSummary?'COMPLETED WORK SUMMARY':'SHIFT CLOSING REPORT')+'</h2><p>'+esc(baseObj().name)+' · '+esc(data.date)+' · '+esc(s)+'</p><p class="source">CONTROL TOWER · '+esc(reportKind==='allocation'?(data.saves.some(x=>x.slot===slot)?'Saved allocation':'Not saved'):(isSummary?(reportKind==='week'&&!sum.week_complete?'Partial week (date permissions) · ':'')+'Completed trips only · includes open reports':shiftState().closed?'Closed shift':'Open shift'))+'</p></div>'+(isSummary?'<div class="metrics"><div class="metric"><small>Completed trips</small><strong>'+esc(reportKind==='day'?sum.daily_trips:sum.weekly_trips)+'</strong></div><div class="metric"><small>Distinct trucks</small><strong>'+esc(reportKind==='day'?sum.daily_trucks:sum.weekly_trucks)+'</strong></div></div>':'')+'<div class="tablewrap"><table><thead><tr>'+o.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+o.rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 }
+const SCREENS={today:todayScreen,allocation:allocationScreen,shift:shiftScreen,unfinished:unfinishedScreen,daily:dailyScreen,reports:reportScreen,registers:registerScreen,staff:staffScreen};
 function render(){
  if(!data)return;
- if(names[page]&&location.hash.slice(1)!==page)history.replaceState(null,'','#'+page);
- $('title').textContent=names[page];document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
- $('content').innerHTML=page==='today'?todayScreen():page==='staff'?staffScreen():page==='daily'?dailyScreen():page==='allocation'?allocationScreen():page==='shift'?shiftScreen():page==='reports'?reportScreen():registerScreen(page);
- searchable($('content'));if(page==='staff'&&!staffList&&data.capabilities.staff)loadStaff();
+ if(!data.pages[page])openPage(page);
+ if(location.hash.slice(1)!==page)history.replaceState(null,'','#'+page);
+ $('title').textContent=names[page];document.title=names[page]+' | Auto Trucks';document.querySelectorAll('#nav [data-page]').forEach(b=>{const on=b.dataset.page===page;b.classList.toggle('active',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+ $('scope').hidden=TRACKING.includes(page)||page==='staff';
+ $('content').innerHTML=(SCREENS[page]||trackScreen)();
+ finishTables($('content'));searchable($('content'));if(page==='staff'&&!staffList&&!access&&data.capabilities.staff)loadStaff();
  if(page==='daily'&&!daily)loadDaily();if(page==='today'&&!yesterdayReport)loadYesterday();
+ if($('map')&&snap)mountMap($('map'),mapPoints(snap,track()),mapState,{tiles:LIVE_CONFIG.mapTiles,color:t=>truckState(t)[1],onTruck:openTruck,
+  onGroup:async items=>{const got=await ask({title:items.length+' trucks here',ok:'Open',fields:[{id:'v',label:'Truck',type:'search',required:true,options:items.map(t=>({value:t.id,label:t.registration,hint:truckState(t)[0]}))}]});if(got)openTruck(got.v)}});
+ if(page==='today'||page==='registers'||page==='reports'&&reportKind==='gps'||TRACKING.includes(page))loadSnap();
 }
-window.addEventListener('hashchange',()=>{const p=location.hash.slice(1);if(data&&!saving&&Object.hasOwn(names,p)&&p!==page){page=p;notify();render()}});
+window.addEventListener('hashchange',()=>{const p=location.hash.slice(1);if(data&&!saving&&p!==page){access=null;notify(openPage(p)?'':'That page is not switched on for you.');render()}});
 function findJob(k){return allocation().groups.find(j=>j.key===k)}
 function ctxFallback(id){return shiftContext().handoverCarry.find(x=>x.truck_id===id)}
 function ensureEdit(id){const s=shiftState();if(!s.edits[id])s.edits[id]=structuredClone(s.records[id]||[]);s.openTruck=id;return s.edits[id]}
 $('content').addEventListener('change',e=>{
  const el=e.target,d=el.dataset;
+ if(d.acc&&access){
+  const v=el.value,a=access;
+  if(d.acc==='role'){a.levels={...ROLES[v].levels};a.anyDate=!!ROLES[v].anyDate}
+  else if(d.acc==='level')a.levels[d.key]=v;else if(d.acc==='anyDate')a.anyDate=el.checked;else if(d.acc==='active')a.active=v==='on';
+  else if(d.acc==='base')a.bases=v==='*'?(el.checked?['*']:[]):el.checked?[...a.bases.filter(b=>b!=='*'),v]:a.bases.filter(b=>b!==v);else{a[d.acc]=v;return}
+  const again='[data-acc="'+d.acc+'"]'+(el.type==='checkbox'||el.type==='radio'?'[value="'+CSS.escape(v)+'"]':'')+(d.key?'[data-key="'+d.key+'"]':'');render();$('content').querySelector(again)?.focus({preventScroll:true});return;
+ }
  if('dailyView' in d){dailyView=el.value;render();return}
  if(paste?.reports&&d.report!==undefined){
   const r=paste.reports[d.report];
@@ -466,11 +570,23 @@ $('content').addEventListener('change',e=>{
  }else if(d.hfield&&data.capabilities.enter&&!shiftState().closed){const s=shiftState(),old=s.handoverEdits[d.htruck]||s.handover[d.htruck]||shiftContext().handoverCarry.find(h=>h.truck_id===d.htruck)||{};s.handoverEdits[d.htruck]={...old,[d.hfield]:el.value};s.openTruck=d.htruck;}else if(d.tripfield&&data.capabilities.enter&&!shiftState().closed){const rows=ensureEdit(d.triptruck),r=rows.find(x=>x.key===d.tripkey);if(!r)return;r[d.tripfield]=el.value;if(d.tripfield==='mode'){if(r.mode!=='worked')r.activity_kind='primary';render()}if(['activity_ethos_customer','activity_ethos_consignee'].includes(d.tripfield)){r.activity_job_file='';render()}if(d.tripfield==='activity_kind')render()}
  keep();
 });
-$('content').addEventListener('input',e=>{if(e.target.id==='registerSearch'){registerSearch=e.target.value;render();const f=$('registerSearch');f?.focus();f?.setSelectionRange(registerSearch.length,registerSearch.length)}});
+$('content').addEventListener('input',e=>{
+ if(e.target.dataset.acc&&['full_name','email'].includes(e.target.dataset.acc)&&access){access[e.target.dataset.acc]=e.target.value;return}
+ if(e.target.id==='trackSearch'){const st=track();st.q=e.target.value;st.limit=60;mapState=page==='map'?{}:mapState;render();const f=$('trackSearch');f?.focus();f?.setSelectionRange(st.q.length,st.q.length);return}
+ if(e.target.id==='registerSearch'){registerSearch=e.target.value;render();const f=$('registerSearch');f?.focus();f?.setSelectionRange(registerSearch.length,registerSearch.length)}});
 $('workspace').addEventListener('click',async e=>{
  const b=e.target.closest('[data-action],[data-page]');if(!b||b.disabled||!data||saving)return;
- const d=b.dataset;if(d.page){page=d.page;registerSearch='';if(page==='staff')staffList=null;notify();render();return}
+ const d=b.dataset;if(d.page){openPage(d.page);access=null;registerSearch='';if(page==='staff')staffList=null;menu(false);notify();render();window.scrollTo(0,0);return}
  const a=d.action;
+ if(a==='truck'){$('found').hidden=true;$('find').value='';openTruck(d.truck);return}
+ if(a==='truck-close'){closeTruck();return}
+ if(b.closest('#truckPanel'))closeTruck();
+ if(a==='truck-map'){const t=snap.trucks.find(x=>x.id===d.truck);page='map';Object.assign(track(),{q:t.registration,group:''});mapState={};render();window.scrollTo(0,0);return}
+ if(a==='track-refresh'){notify('Refreshing…');await loadSnap(true);notify();render();return}
+ if(a==='track-tab'){Object.assign(track(),{tab:d.value,q:'',limit:60});render();return}
+ if(a==='track-group'){Object.assign(track(),{group:d.value,limit:60});mapState={};render();return}
+ if(a==='track-more'){track().limit+=100;render();return}
+ if(a==='register-tab'){registerTab=d.value;registerSearch='';render();return}
  if(a==='goto'||a==='goto-now'||a==='open-draft'){
   if(a!=='goto'){const [day,base]=a==='open-draft'?d.draft.split('|'):[operationalDate(),data.base];if(day!==data.date||base!==data.base){$('date').value=day;$('base').value=base;await changeScope(false);if(data.date!==day||data.base!==base)return}}
   if(a==='open-draft'){const s=d.draft.split('|')[2];if(d.to==='shift')shift=s;else slot=s}
@@ -523,18 +639,20 @@ $('workspace').addEventListener('click',async e=>{
   notify();render();return;
  }
  if(a.startsWith('staff-')){
+  if(a==='staff-back'){access=null;notify();render();return}
+  if(a==='staff-add'||a==='staff-edit'){notify();editStaff(staffList?.find(x=>x.id===d.user));return}
   const u=staffList?.find(x=>x.id===d.user);busy(true);
   try{
    if(a==='staff-reset'){if(await sure('Reset password?',u.full_name+' will need a new temporary password.','Reset password')){const r=await staffService({action:'reset',id:u.id});await showPassword(u.full_name||u.email,r.password);notify('Password reset.')}}
-   else await editStaff(u);
+   else await saveAccess();
   }catch(e){notify(e.message,true)}finally{busy(false)}
-  staffList=null;render();return;
+  if(!access)staffList=null;render();return;
  }
  if(a==='slot'){slot=d.value;notify();render();return}
  if(a==='shift'){shift=d.value;notify();render();return}
- if(['report-allocation','report-shift','report-day','report-week'].includes(a)){reportKind=a.slice(7);page='reports';render();return}
+ if(['report-allocation','report-shift','report-day','report-week','report-gps'].includes(a)){reportKind=a.slice(7);page='reports';render();return}
  if(a==='print'){window.print();return}
- if(a==='export'){if(page==='daily'&&!daily?.report)return;const o=reportRows(),csv=v=>{let s=String(v??'');if(/^[\s\uFEFF]*[=+@-]/.test(s)&&isNaN(Number(s))||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};const content=[o.headers,...o.rows].map(r=>r.map(csv).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='auto-trucks-'+(page==='daily'?'daily-report-'+data.base:reportKind)+'-'+data.date+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);return}
+ if(a==='export'){if(page==='daily'&&!daily?.report||(TRACKING.includes(page)||page==='registers'||reportKind==='gps'&&page==='reports')&&!snap)return;const o=reportRows(),csv=v=>{let s=String(v??'');if(/^[\s\uFEFF]*[=+@-]/.test(s)&&isNaN(Number(s))||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};const content=[o.headers,...o.rows].map(r=>r.map(csv).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='auto-trucks-'+(page==='daily'?'daily-report-'+data.base:page==='reports'?reportKind:page==='registers'?registerTab:page)+'-'+data.date+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);return}
  if(['edit-allocation','discard-allocation','add-job','remove-job','copy-previous','save-allocation','add-line','add-many','remove-line','apply-file'].includes(a)){
   if(!data.capabilities.allocate)return notify('Your account cannot edit allocations for this base/date.',true);
   const st=allocation();
@@ -590,7 +708,7 @@ $('workspace').addEventListener('click',async e=>{
   keep();render();
  }
 });
-if(Object.hasOwn(names,location.hash.slice(1)))page=location.hash.slice(1);
+openPage(location.hash.slice(1));
 if(liveResume()){
  $('signIn').disabled=true;$('signIn').textContent='Loading…';
  fetchWorkspace().catch(e=>{if(e instanceof LiveAuthError||/expired|sign in/i.test(e.message))liveForget();$('loginError').textContent=e.message}).finally(()=>{$('signIn').disabled=false;$('signIn').textContent='Sign in'});

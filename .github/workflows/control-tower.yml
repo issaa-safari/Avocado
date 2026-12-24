@@ -38,7 +38,7 @@ jobs:
       - run: node tests/snapshot-api.mjs
       - run: node tests/isolation.mjs
       - run: node tests/live-normalize.cjs
-      - run: node tests/live-ui.cjs
+      - run: node tests/tracking.mjs
       - run: node tests/whatsapp-report.mjs
       - run: node tests/staff-accounts.mjs
       - run: node tests/pack.mjs

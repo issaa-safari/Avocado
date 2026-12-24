@@ -155,6 +155,27 @@ try{
  assert.equal(r.must_change_password,true);assert.deepEqual(r.permissions,['shift.enter']);
  await as(id,'select public.ct_password_changed()');
  assert.equal(await one('select must_change_password from public.profiles where id=$1',[id]),false);
+ // Page access: the database hides what the administrator hides, and both sides use the same rules.
+ {
+ const {PAGES,ROLES,levelsOf,permissionsFor}=await import('../public/access.mjs');
+ for(const [key,role] of Object.entries(ROLES)){
+  const want=permissionsFor(role.levels,role.anyDate);r=await staffSave(boss,{...person,...want});assert.equal(r.ok,true,key+JSON.stringify(r));
+  for(const pages of [want.pages,null]){await db.query('update public.profiles set pages=$2 where id=$1',[id,pages]);const l=levelsOf(want.permissions,pages);
+   for(const p of ['map','delays','jobs','alerts','daily'])assert.equal(await as(id,'select app.ct_sees($1)',[p]),!!l[p],key+' '+p)}
+ }
+ for(const t of ['gps_last_position','gps_daily','gps_trips'])await db.query(`insert into public.${t} `+{gps_last_position:'(truck_id,at,lat,lon,place,speed) values($1,now(),0,0,$2,0)',gps_daily:'(truck_id,date,km) values($1,current_date,$2::text::numeric)',gps_trips:'(truck_id,started_at,ended_at,km) values($1,now(),now(),$2::text::numeric)'}[t],[trucks[0],t==='gps_last_position'?'Yard':'5']);
+ const reads=t=>as(id,`select count(*)::int from public.${t}`);
+ for(const [pages,n] of [[['today','map'],1],[['today','shift'],0]]){r=await staffSave(boss,{...person,pages});assert.equal(r.ok,true);for(const t of ['gps_last_position','gps_daily','gps_trips'])assert.equal(await reads(t),n,t+' '+pages)}
+ assert.deepEqual((await as(boss,'select public.ct_staff_list()')).find(x=>x.id===id).pages.sort(),['shift','today']);
+ assert.match((await staffSave(boss,{...person,permissions:['reports'],pages:['nonsense']})).error,/profiles_pages_known/);
+ assert.match((await staffSave(boss,{...person,permissions:[],pages:['today']})).error,/at least one page/);
+ r=await staffSave(boss,{...person,permissions:['reports'],pages:['today','reports']});assert.match((await as(id,'select public.ct_daily_report($1,$2)',['mombasa',day])).error,/Not authorized/);
+ // Another base stays closed, whatever the pages.
+ for(const t of ['allocation_jobs','allocation_trucks','allocation_saves']){await staffSave(boss,{...person,permissions:['allocation.view','any_date','reports','dashboard'],pages:null});assert.ok(await reads(t)>0,t);await staffSave(boss,{...person,permissions:['allocation.view','any_date','reports','dashboard'],bases:['naivasha'],pages:null});assert.equal(await reads(t),0,t)}
+ // Nobody can widen their own access.
+ r=await as(id,"update public.profiles set pages='{map}' where id=auth.uid() returning id");assert.ok(!r||r.ok===false);
+ await staffSave(boss,person);console.log('Page access passed in the database.');
+ }
  // The new tables are reachable only through these functions.
  for(const table of ['ct_side_work','ct_handover_receipt']){r=await as(boss,'select * from public.'+table);assert.match(r?.error||'',/permission denied/,table)}
  console.log('Handover receipt, container counting and staff accounts passed.');

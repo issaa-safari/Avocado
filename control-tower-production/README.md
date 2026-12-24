@@ -6,7 +6,7 @@ Independent production release for the Auto Trucks operational workflow. It does
 - Operator authentication is scoped to this database. Dashboard permission permits read-only access to evidence; allocation and shift mutations use validated RPCs and date/base authorization. The provider integrations are server-side read-only.
 - Allocation pulls the full active Ethos customer master and consignee catalogue. Job files filter by exact ERP customer ID or normalized consignee, or both when both are selected. Saves validate the selected parties and an eligible job file or the explicit "No job file created" or "Pending confirmation" state. Billing client and consignee are retained separately; the consignee is preferred for operational reporting when selected. Customer catalogue refreshes hourly.
 - Do not copy provider credentials, service-role keys, driver personal data or database exports into this repository. Do not point this release at the existing OPS database.
-- Tests: `node tests/dispatch-model.mjs`, `node tests/snapshot-api.mjs`, `node tests/live-normalize.cjs`, `node tests/live-ui.cjs`, `node tests/whatsapp-report.mjs`, `node tests/staff-accounts.mjs`.
+- Tests: `node tests/dispatch-model.mjs`, `node tests/snapshot-api.mjs`, `node tests/live-normalize.cjs`, `node tests/tracking.mjs`, `node tests/whatsapp-report.mjs`, `node tests/staff-accounts.mjs`.
 - Deployment configuration is in `wrangler.jsonc`. The frontend must be deployed separately; existing OPS CI/CD remains unchanged.
 
 ## Dispatch and local checks
@@ -38,11 +38,20 @@ Saving one truck leaves other edits open. Unsaved work is kept on the device per
 hours and offered again after a reload or a new sign-in. The sign-in itself lives only in the
 browser tab, for at most 10 hours.
 
-`node tests/screens-browser.cjs` clicks through every dispatch and tracking screen with sample
+`node tests/screens-browser.cjs` clicks through every screen, with every role and on a phone, with sample
 records (set `SHOTS=<folder>` for pictures). `node preview/build.mjs <folder>` builds that same
 clickable preview. It holds invented records only and no live address.
 
-## Daily management report (daily-report-1, not yet released)
+## One system (one-system-1, not yet released)
+
+Dispatch and tracking are one site at `/`. `/dispatch` redirects there and the old `#page` links still open the right page.
+- `public/access.mjs` lists the pages, the roles and the Hidden / Can see / Can work choices. `ct_17_page_access` applies the same rules in the database (`profiles.pages`, `app.ct_sees`): truck positions, movements and site visits need a tracking page; allocations and shift records need the base. `tests/database.mjs` compares the two for every role.
+- `pages` is null for accounts saved before this release: they get the pages that belong to their permissions.
+- `public/tracking.mjs` draws the live map list, delays, jobs, alerts and the truck panel from `/api/snapshot`. `public/map.mjs` draws the map.
+- Map pictures come from OpenStreetMap (address in `live-config.js`; empty means no roads, only towns). Their rules: keep the credit visible, keep the site address in the request, no automated test may load them. Only a person looking at the page may. The service has no guarantee; another provider needs a new address there and in the policy in `worker.mjs`.
+- Release order: `ct_16`, `ct_17`, then the Worker. The Worker reads `profiles.pages`.
+
+## Daily management report (released with the one system)
 
 `ct_16_daily_report` adds `ct_daily_report(base,date)`, `ct_daily_overview(date)`, `ct_sign_daily_report(jsonb)` and the table `ct_daily_report_version`.
 

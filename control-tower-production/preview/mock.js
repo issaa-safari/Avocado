@@ -7,11 +7,12 @@ const now0=Date.now(),m=eat(now0).getUTCHours()*60+eat(now0).getUTCMinutes();
 const today=eat(now0).toISOString().slice(0,10),opDate=m<360?day(today,-1):today,shiftNow=m<360||m>=1380?'3rd':m<930?'1st':'2nd';
 const K=(d,s)=>Math.round(Date.parse(d+'T00:00:00Z')/DAYMS)*10+({'1st':1,Day:1,'2nd':2,'3rd':3}[s]||0);
 const ROLE=(window.name.match(/^role:(\w+)$/)||[])[1]||'supervisor';
-const PERMS={dispatcher:['allocation.view','allocation.edit','shift.enter','shift.close','reports'],
+const PERMS={clerk:['shift.enter','shift.close','reports'],tracking:['reports','dashboard','history'],
+ dispatcher:['allocation.view','allocation.edit','shift.enter','shift.close','reports'],
  supervisor:['allocation.view','allocation.edit','shift.enter','shift.close','shift.reopen','reports','dashboard','history','any_date'],
  management:['allocation.view','reports','dashboard','history'],
  admin:['allocation.view','allocation.edit','shift.enter','shift.close','shift.reopen','reports','dashboard','history','master_data','users','any_date']};
-const perms=PERMS[ROLE]||PERMS.supervisor,p=x=>perms.includes(x),me={dispatcher:'Amina (sample)',supervisor:'Joseph (sample)',management:'Management (sample)',admin:'Administrator (sample)'}[ROLE]||'Sample';
+const perms=PERMS[ROLE]||PERMS.supervisor,p=x=>perms.includes(x),me={dispatcher:'Amina (sample)',supervisor:'Joseph (sample)',management:'Management (sample)',admin:'Administrator (sample)',clerk:'Shift clerk (sample)',tracking:'Tracking team (sample)'}[ROLE]||'Sample';
 const uid=()=>crypto.randomUUID(),iso=t=>new Date(t).toISOString();
 const N=(prefix,names,label='name')=>names.map((n,i)=>({id:prefix+(i+1),[label]:n}));
 function seed(){
@@ -21,8 +22,8 @@ function seed(){
  const customers=N('C',['Coastline Traders','Highland Steel','Savanna Millers','Lakeside Cement','Baobab Fertilizers']).map(c=>({...c,label:c.name}));
  const consignees=['UPLAND STORES','RIFT AGRO','CITY BUILDERS'].map(n=>({id:n,name:n}));
  const files=[['SO-MSA-2026-01201','C1','RIFT AGRO'],['SO-MSA-2026-01202','C2','CITY BUILDERS'],['SO-MSA-2026-01203','C3','UPLAND STORES'],['SO-MSA-2026-01204','C5','RIFT AGRO'],['SO-MSA-2026-01205','C2','UPLAND STORES']].map(([name,c,con])=>({name,customerId:c,customerName:customers.find(x=>x.id===c).name,consigneeId:con,consignee:con,location:'Mombasa',bl:''}));
- const db={v:4,reports:[],made:opDate,trucks,drivers,trailers,customers,consignees,files,jobs:[],lines:[],trips:[],handovers:[],shifts:[],saves:[],side:[],receipts:[],
-  staff:[['u1','Joseph (sample)','supervisor@example.com','supervisor',['mombasa']],['u2','Amina (sample)','dispatch@example.com','dispatcher',['mombasa']],['u3','Management (sample)','management@example.com','management',['mombasa','nairobi','naivasha']]].map(([id,full_name,email,r,bases])=>({id,full_name,email,permissions:PERMS[r],bases,all_bases:r==='management',active:true,must_change_password:false,ready:true}))};
+ const db={v:5,reports:[],made:opDate,trucks,drivers,trailers,customers,consignees,files,jobs:[],lines:[],trips:[],handovers:[],shifts:[],saves:[],side:[],receipts:[],
+  staff:[['u1','Joseph (sample)','supervisor@example.com','supervisor',['mombasa']],['u2','Amina (sample)','dispatch@example.com','dispatcher',['mombasa']],['u3','Management (sample)','management@example.com','management',['mombasa','nairobi','naivasha']]].map(([id,full_name,email,r,bases])=>({id,full_name,email,permissions:PERMS[r],pages:null,bases,all_bases:r==='management',active:true,must_change_password:false,ready:true}))};
  const job=(date,slot,type,cust,con,from,to,cargo,ts,file,status='s1')=>{const id=uid();db.jobs.push({id,date,base_id:'mombasa',slot,job_type_id:type,client_id:null,ethos_customer:cust,ethos_customer_name:customers.find(c=>c.id===cust)?.name||null,ethos_consignee:con,vessel:'',cargo_type_id:cargo,from_place_id:from,to_place_id:to,status_id:status,note:'',created_at:iso(now0)});
   return ts.map(n=>{const t=trucks[n-1],l={id:uid(),job_id:id,date,base_id:'mombasa',slot,truck_id:t.id,driver_id:n===12?null:t.usual_driver_id,trailer_id:t.usual_trailer_id,remarks:'',status:'active',truck_status_id:null,job_file:file,job_file_state:file?null:'none_yet',finished_at:null};db.lines.push(l);return l})};
  const plan=d=>{job(d,'day','j2','C5','RIFT AGRO','p1','p3','g1',[1,2,3,4,5],'SO-MSA-2026-01204');job(d,'day','j1','C1',null,'p2','p3','g2',[6,7,8],'SO-MSA-2026-01201');if(d===opDate)job(d,'day','j3','C2','CITY BUILDERS','p1','p4','g3',[9,10,11,12],null);db.saves.push({date:d,base_id:'mombasa',slot:'day',saved_at:iso(Date.parse(d+'T05:40:00+03:00')),saved_by_name:'Amina (sample)'})};
@@ -43,7 +44,7 @@ function seed(){
  return db;
 }
 let db;try{db=JSON.parse(sessionStorage.getItem('ct-preview-db')||'null')}catch{db=null}
-const fresh=!db||db.v!==4||db.made!==opDate;if(fresh)db=seed();
+const fresh=!db||db.v!==5||db.made!==opDate;if(fresh)db=seed();
 const store=()=>{try{sessionStorage.setItem('ct-preview-db',JSON.stringify(db))}catch{/* kept in memory */}};
 const plate=id=>db.trucks.find(t=>t.id===id)?.plate;
 const latest=(id,before)=>db.handovers.filter(h=>h.truck_id===id&&K(h.date,h.shift)<before).sort((a,b)=>K(b.date,b.shift)-K(a.date,a.shift))[0];
@@ -135,8 +136,8 @@ async function snapshot(){
   clientGeofences:[{client_id:'C1',wialon_geofence_id:'1'},{client_id:'C2',wialon_geofence_id:'2'}],positions:at,jobs:db.jobs.map(j=>({...j,client_id:j.ethos_customer})),allocations:live,visits,stops:[],
   gpsTrips:db.trucks.slice(0,12).flatMap((t,i)=>[1,2,3].map(n=>({truck_id:t.id,started_at:iso(now0-n*5*H-i*600000),ended_at:iso(now0-n*5*H-i*600000+H),km:n===3?1.2:9+i}))),
   gpsSync:{at:iso(now0-90000),ok:true,mode:'positions'},ethosSync:{at:iso(now0-600000),ok:true},steps:[],shiftLines:db.trips,notes:[],erpTrips:[],links:[],orders:[],handovers:carry('mombasa',opDate,shiftNow).map(h=>({line:h.allocation_truck_id,truck:h.truck_id,base:h.base_id,state:h.state,label:{on_road:'On the way',loading:'Loading',waiting_fuel:'Waiting for fuel',waiting_job:'Waiting for main job',breakdown:'Breakdown / workshop'}[h.state]||h.state,reportedAt:h.reported_at})),
-  openWork:unfinished('mombasa',opDate).map(w=>({line:w.line_id,since:w.since})),ethosAllowed:true,startDay:start};
- return {...liveNormalize(raw,Date.now()),access:{dispatch:true,staff:p('users'),mustChangePassword:false}};
+  openWork:unfinished('mombasa',opDate).map(w=>({line:w.line_id,since:w.since})),ethosAllowed:p('dashboard'),startDay:start};
+ return liveNormalize(raw,Date.now());
 }
 const fail=message=>{throw Error(message)};
 const rpcs={
@@ -177,11 +178,11 @@ const reply=(body,status=200)=>new Response(JSON.stringify(body),{status,headers
 window.previewCalls=[];
 window.fetch=async(url,options={})=>{
  const u=new URL(url,location.href),name=u.pathname.split('/').at(-1);
- if(u.pathname.endsWith('/api/dispatch'))return reply(structuredClone(workspace(u.searchParams)));
+ if(u.pathname.endsWith('/api/dispatch')){const {levelsOf}=await import('./access.mjs');return reply(structuredClone({...workspace(u.searchParams),pages:levelsOf(perms)}))}
  if(u.pathname.endsWith('/api/snapshot'))return reply(await snapshot());
  const body=options.body?JSON.parse(options.body):{};window.previewCalls.push([name,body]);
  if(name==='staff-accounts'){
-  if(body.action==='create'){const email=body.email.trim().toLowerCase();if(db.staff.some(s=>s.email===email))return reply({error:'This email already has an account.'},409);const id=uid();db.staff.push({id,email,full_name:'',permissions:[],bases:[],all_bases:false,active:false,must_change_password:false,ready:false});store();return reply({id,password:'Sample-Only-0000'})}
+  if(body.action==='create'){const email=body.email.trim().toLowerCase();if(db.staff.some(s=>s.email===email))return reply({error:'This email already has an account.'},409);const id=uid();db.staff.push({id,email,full_name:'',permissions:[],pages:null,bases:[],all_bases:false,active:false,must_change_password:false,ready:false});store();return reply({id,password:'Sample-Only-0000'})}
   db.staff.find(s=>s.id===body.id).must_change_password=true;store();return reply({id:body.id,password:'Sample-Only-0000'});
  }
  if(rpcs[name])try{const out=rpcs[name](body);store();return reply(structuredClone(out))}catch(e){return reply({message:e.message},400)}
@@ -190,15 +191,13 @@ window.fetch=async(url,options={})=>{
 liveSession={token:'preview',refresh:'preview',userId:'preview-'+ROLE,expiresAt:Date.now()+DAYMS,since:Date.now()};
 document.addEventListener('DOMContentLoaded',()=>{
  // No sign-in form in the preview: nobody should type a real password here.
- for(const id of ['loginForm','gateSignIn'])document.getElementById(id)?.style.setProperty('display','none','important');
- document.querySelectorAll('#loginForm input,#liveForm input').forEach(x=>{x.disabled=true});
- (document.getElementById('gateSignIn')||document.getElementById('loginForm'))?.insertAdjacentHTML('afterend','<button class="btn primary" type="button" data-restart>Open the preview again</button>');
+ const form=document.getElementById('loginForm');form.style.setProperty('display','none','important');
+ document.querySelectorAll('#loginForm input').forEach(x=>{x.disabled=true});
+ form.insertAdjacentHTML('afterend','<button class="primary" type="button" data-restart>Open the preview again</button>');
 });
 document.addEventListener('click',e=>{
  if(e.target.closest('[data-restart]')){location.reload();return}
  const off=e.target.closest('[data-action="export"],[data-action="print"],[data-action^="export"],#changePassword');
- if(off){e.preventDefault();e.stopImmediatePropagation();const text='This button works on the real site. It is switched off in the preview.',n=document.getElementById('notice');if(n)n.textContent=text;else showToast(text);return}
- const a=e.target.closest('a[href]');
- if(a&&parent!==window){const [file,hash]=a.getAttribute('href').split('#');if(/^(dispatch|tracking)\.html$/.test(file)){e.preventDefault();parent.postMessage({ctPreview:file,hash:hash||''},'*')}}
+ if(off){e.preventDefault();e.stopImmediatePropagation();const text='This button works on the real site. It is switched off in the preview.',n=document.getElementById('notice');n.textContent=text;n.hidden=false;return}
 },true);
 })();
