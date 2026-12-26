@@ -1,3 +1,4 @@
+import {waiting} from './control.mjs';
 import {statementCols} from './desk.mjs';
 // Trucks now: live map, customer delays, jobs and trips, alerts, and the truck panel.
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -14,7 +15,7 @@ export const state=t=>t.status==='GPS stale'&&!t.lastMoving?STATES.Parked:STATES
 export const fileText=r=>file(r);
 const EVIDENCE={'Corroborated evidence':['Delivered · note and trip in Ethos','good'],'Operational + note evidence':['Delivered · note in Ethos','good'],'Operational progress · review ERP':['Offloaded · no Ethos note found','warn'],'ERP link · operational progress unverified':['Ethos note found · not yet offloaded',''],'Awaiting evidence':['Not delivered yet','']};
 export const freshState=()=>({q:'',group:'',tab:'',limit:60});
-export const late=t=>(t.atCustomer??(t.status==='At customer'))&&t.dwell!=null&&t.sla!=null&&t.dwell>=t.sla;
+export const late=t=>(t.atCustomer??(t.status==='At customer'))&&t.dwell!=null&&t.sla!=null&&waiting(t)==='Exceeded';
 const has=(q,...v)=>!q||v.join(' ').toLowerCase().replace(/\s+/g,'').includes(q.toLowerCase().replace(/\s+/g,''));
 const jobOf=(s,t)=>s.jobs.find(j=>j.id===t.jobId);
 const route=j=>j?[j.origin,j.destination].filter(x=>x&&x!=='Unknown').join(' → '):'';
@@ -32,7 +33,7 @@ const dayText=d=>new Date(d+'T00:00:00Z').toLocaleDateString('en-GB',{timeZone:'
 const file=r=>!r||/^[0-9a-f]{8}$/.test(r)?'No job file':r;
 const who=d=>!d||d==='Unassigned'?'No driver':d;
 const FLEET=[['Truck',t=>t.registration],['Status',t=>state(t)[0],t=>badge(state(t)[0],late(t)?'warn':state(t)[3])],['Where',t=>t.location],['Driver',t=>who(t.driver)],['Job',t=>t.job?.customer||'',t=>t.job?esc(t.job.customer)+'<small> '+esc(route(t.job))+'</small>':'<small>No job</small>'],['Speed km/h',t=>t.speed,null],['Position from',t=>when(t.updatedAt)]];
-const WAIT=[['Truck',t=>t.registration],['Customer',t=>t.customer],['Place',t=>t.location],['Arrived',t=>when(t.arrival)],['Elapsed',t=>lasts(t.dwell)],['Last heard',t=>when(t.updatedAt)],['Evidence',t=>[t.visit?.evidence,t.fixState].filter(Boolean).join(' · ')],['Free time',t=>t.sla==null?'Not set':t.sla+' h'],['Late by',t=>late(t)?lasts(t.dwell-t.sla):'',t=>late(t)?badge(lasts(t.dwell-t.sla),'warn'):t.sla==null||t.dwell==null?'<small>Not known</small>':badge('On time','good')],['Driver',t=>who(t.driver)],['Job file',t=>t.job?file(t.job.reference):'',null]];
+const WAIT=[['Truck',t=>t.registration],['Customer',t=>t.customer],['Place',t=>t.location],['Arrived',t=>when(t.arrival)],['Activity',t=>t.visit?.activity||'Check'],['Elapsed',t=>lasts(t.dwell)],['Position',t=>waiting(t)+(t.sla!=null&&t.dwell!=null&&waiting(t)!=='Stopped'?' · '+lasts(Math.abs(t.dwell-t.sla))+(late(t)?' over':' remaining'):'')],['Last heard',t=>when(t.updatedAt)],['Evidence',t=>[t.visit?.evidence,t.fixState].filter(Boolean).join(' · ')],['Free time',t=>t.sla==null?'Not set':t.sla+' h'],['Late by',t=>late(t)?lasts(t.dwell-t.sla):'',t=>late(t)?badge(lasts(t.dwell-t.sla),'warn'):t.sla==null||t.dwell==null?'<small>Not known</small>':badge(waiting(t),waiting(t)==='Approaching'?'warn':'good')],['Driver',t=>who(t.driver)],['Job file',t=>t.job?file(t.job.reference):'',null]];
 const VISIT=[['Truck',e=>e.truckPlate],['Type',e=>e.type],['Place',e=>e.geofence],['Customer',e=>e.customer==='Unmapped'?'':e.customer],['Time',e=>when(e.at)]];
 const CUSTOMER=[['Customer',c=>c.name],['Trucks there now',c=>c.at],['Late now',c=>c.late],['Jobs in 7 days',c=>c.jobs],['Finished',c=>c.done]];
 const jobCols=s=>[['Truck',j=>j.truckPlate],['Date',j=>j.date,j=>'<span class="nowrap">'+dayText(j.date)+'</span>'],['Customer',j=>j.customer],['Consignee',j=>j.consignee,null],['Route',j=>route(j)||'—'],['Driver',j=>who(j.driver)],['Job file',j=>file(j.reference)],['Status',j=>[j.status,j.handover].filter(Boolean).join(' · '),j=>badge(j.status)+(j.handover?' '+badge(j.handover):'')+(j.openSince?' '+badge('Unfinished since '+j.openSince,'warn'):'')],['Trips',j=>j.reportedTrips],...(s.ethosAllowed?[['Delivery',j=>EVIDENCE[j.status2]?.[0]||'',j=>badge(...(EVIDENCE[j.status2]||['—']))]]:[])];
@@ -49,12 +50,14 @@ export function alerts(s){
  add('act','Waiting too long at a customer','Call the customer or the driver.',T.filter(late).sort((a,b)=>b.dwell-b.sla-(a.dwell-a.sla)).map(t=>row(t,t.customer+' · '+lasts(t.dwell)+' there, '+t.sla+' h free')));
  add('act','Last seen moving, then silent','Call the driver and check the tracker.',T.filter(t=>t.lastMoving).map(t=>row(t,'Last position '+when(t.updatedAt)+' · '+t.location)));
  add('act','Two jobs at the same time','Finish or correct one of the jobs.',T.filter(t=>t.assignmentConflict).map(t=>row(t,t.conflictingJobs||'Two open jobs')));
- add('act','Moving without a job','Add the truck to the allocation, or ask the driver.',T.filter(t=>t.status==='Moving'&&!t.jobId&&!t.assignmentConflict).map(t=>row(t,t.location+' · '+Math.round(t.speed)+' km/h')));
- const withoutFile=T.filter(t=>t.status==='Moving'&&t.jobId&&!jobOf(s,t)?.file);
+ const covered=t=>s.desk?.moves?.some(m=>m.truck===t.id&&!m.stopped&&m.stage!=null);
+ add('act','Movement discrepancies','Open the case for evidence and follow-up.',(s.desk?.cases||[]).filter(c=>c.move_id&&!c.closed&&c.episode).map(c=>row(T.find(t=>t.id===c.truck)||{id:c.truck},c.kind+' · '+(c.owner_name||'Unassigned'))));
+ add('act','Moving without a job','Add the truck to the allocation, or ask the driver.',T.filter(t=>t.status==='Moving'&&!covered(t)&&!t.jobId&&!t.assignmentConflict).map(t=>row(t,t.location+' · '+Math.round(t.speed)+' km/h')));
+ const withoutFile=T.filter(t=>!covered(t)&&t.status==='Moving'&&t.jobId&&!jobOf(s,t)?.file);
  const approved=t=>(s.desk?.cases||[]).find(c=>c.kind==='Temporary job'&&c.allocation===t.jobId&&!c.closed&&Date.parse(c.file_due)>Date.parse(s.generatedAt));
  add('act','Moving without a job file','Verify Ethos or request manager approval and a deadline.',withoutFile.filter(t=>!approved(t)).map(t=>row(t,jobOf(s,t)?.fileState==='none_yet'?'No file created':'File pending')));
  add('info','Approved pending file','Check before the deadline.',withoutFile.filter(approved).map(t=>row(t,'Due '+when(approved(t).file_due))));
- add('act','Free time nearly used','Confirm expected release. Check the queue and last position.',T.filter(t=>t.atCustomer&&t.sla>0&&t.dwell!=null&&t.dwell>=Math.max(t.sla-4,t.sla*.75)&&t.dwell<t.sla&&!((t.visit?.stop_rule==='offload'&&t.visit.offload)||(t.visit?.stop_rule==='paperwork'&&t.visit.paperwork))).map(t=>row(t,(t.sla-t.dwell<=1?'URGENT · ':'')+t.customer+' · '+lasts(t.sla-t.dwell)+' left')));
+ add('act','Free time nearly used','Confirm expected release. Check the queue and last position.',T.filter(t=>t.atCustomer&&t.sla>0&&t.dwell!=null&&waiting(t)==='Approaching'&&t.dwell<t.sla&&!((t.visit?.stop_rule==='offload'&&t.visit.offload)||(t.visit?.stop_rule==='paperwork'&&t.visit.paperwork))).map(t=>row(t,(t.sla-t.dwell<=1?'URGENT · ':'')+t.customer+' · '+lasts(t.sla-t.dwell)+' left')));
  add('act','Check quiet tracker on active work','Confirm position with dispatch.',T.filter(t=>t.status==='GPS stale'&&!t.lastMoving&&(t.jobId||t.atCustomer)).map(t=>row(t,'Last heard '+when(t.updatedAt))));
  add('act','Route deviation','Check the route and driver response.',(s.desk?.cases||[]).filter(c=>c.route_alert&&!c.closed).map(c=>({truck:c.truck,plate:T.find(t=>t.id===c.truck)?.registration,detail:c.destination})));
  add('act','Follow-up overdue','Open the case, confirm the position and escalate.',(s.desk?.cases||[]).filter(c=>!c.closed&&[c.due,c.file_due,c.eta].some(v=>v&&Date.parse(v)<=Date.parse(s.generatedAt))).map(c=>({truck:c.truck,plate:T.find(t=>t.id===c.truck)?.registration,detail:c.kind+' · '+(c.owner_name||'Unassigned')})));
@@ -82,7 +85,7 @@ function view(page,s,st){
   return {cols:jobCols(s),rows:s.jobs.map(j=>({...j,status2:ev.get(j.id)})).filter(j=>has(q,j.truckPlate,j.customer,j.consignee,j.driver,j.reference,j.destination,j.origin)).sort((a,b)=>b.date.localeCompare(a.date)||a.truckPlate.localeCompare(b.truckPlate))};
  }
  if(page==='alerts'&&['moves','cases'].includes(st.tab)){
-  const cols=st.tab==='moves'?[['Truck',r=>r.plate],['Start',r=>when(r.started)],['Observed',r=>when(r.observed)],['Allocation',r=>r.allocation?'Matched':'Review'],['File at start',r=>r.file||'—'],['Finding',r=>r.finding],['Km',r=>r.km],['Location',r=>r.location]]:
+  const cols=st.tab==='moves'?[['Truck',r=>r.plate],['Start',r=>when(r.started)],['Observed',r=>when(r.observed)],['Allocation',r=>r.allocation?'Matched':'Review'],['File at start',r=>r.file||'—'],['Finding',r=>r.finding],['Km',r=>r.km==null?'—':Number(r.km).toFixed(2)],['Stage',r=>['Checking','Detected','Tracking','Supervisor','Management'][r.stage]||'Earlier record'],['Location',r=>r.location]]:
   [['Truck',r=>r.plate],['Issue',r=>r.kind],['Owner',r=>r.owner_name],['Opened',r=>when(r.opened)],['Due',r=>when(r.due)],['File deadline',r=>when(r.file_due)],['Manager',r=>r.manager],['Closed',r=>when(r.closed)],['History',r=>r.history]];
   return {cols,rows:(s.desk?.[st.tab]||[]).map(v=>({...v,plate:s.trucks.find(t=>t.id===v.truck)?.registration})).filter(v=>has(q,v.plate,v.kind,v.owner_name,v.file,v.finding))};
  }

@@ -8,7 +8,7 @@ function fieldHtml(f,id,values){
  if(f.type==='choice'||f.type==='checks')return '<fieldset class="choices"><legend>'+esc(f.label)+'</legend>'+listOf(f,values).map(o=>'<label class="choice"><input type="'+(f.type==='checks'?'checkbox':'radio')+'" name="'+id+'" data-f="'+esc(f.id)+'" value="'+esc(o.value)+'" '+((f.type==='checks'?value.includes?.(o.value):value===o.value)?'checked':'')+'><span>'+esc(o.label)+(o.hint?'<small>'+esc(o.hint)+'</small>':'')+'</span></label>').join('')+'</fieldset>';
  if(f.type==='search')return '<label>'+label+'<input type="search" data-filter="'+esc(f.id)+'" placeholder="Type to search" autocomplete="off"></label><select '+a+' size="6" aria-label="'+esc(f.label)+'">'+optionsHtml(listOf(f,values),value)+'</select>';
  if(f.type==='textarea')return '<label>'+label+'<textarea '+a+' rows="'+(f.rows||3)+'" placeholder="'+esc(f.placeholder||'')+'">'+esc(value)+'</textarea></label>';
- return '<label>'+label+'<input '+a+' type="'+(f.type||'text')+'" value="'+esc(value)+'" placeholder="'+esc(f.placeholder||'')+'" '+(f.type==='number'?'min="0" step="1" inputmode="numeric"':'')+' '+(f.autocomplete?'autocomplete="'+f.autocomplete+'"':'')+'></label>';
+ return '<label>'+label+'<input '+a+' type="'+(f.type||'text')+'" value="'+esc(value)+'" placeholder="'+esc(f.placeholder||'')+'" '+(f.type==='number'?'min="0" step="'+(f.step==='any'?'any':'1')+'" inputmode="decimal" ':'')+' '+(f.autocomplete?'autocomplete="'+f.autocomplete+'"':'')+'></label>';
 }
 /** Resolves to the entered values, or null when cancelled. */
 export function ask({title,message='',fields=[],ok='OK',cancel='Cancel',danger=false,check=null}){
