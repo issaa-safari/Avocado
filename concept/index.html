@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Trucks Logistics concept</title>
+<meta name="claude:search" content="A scroll-driven website concept for a Kenyan road-freight company. As you scroll, a port gantry lowers a green container onto a navy truck, which then drives off while giant letters and a strip of service cards slide past on a dark band. Below are about, trade corridor, approach and quote-request sections. Similar to a cinematic logistics landing page.">
+<meta name="description" content="Road freight, container haulage and port transfers across Kenya, from Auto Trucks Logistics Limited, part of Auto Ports Group.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;600;700&family=JetBrains+Mono&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--white:#fff;--ink:#0d1330;--night:#0a1236;--navy:#0d2678;--green:#2c9502;--lime:#7fd957;--grey:#e6e8ec;--muted:#5a6178;
+  --cond:Anton,"Arial Narrow",Impact,sans-serif;--sans:Archivo,system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  --bh:40vh;--gut:max(5vw,16px)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--white);color:var(--ink);font:16px/1.55 var(--sans);overflow-x:clip;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+h1,h2,h3{font-family:var(--cond);font-weight:400;text-transform:uppercase;line-height:1;letter-spacing:.005em;margin:0}
+
+/* nav scrolls away with the page */
+.nav{position:absolute;z-index:6;left:0;right:0;top:0;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px var(--gut)}
+.nav img{height:44px;width:auto;display:block}
+.links{display:flex;align-items:center;gap:clamp(14px,3vw,40px);font:600 13px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase}
+.links a{text-decoration:none}
+.links a:not(.cta):hover{color:var(--green)}
+.cta{padding:12px 18px;border:1.5px solid var(--ink);border-radius:999px}
+.cta:hover{background:var(--ink);color:#fff}
+
+/* the scroll track holds one sticky scene */
+.track{position:relative}
+.scene{position:sticky;top:0;height:100vh;height:100svh;overflow:hidden;background:var(--white)}
+.art{position:absolute;left:0;right:0;top:0;bottom:var(--bh);width:100%;height:calc(100% - var(--bh));z-index:1}
+.giant{position:absolute;z-index:2;left:0;bottom:calc(var(--bh) - .06em);margin:0;white-space:nowrap;pointer-events:none;
+  font:400 min(42vh,34vw)/.8 var(--cond);text-transform:uppercase;color:var(--grey);mix-blend-mode:darken;
+  transform:translate3d(var(--gx,100vw),0,0);will-change:transform}
+.speed{position:absolute;z-index:3;left:var(--gut);top:92px;margin:0;font:400 13px/1 var(--mono);letter-spacing:.04em;color:var(--muted);opacity:var(--ph,0);transition:opacity .4s}
+.band{position:absolute;z-index:3;left:0;right:0;bottom:0;height:var(--bh);background:var(--night);color:#fff;overflow:hidden}
+.strip{position:absolute;left:0;top:clamp(24px,5vh,56px);display:flex;align-items:flex-start;gap:clamp(48px,7vw,120px);transform:translate3d(var(--sx,5vw),0,0);will-change:transform}
+.lead{flex:none;display:flex;gap:clamp(20px,4vw,56px);align-items:flex-start}
+.lead h2{font-size:clamp(38px,5.4vh,64px);line-height:.98;white-space:nowrap}
+.lead h2 span{display:block}
+.lead h2 .g{color:var(--lime)}
+.lead p{margin:4px 0 0;width:270px;font-size:15px;line-height:1.55;color:rgba(255,255,255,.7)}
+.lead p+p{margin-top:12px}
+.cards{flex:none;display:flex;margin:0;padding:4px 0 0;list-style:none}
+.card{width:280px;padding:0 30px;border-left:1px solid rgba(255,255,255,.14)}
+.card:first-child{border-left:0;padding-left:0}
+.card svg{display:block;width:40px;height:40px;margin-bottom:20px}
+.card h3,.card p{background:linear-gradient(90deg,#fff 0 calc(var(--s,0%) - 34%),var(--lime) calc(var(--s,0%) - 6%),transparent calc(var(--s,0%) + 26%));-webkit-background-clip:text;background-clip:text;color:transparent}
+.card h3{font-size:28px;margin-bottom:10px}
+.card p{margin:0;font-size:15px;line-height:1.5}
+.pill{position:absolute;left:50%;bottom:clamp(18px,4vh,36px);transform:translate(-50%,calc((1 - var(--ph,0)) * 24px));opacity:var(--ph,0);transition:opacity .4s,transform .4s;
+  font:600 13px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;text-decoration:none;color:#fff;padding:14px 24px;border:1.5px solid rgba(255,255,255,.45);border-radius:999px}
+.pill:hover{background:#fff;color:var(--ink)}
+
+/* sections below the scene */
+.sec{padding:clamp(64px,10vw,128px) var(--gut)}
+.wrap{max-width:1240px;margin:0 auto}
+.sec h2{font-size:clamp(44px,7vw,96px)}
+.sec h2 .g{color:var(--green)}
+.dark{background:var(--night);color:#fff}
+.dark h2 .g{color:var(--lime)}
+.two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(32px,6vw,96px);align-items:start}
+.body p{font-size:17px;max-width:60ch;color:var(--muted);margin:0 0 1em}
+.body a{color:var(--green);font-weight:600}
+.points{list-style:none;margin:0;padding:0;display:grid;gap:28px}
+.points li{border-top:2px solid var(--ink);padding-top:14px}
+.points b{display:block;font:400 28px/1 var(--cond);text-transform:uppercase;margin-bottom:6px}
+.points span{color:var(--muted)}
+
+.route{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px;margin-top:clamp(40px,6vw,72px);list-style:none;padding:0}
+.route::before{content:"";position:absolute;left:0;right:0;top:14px;border-top:4px dashed var(--lime)}
+.route li{position:relative;padding-top:52px}
+.route li::before{content:"";position:absolute;left:0;top:2px;width:28px;height:28px;border-radius:50%;background:var(--night);border:5px solid #fff}
+.route li:first-child::before{background:var(--lime);border-color:var(--lime)}
+.route small{font:400 13px/1 var(--mono);color:rgba(255,255,255,.6)}
+.route h3{font-size:clamp(30px,3.4vw,44px);margin:8px 0}
+.route p{margin:0;color:rgba(255,255,255,.72)}
+.note{margin-top:28px;font-size:14px;color:rgba(255,255,255,.6)}
+
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,56px);margin-top:clamp(36px,5vw,64px)}
+.steps div{border-top:2px solid var(--ink);padding-top:18px}
+.steps em{display:block;font:400 clamp(64px,8vw,112px)/.85 var(--cond);font-style:normal;color:var(--green);margin-bottom:14px}
+.steps h3{font-size:30px;margin-bottom:10px}
+.steps p{margin:0;color:var(--muted)}
+
+.contact{list-style:none;padding:0;margin:28px 0 0;display:grid;gap:12px;font-size:17px}
+.contact span{display:inline-block;width:76px;color:var(--muted);font-size:14px}
+form{display:grid;gap:14px;background:#f4f5f8;padding:clamp(20px,3vw,32px);border-radius:16px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+label{display:grid;gap:6px;font-size:14px;font-weight:600}
+input,select,textarea{width:100%;font:400 16px var(--sans);color:var(--ink);background:#fff;border:1.5px solid #d5d9e2;border-radius:10px;padding:12px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgb(44 149 2/.2)}
+button{font:600 15px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;background:var(--ink);color:#fff;border:0;border-radius:999px;padding:17px;cursor:pointer}
+button:hover{background:var(--green)}
+#status{margin:0;font-size:14px;color:var(--muted)}
+
+footer{background:var(--night);color:rgba(255,255,255,.75);padding:48px var(--gut) 28px}
+.foot{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);gap:32px}
+.chip{display:inline-block;background:#fff;border-radius:10px;padding:10px 14px}
+.chip img{height:44px;width:auto;display:block}
+footer h4{margin:0 0 10px;font:400 18px/1 var(--cond);text-transform:uppercase;letter-spacing:.04em;color:var(--lime)}
+footer nav{display:grid;gap:8px;align-content:start}
+footer a{text-decoration:none}
+footer a:hover{color:#fff}
+.copy{max-width:1240px;margin:36px auto 0;padding-top:18px;border-top:1px solid rgba(255,255,255,.12);font-size:13px}
+a:focus-visible,button:focus-visible{outline:3px solid var(--green);outline-offset:3px}
+
+@media (max-width:767px),(max-aspect-ratio:1/1){
+  :root{--bh:50vh}
+  .nav img{height:36px}
+  .links .hide{display:none}
+  .giant{font-size:min(30vh,44vw)}
+  .speed{top:76px}
+  .strip{gap:48px}
+  .lead{flex-direction:column;gap:12px}
+  .lead h2{font-size:40px}
+  .lead p{width:300px}
+  .card{width:250px}
+}
+@media (max-width:760px){
+  .two,.steps{grid-template-columns:minmax(0,1fr)}
+  .route{grid-template-columns:minmax(0,1fr);gap:0;margin-left:12px;border-left:4px dashed var(--lime)}
+  .route::before{display:none}
+  .route li{padding:0 0 30px 32px}
+  .route li::before{left:-16px;top:0}
+  .row{grid-template-columns:minmax(0,1fr)}
+  .foot{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+</head>
+<body>
+<div class="track" id="track">
+  <nav class="nav" aria-label="Main">
+    <a href="#top" id="top"><img src="logo.png" alt="Auto Trucks Logistics Limited" width="900" height="221"></a>
+    <div class="links">
+      <a class="hide" href="#about">About</a>
+      <a class="hide" href="#corridors">Corridors</a>
+      <a class="cta" href="#quote">Request a quote</a>
+    </div>
+  </nav>
+
+  <div class="scene" id="scene">
+    <svg class="art" id="art" viewBox="0 0 1600 600" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A port gantry lowers a green container onto a navy Auto Trucks truck, which then drives away">
+      <defs>
+        <pattern id="ribs" width="22" height="10" patternUnits="userSpaceOnUse"><rect width="22" height="10" fill="#2c9502"/><rect x="16" width="4" height="10" fill="#237a02"/></pattern>
+        <pattern id="pale" width="18" height="10" patternUnits="userSpaceOnUse"><rect width="18" height="10" fill="#f1f3f6"/><rect x="14" width="2" height="10" fill="#ebeef2"/></pattern>
+        <g id="wheel"><circle r="27" fill="#111a3a"/><circle r="12" fill="#c9cfdb"/><rect x="-2" y="-11" width="4" height="22" fill="#111a3a"/><rect x="-11" y="-2" width="22" height="4" fill="#111a3a"/></g>
+      </defs>
+      <!-- yard stacks: paler than the giant letters so those read as behind -->
+      <g fill="url(#pale)">
+        <rect x="-40" y="420" width="300" height="60"/><rect x="-40" y="480" width="300" height="60"/><rect x="-40" y="540" width="300" height="60"/>
+        <rect x="70" y="360" width="190" height="60"/>
+        <rect x="1340" y="480" width="320" height="60"/><rect x="1340" y="540" width="320" height="60"/><rect x="1420" y="420" width="240" height="60"/>
+      </g>
+      <!-- gantry: rear leg, beam -->
+      <g fill="#3d465e">
+        <rect x="628" y="40" width="30" height="560"/>
+        <rect x="1196" y="40" width="30" height="560"/>
+        <rect x="600" y="28" width="654" height="44" rx="4"/>
+      </g>
+      <rect x="600" y="58" width="654" height="8" fill="#2c9502"/>
+      <rect x="770" y="72" width="314" height="16" fill="#2a3249"/>
+      <!-- cables and spreader (moved by script) -->
+      <g id="cables" stroke="#2a3249" stroke-width="4"><line id="c1" x1="800" y1="88" x2="800" y2="348"/><line id="c2" x1="1054" y1="88" x2="1054" y2="348"/></g>
+      <g id="spreader"><rect x="728" y="340" width="398" height="16" rx="3" fill="#f2b705"/><rect x="740" y="356" width="12" height="8" fill="#2a3249"/><rect x="1102" y="356" width="12" height="8" fill="#2a3249"/></g>
+      <!-- the truck and its load -->
+      <g id="truck">
+        <g id="box">
+          <rect x="736" y="364" width="382" height="136" fill="url(#ribs)"/>
+          <rect x="736" y="364" width="382" height="10" fill="#237a02"/>
+          <rect x="736" y="490" width="382" height="10" fill="#237a02"/>
+          <text x="927" y="447" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="40" letter-spacing="3" fill="#fff" opacity=".92">AUTO TRUCKS</text>
+        </g>
+        <rect x="700" y="500" width="440" height="18" fill="#111a3a"/>
+        <rect x="1110" y="508" width="40" height="22" fill="#111a3a"/>
+        <path d="M1150 530V410q0-26 26-26h70q22 0 34 18l30 46q8 12 8 26v56z" fill="#0d2678"/>
+        <path d="M1240 400h12q12 0 20 12l26 40h-58z" fill="#a9c7f0"/>
+        <rect x="1168" y="404" width="58" height="48" rx="4" fill="#a9c7f0"/>
+        <rect x="1150" y="470" width="168" height="8" fill="#2c9502"/>
+        <rect x="1300" y="500" width="22" height="14" rx="3" fill="#f2b705"/>
+        <rect x="1150" y="518" width="174" height="14" fill="#111a3a"/>
+        <g id="wheels"><use href="#wheel" x="770" y="572"/><use href="#wheel" x="830" y="572"/><use href="#wheel" x="890" y="572"/><use href="#wheel" x="1190" y="572"/><use href="#wheel" x="1280" y="572"/></g>
+      </g>
+      <!-- gantry front leg sits in front of the truck -->
+      <rect x="628" y="380" width="30" height="220" fill="#4a5470"/>
+    </svg>
+    <p class="giant" id="giant" aria-hidden="true">Our services</p>
+    <p class="speed" id="speed" aria-hidden="true">00 KM/H</p>
+
+    <section class="band" aria-labelledby="svc">
+      <div class="strip" id="strip">
+        <div class="lead">
+          <h2 id="svc"><span>Road freight,</span><span>done with</span><span class="g">intent.</span></h2>
+          <div>
+            <p>Transport needs are rarely one-size-fits-all. Tell us your cargo, route and timing, and we'll plan the move.</p>
+            <p>Part of Auto Ports Group, built around Kenya's freight corridors from the port of Mombasa inland.</p>
+          </div>
+        </div>
+        <ul class="cards" id="cards"></ul>
+      </div>
+      <a class="pill" href="#quote">Request a quote</a>
+    </section>
+  </div>
+</div>
+
+<section class="sec" id="about">
+  <div class="wrap two">
+    <div class="body">
+      <h2>A new name.<br><span class="g">Strong roots.</span></h2>
+      <p style="margin-top:28px">Auto Trucks Logistics Limited is a newly established company within Auto Ports Group, created to focus on road freight, cargo movement and transport solutions.</p>
+      <p>Our sister company, Autoports Freight Terminals Ltd, runs container freight station services, breakbulk handling, warehousing, project logistics and multimodal transport in Mombasa.</p>
+      <p><a href="https://www.autoportsfreight.com/">Explore Auto Ports Group</a></p>
+    </div>
+    <ul class="points">
+      <li><b>Road transport focus</b><span>A dedicated team and identity for transport enquiries.</span></li>
+      <li><b>Group strength</b><span>Connected to an established freight-handling operation at the coast.</span></li>
+      <li><b>Future-ready</b><span>Logistics experience combined with smarter dispatch and fewer empty return trips.</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="sec dark" id="corridors">
+  <div class="wrap">
+    <h2>Connected to<br><span class="g">regional trade.</span></h2>
+    <ol class="route">
+      <li><small>Coast</small><h3>Mombasa</h3><p>Port connections and cargo release.</p></li>
+      <li><small>Inland</small><h3>Nairobi</h3><p>Inland logistics and distribution.</p></li>
+      <li><small>Kenya</small><h3>Rift Valley</h3><p>Naivasha, Eldoret and inland routes.</p></li>
+      <li><small>Region</small><h3>East Africa</h3><p>Links to Uganda and neighbouring markets.</p></li>
+    </ol>
+    <p class="note">The Northern Corridor, shown for trade context. Ask us about availability on your route.</p>
+  </div>
+</section>
+
+<section class="sec" id="approach">
+  <div class="wrap">
+    <h2>Built around<br><span class="g">the cargo.</span></h2>
+    <div class="steps">
+      <div><em>1</em><h3>Understand the shipment</h3><p>Cargo type, container specification, dimensions, weight and handling constraints.</p></div>
+      <div><em>2</em><h3>Plan the movement</h3><p>Pickup points, documentation, route, destination and the transport you need.</p></div>
+      <div><em>3</em><h3>Improve utilisation</h3><p>Less empty-truck mileage over time, so freight moves more efficiently.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="quote" style="padding-top:0">
+  <div class="wrap two">
+    <div class="body">
+      <h2>Let's get<br><span class="g">cargo moving.</span></h2>
+      <p style="margin-top:28px">Send the details of your shipment and our team will come back to you with transport options.</p>
+      <ul class="contact">
+        <li><span>Email</span><a href="mailto:info@autotrucks.co.ke">info@autotrucks.co.ke</a></li>
+        <li><span>Phone</span><a href="tel:+254706533444">+254 706 533 444</a></li>
+      </ul>
+    </div>
+    <form id="enquiry">
+      <div class="row"><label for="fullname">Full name<input id="fullname" name="fullname" required autocomplete="name"></label><label for="company">Company<input id="company" name="company" autocomplete="organization"></label></div>
+      <div class="row"><label for="email">Email<input id="email" name="email" type="email" required autocomplete="email"></label><label for="phone">Phone<input id="phone" name="phone" type="tel" autocomplete="tel" placeholder="+254 7xx xxx xxx"></label></div>
+      <div class="row"><label for="pickup">Pickup<input id="pickup" name="pickup" required placeholder="Mombasa port"></label><label for="delivery">Delivery<input id="delivery" name="delivery" required placeholder="Nairobi ICD"></label></div>
+      <label for="cargo">Cargo type<select id="cargo" name="cargo"><option>Container freight</option><option>General cargo</option><option>Project or oversized cargo</option><option>Regional transport</option><option>Other / not sure</option></select></label>
+      <label for="details">Cargo details and dates<textarea id="details" name="details" rows="4" placeholder="Container size and quantity, weight, ready date"></textarea></label>
+      <button type="submit">Send enquiry</button>
+      <p id="status" aria-live="polite">Opens your email app with the enquiry filled in, addressed to info@autotrucks.co.ke.</p>
+    </form>
+  </div>
+</section>
+
+<footer>
+  <div class="foot">
+    <div><a class="chip" href="#top"><img src="logo.png" alt="Auto Trucks Logistics Limited" width="900" height="221"></a><p>A road-freight company within Auto Ports Group.</p></div>
+    <nav aria-label="Explore"><h4>Explore</h4><a href="#svc">Services</a><a href="#about">About</a><a href="#corridors">Trade corridors</a><a href="#quote">Request a quote</a></nav>
+    <nav aria-label="Contact"><h4>Contact</h4><a href="mailto:info@autotrucks.co.ke">info@autotrucks.co.ke</a><a href="tel:+254706533444">+254 706 533 444</a><a href="https://www.autoportsfreight.com/">Autoports Freight Terminals</a></nav>
+  </div>
+  <p class="copy">© <span id="yr"></span> Auto Trucks Logistics Limited</p>
+</footer>
+
+<script>
+{
+  const SERVICES = [
+    ['Container haulage', 'Import and export containers moved inland between ports, depots and final destinations.', 'M4 12h30v18H4zM10 12v18M16 12v18M22 12v18M28 12v18'],
+    ['Road freight', 'Planned point-to-point cargo movement along Kenya\'s road freight corridors.', 'M3 28h20V14H3zM23 18h7l5 6v4H23M9 32a3 3 0 1 0 0-.1M29 32a3 3 0 1 0 0-.1M2 36h34'],
+    ['Port & depot transfers', 'Moves timed to cargo release schedules, terminals and inland container depots.', 'M6 36V6h26v30M6 10h26M12 10v8M26 10v8M10 18h18v8H10zM2 36h34'],
+    ['Project cargo', 'Transport for oversized, specialised and non-standard cargo.', 'M4 8h30M19 4v4M10 8l9 8 9-8M19 16v4M8 20h22v8H8zM5 34h28M12 28v6M26 28v6'],
+    ['Regional freight', 'East African overland corridors, subject to operational availability.', 'M6 30c6-14 20-4 26-20M6 30a3 3 0 1 0 0-.1M32 10a3 3 0 1 0 0-.1M19 20a2 2 0 1 0 0-.1M2 36h34'],
+    ['Smarter fleet use', 'Our direction: better dispatch coordination and fewer empty return trips.', 'M19 5a14 14 0 1 0 14 14M19 19l9-9M27 5h6v6M19 19a2 2 0 1 0 0-.1']
+  ];
+  const $ = id => document.getElementById(id);
+  $('cards').innerHTML = SERVICES.map(([t, d, p]) => `<li class="card"><svg viewBox="0 0 38 38" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${p}"/></svg><h3>${t}</h3><p>${d}</p></li>`).join('');
+  $('yr').textContent = new Date().getFullYear();
+
+  const art = $('art'), track = $('track'), scene = $('scene'), giant = $('giant'), strip = $('strip'), speed = $('speed');
+  const truck = $('truck'), spreader = $('spreader'), box = $('box'), c1 = $('c1'), c2 = $('c2');
+  const wheels = [...document.querySelectorAll('#wheels use')];
+  const cards = [...document.querySelectorAll('.card')];
+  const A = 1.6;          // viewports of scroll spent lowering the container
+  let vw = 0, vh = 0, run = 1, grun = 1, B = 1, start = 16;
+  const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+  const ease = t => t < .5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
+
+  function layout() {
+    vw = innerWidth; vh = innerHeight;
+    start = Math.max(vw * .05, 16);
+    run = Math.max(0, strip.scrollWidth - vw + start * 2);
+    // phones: frame the gantry and truck instead of cropping the centre of a wide scene
+    const narrow = vw < 768 || vw <= vh;
+    art.setAttribute('viewBox', narrow ? '600 0 760 600' : '0 0 1600 600');
+    art.setAttribute('preserveAspectRatio', narrow ? 'xMidYMax meet' : 'xMidYMax slice');
+    grun = giant.scrollWidth + vw;
+    B = Math.max(2.2, run / vw * 1.1);
+    track.style.height = ((1 + A + B) * vh) + 'px';
+  }
+
+  function render(y, km) {
+    const q = ease(clamp(y / (A * vh)));                 // container lowering
+    const r = clamp((y - A * vh) / (B * vh));             // services strip
+    const lift = -250 * (1 - q) - 250 * ease(clamp(r / .25));   // spreader height
+    const hang = -250 * (1 - q);                           // container height
+    const drive = 1700 * (clamp((r - .08) / .6) ** 2);     // truck pulls away
+    spreader.setAttribute('transform', `translate(0 ${lift})`);
+    c1.setAttribute('y2', 348 + lift); c2.setAttribute('y2', 348 + lift);
+    box.setAttribute('transform', `translate(0 ${hang})`);
+    truck.setAttribute('transform', `translate(${drive} 0)`);
+    const turn = drive / 27 * 57.3;
+    wheels.forEach(w => w.setAttribute('transform', `rotate(${turn} ${w.getAttribute('x')} ${w.getAttribute('y')})`));
+    scene.style.setProperty('--ph', q > .98 ? 1 : 0);
+    strip.style.setProperty('--sx', (start - r * run) + 'px');
+    giant.style.setProperty('--gx', (vw - r * grun) + 'px');
+    for (const c of cards) {
+      const x = c.getBoundingClientRect().left / vw;
+      c.style.setProperty('--s', (clamp((.98 - x) / .3, -.4, 1.6) * 100) + '%');
+    }
+    speed.textContent = String(Math.round(km)).padStart(2, '0') + ' KM/H';
+  }
+
+  layout();
+  addEventListener('resize', layout);
+  document.fonts && document.fonts.ready.then(layout);
+
+  let lastY = scrollY, lastT = performance.now(), km = 0;
+  function tick(now) {
+    const y = scrollY, dt = Math.max(1, now - lastT) / 1000;
+    km += (Math.min(99, Math.abs(y - lastY) / dt / 32) - km) * .08;
+    lastY = y; lastT = now;
+    render(y - track.offsetTop, km);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  $('enquiry').addEventListener('submit', e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const body = [
+      'AUTO TRUCKS LOGISTICS – TRANSPORT ENQUIRY', '',
+      `Name: ${f.fullname}`, f.company ? `Company: ${f.company}` : null, `Email: ${f.email}`, f.phone ? `Phone: ${f.phone}` : null, '',
+      `Pickup: ${f.pickup}`, `Delivery: ${f.delivery}`, `Cargo type: ${f.cargo}`, '',
+      f.details ? `Details:\n${f.details}` : null
+    ].filter(l => typeof l === 'string').join('\n');
+    location.href = `mailto:info@autotrucks.co.ke?subject=${encodeURIComponent(`Transport enquiry: ${f.pickup} to ${f.delivery}`)}&body=${encodeURIComponent(body)}`;
+    $('status').textContent = 'Your email app should open now. If it doesn\'t, email info@autotrucks.co.ke with these details.';
+  });
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
