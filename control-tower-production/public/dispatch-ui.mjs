@@ -1,7 +1,13 @@
-import {NO_FILE,PENDING_FILE,HANDOVER_STATES,SHIFT_TIMES,currentShift,SHIFTS,SLOTS,newJob,newLine,groupsFrom,copyGroups,validateAllocation,shiftExpected,isCarry,existingTrip,blankTrip,validateTrips,normalizeTrip,counts,matchingFiles,partiesUnchanged,partyKey} from './dispatch-model.mjs';
+import {NO_FILE,PENDING_FILE,HANDOVER_STATES,SHIFT_TIMES,shiftEnd,currentShift,SHIFTS,SLOTS,newJob,newLine,groupsFrom,copyGroups,validateAllocation,shiftExpected,isCarry,existingTrip,blankTrip,validateTrips,normalizeTrip,counts,matchingFiles,partiesUnchanged,partyKey} from './dispatch-model.mjs';
+import {ask,sure,searchable} from './dialogs.mjs';
+import {readReports,platesIn} from './whatsapp-report.mjs';
+import {PAGES,ROLES,TRACKING,OLD_PAGES,levelName,levelsOf,permissionsFor,roleFor} from './access.mjs';
+import {trackingHtml,trackingRows,truckHtml,freshLine,freshState,fileText,mapPoints,state as truckState,alerts,late} from './tracking.mjs';
+import {mountMap} from './map.mjs';
+import {dailyHtml,summaryText,csvRows,longDate} from './daily-report.mjs';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const names={allocation:'Truck allocation',shift:'Shift closing report',reports:'Allocation & shift reports',trucks:'Truck register',drivers:'Driver register'};
+const names=Object.fromEntries(PAGES.map(p=>[p.id,p.label]));
 const slotName=s=>s==='day'||s==='Day'?'Whole day':s+' shift · '+(SHIFT_TIMES[s]||'');
 const eDate=()=>new Date(Date.now()+10800000).toISOString().slice(0,10);
 const fmt=v=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Africa/Nairobi',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
@@ -11,14 +17,37 @@ const select=(attrs,list,current,placeholder='Choose…',label='name')=>'<select
 const badge=(l,t='')=>'<span class="badge '+t+'">'+esc(l)+'</span>';
 const moneyNumber=n=>Number(n||0).toLocaleString('en-KE');
 const action=(id,label,cls='',disabled=false,extra='')=>'<button type="button" data-action="'+id+'" class="'+cls+'" '+(disabled?'disabled':'')+' '+extra+'>'+esc(label)+'</button>';
-let data=null,page='allocation',slot='day',shift='Day',registerSearch='',reportKind='allocation',loadGeneration=0,saving=false;
+let data=null,page='today',slot='day',shift='Day',registerSearch='',reportKind='allocation',loadGeneration=0,saving=false;
 const drafts=new Map(),shiftStates=new Map();
+let paste=null,staffList=null,recovered='',daily=null,dailyOpen='',dailyView='live',yesterdayReport=null;
+let snap=null,snapError='',snapAt=0,snapLoading=false,registerTab='trucks',access=null,mapState={};
+const views={};
+const track=()=>{const k=page==='registers'?registerTab:page;return views[k]||=freshState()};
+const tracks=()=>TRACKING.some(p=>data?.pages[p]);
+const NIL_REASONS=['breakdown','no_cargo','waiting','loading','offloading','waiting_fuel','driver_absent','other'];
+// Unsaved work survives a reload or an expired sign-in: per user, on this device, for one day.
+const DRAFT_MS=86400000,draftKey=()=>'ct-drafts:'+liveSession?.userId;
+function keep(){
+ if(!liveSession)return false;
+ const alloc=[...drafts].filter(([,d])=>d.editing),shifts=[...shiftStates].filter(([,s])=>Object.keys(s.edits).length||Object.keys(s.handoverEdits).length).map(([k,s])=>[k,{edits:s.edits,handoverEdits:s.handoverEdits,extras:s.extras,seen:s.seen}]);
+ try{if(alloc.length||shifts.length)localStorage.setItem(draftKey(),JSON.stringify({at:Date.now(),alloc,shifts}));else localStorage.removeItem(draftKey());return true}catch{return false}
+}
+function recover(){
+ recovered='';
+ try{
+  const d=JSON.parse(localStorage.getItem(draftKey())||'null');if(!d||Date.now()-d.at>DRAFT_MS){localStorage.removeItem(draftKey());return}
+  for(const [k,v] of d.alloc)drafts.set(k,v);
+  for(const [k,v] of d.shifts)shiftStates.set(k,{...v,openTruck:null,refresh:true});
+  if(unsaved())recovered='Your unsaved work from '+fmt(d.at)+' was recovered. Review it and save.';
+ }catch{/* unreadable draft: start clean */}
+}
 const scopeKey=()=>data.date+'|'+data.base;
 const allocKey=s=>scopeKey()+'|'+s;
 const shiftStateKey=s=>scopeKey()+'|'+s;
 const baseObj=()=>data.bases.find(x=>x.id===data.base);
 const capital=s=>String(s||'').replace(/_/g,' ');
-function notify(text='',error=false){$('notice').textContent=text||'Control Tower operations · changes are saved to the independent database.';$('notice').classList.toggle('error',error)}
+function notify(text='',error=false){$('notice').textContent=text;$('notice').hidden=!text;$('notice').classList.toggle('error',error)}
+const operationalDate=()=>baseObj().has_shifts?currentShift().date:data.today;
 function defaultSlot(){const live=SLOTS.filter(s=>groupsFrom(data,data.date,data.base,s).length);return baseObj().has_shifts?(live.at(-1)||'day'):'day'}
 function defaultShift(){if(!baseObj().has_shifts)return 'Day';const n=currentShift();return data.date===n.date?n.shift:data.date<n.date?'3rd':'1st'}
 async function fetchWorkspace(date='',base='',discard=false){
@@ -27,41 +56,57 @@ async function fetchWorkspace(date='',base='',discard=false){
  const js=await res.json();if(id!==loadGeneration)return;
  if(!res.ok)throw Error(js.error||'Unable to load workspace.');
  if(!date&&js.bases.find(b=>b.id===js.base)?.has_shifts&&currentShift().date<js.date)return fetchWorkspace(currentShift().date,js.base);
- if(discard){drafts.clear();shiftStates.clear()}
+ if(!data&&!discard)recover();
+ if(discard){drafts.clear();shiftStates.clear();recovered='';keep()}
  for(const [key,d] of drafts)if(!d.editing)drafts.delete(key);
  for(const state of shiftStates.values())state.refresh=true;
- const changed=!data||data.base!==js.base||data.date!==js.date;data=js;
- if(changed){slot=defaultSlot();shift=defaultShift()}
+ const changed=!data||data.base!==js.base||data.date!==js.date;data=js;daily=null;yesterdayReport=null;
+ if(changed){slot=defaultSlot();shift=defaultShift();dailyView='live'}
  $('date').value=js.date;$('base').innerHTML=js.bases.map(b=>opt(b.id,b.name,js.base)).join('');
  if(!js.capabilities.anyDate){$('date').max=new Date(Date.parse(js.today+'T00:00:00Z')+86400000).toISOString().slice(0,10)}else $('date').removeAttribute('max');
- $('content').inert=false;$('gate').hidden=true;$('workspace').hidden=false;notify();render();
+ $('content').inert=false;$('gate').hidden=true;$('workspace').hidden=false;drawNav();$('viewer').textContent=js.viewer||'';notify(recovered);render();
+ if(js.mustChangePassword)await changePassword(true);
 }
 $('loginForm').addEventListener('submit',async e=>{
  e.preventDefault();const b=$('signIn');b.disabled=true;b.textContent='Signing in…';$('loginError').textContent='';
  try{await liveLogin($('identity').value,$('password').value);$('password').value='';await fetchWorkspace();$('identity').value='';}
- catch(err){$('password').value='';liveSession=null;$('loginError').textContent=err.message||'Unable to sign in.'}
+ catch(err){$('password').value='';liveForget();$('loginError').textContent=err.message||'Unable to sign in.'}
  finally{b.disabled=false;b.textContent='Sign in'}
 });
-function signout(){loadGeneration++;liveSession=null;liveCache.clear();data=null;drafts.clear();shiftStates.clear();$('content').innerHTML='';$('workspace').hidden=true;$('gate').hidden=false}
-$('signOut').addEventListener('click',()=>{
- if(!unsaved()||confirm('Discard unsaved changes and sign out?'))signout();
+function clearView(){loadGeneration++;data=null;drafts.clear();shiftStates.clear();paste=null;staffList=null;daily=null;yesterdayReport=null;dailyOpen='';snap=null;snapError='';snapAt=0;access=null;for(const k in views)delete views[k];mapState={};closeTruck();$('find').value='';$('found').hidden=true;$('content').innerHTML='';$('workspace').hidden=true;$('gate').hidden=false}
+function signout(){liveSignOut();clearView()}
+$('signOut').addEventListener('click',async()=>{
+ if(unsaved()){
+  const a=await ask({title:'You have unsaved work',ok:'Sign out',fields:[{id:'do',label:'Before signing out',type:'choice',value:'keep',options:[{value:'keep',label:'Keep it for my next sign-in',hint:'Stays on this device for 24 hours'},{value:'discard',label:'Discard it'}]}]});
+  if(!a)return;if(a.do==='discard'){drafts.clear();shiftStates.clear()}
+ }
+ keep();signout();
 });
-window.addEventListener('pagehide',signout);
+$('changePassword').addEventListener('click',()=>changePassword(false));
+async function changePassword(forced){
+ const a=await ask({title:forced?'Choose your own password':'Change password',message:forced?'You signed in with a temporary password. Choose a new one to continue.':'',ok:'Save password',cancel:forced?'Sign out':'Cancel',
+  fields:[{id:'a',label:'New password (at least 10 characters)',type:'password',autocomplete:'new-password',required:true},{id:'b',label:'Repeat the new password',type:'password',autocomplete:'new-password',required:true}],
+  check:v=>v.a.length<10?'Use at least 10 characters.':v.a!==v.b?'The two passwords differ.':''});
+ if(!a){if(forced)signout();return}
+ try{const token=await liveEnsureToken();await liveHttp('/auth/v1/user',{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({password:a.a})});await rpc('ct_password_changed',{});if(data)data.mustChangePassword=false;notify('Password changed.')}
+ catch{notify('The password was not changed. Use a longer or less common password and try again.',true);if(forced)return changePassword(true)}
+}
+window.addEventListener('pagehide',()=>{keep();clearView()});
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 function unsaved(){
  return [...drafts.values()].some(d=>d.editing)||[...shiftStates.values()].some(s=>Object.keys(s.edits).length||Object.keys(s.handoverEdits).length);
 }
-window.addEventListener('beforeunload',e=>{if(unsaved()){e.preventDefault();e.returnValue=''}});
+window.addEventListener('beforeunload',e=>{if(data&&unsaved()&&!keep()){e.preventDefault();e.returnValue=''}});
 function busy(value){
  saving=value;
  $('workspace').inert=value;
 }
-async function changeScope(){
+async function changeScope(discard){
  if(saving)return;
- if(unsaved()&&!confirm('Discard all unsaved allocations and truck reports and reload records?')){
-  $('date').value=data.date;$('base').value=data.base;return;
- }
- busy(true);notify('Loading authorized records…');try{await fetchWorkspace($('date').value,$('base').value,true)}catch(e){notify(e.message,true);if(data){$('date').value=data.date;$('base').value=data.base}}finally{busy(false)}}
-$('reload').addEventListener('click',changeScope);$('date').addEventListener('change',changeScope);$('base').addEventListener('change',changeScope);
+ if(discard&&unsaved()&&!await sure('Discard unsaved work?','All unsaved allocations and truck reports will be lost, then records reload.','Discard and reload',true))return;
+ // Changing the date or base keeps unsaved work; it is listed on the Today page.
+ busy(true);notify('Loading…');try{await fetchWorkspace($('date').value,$('base').value,discard)}catch(e){notify(e.message,true);if(data){$('date').value=data.date;$('base').value=data.base}}finally{busy(false)}}
+$('reload').addEventListener('click',()=>changeScope(true));$('date').addEventListener('change',()=>changeScope(false));$('base').addEventListener('change',()=>changeScope(false));
 async function rpc(name,args){
  const token=await liveEnsureToken();
  const res=await fetch(LIVE_CONFIG.url+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:LIVE_CONFIG.publishableKey,Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(args),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(45000)});
@@ -75,20 +120,26 @@ async function persistAllocation(st){
  const current=new Set(st.groups.map(j=>j.id).filter(Boolean));
  const jobs=st.groups.map(j=>({id:j.id||null,job_type_id:nil(j.job_type_id),client_id:nil(j.client_id),ethos_customer:nil(j.ethos_customer),ethos_consignee:nil(j.ethos_consignee),vessel:nil(j.vessel),cargo_type_id:nil(j.cargo_type_id),from_place_id:nil(j.from_place_id),to_place_id:nil(j.to_place_id),status_id:nil(j.status_id),note:nil(j.note),trucks:j.trucks.map(t=>({id:t.id||null,truck_id:t.truck_id,driver_id:nil(t.driver_id),trailer_id:nil(t.trailer_id),remarks:nil(t.remarks),status_id:nil(t.truck_status_id),file_choice:t.file||j.file}))}));
  for(const j of st.before||[])if(j.id&&!current.has(j.id))jobs.push({id:j.id,removed:true,trucks:[]});
- const payload={date:data.date,base_id:data.base,slot,jobs,confirm_moves:[],reasons:{},still_out:{}};
- for(let i=0;i<5;i++){
-  const r=await rpc('ct_save_allocation_plan_v2',{p:payload});if(r?.ok)return;
+ const payload={date:data.date,base_id:data.base,slot,seen:st.savedAt??(data.saves.find(x=>x.slot===slot)?.saved_at||null),jobs,confirm_moves:[],reasons:{},still_out:{}};
+ for(let i=0;i<6;i++){
+  const r=await rpc('ct_save_allocation',{p:payload});if(r?.ok)return;
+  if(r?.changed){
+   const pick=(await ask({title:'Someone else saved this allocation',message:(r.by||'Another person')+' saved it at '+fmt(r.at)+' ('+r.trucks+' trucks) while you were working on it. Which one is right?',ok:'Continue',cancel:'Decide later',fields:[{id:'v',label:'Keep',type:'choice',required:true,options:[{value:'theirs',label:'Their plan. My changes are dropped'},{value:'mine',label:'My plan. Save it over theirs'}]}]}))?.v;
+   if(!pick)throw Error('Not saved. Your changes are still here.');
+   if(pick==='theirs')return 'Their allocation was kept.';
+   payload.seen=r.seen;continue;
+  }
   let handled=false;
-  for(const x of r.still_out||[]){const answer=prompt(x.plate+' still out since '+x.date+' ('+x.step_label+'). Type yard if confirmed back in yard, or move to carry it to this job.');
-   if(!['yard','move'].includes(answer))throw Error('Save cancelled; resolve the previous job first.');payload.still_out[x.line_id]=answer;handled=true;}
+  for(const x of r.still_out||[]){const answer=(await ask({title:x.plate+' is still out',message:'Since '+x.date+' ('+x.step_label+').',ok:'Continue',cancel:'Stop saving',fields:[{id:'v',label:'What happened?',type:'choice',required:true,options:[{value:'yard',label:'It is back in the yard'},{value:'move',label:'Carry it to this job'}]}]}))?.v;
+   if(!answer)throw Error('Save cancelled; resolve the previous job first.');payload.still_out[x.line_id]=answer;handled=true;}
   for(const x of r.errors||[]){
    if(x.code==='still_out')continue;
-   if(x.can_move&&x.truck_id){if(!confirm(x.message+' Confirm this reassignment?'))throw Error('Save cancelled.');payload.confirm_moves.push(x.truck_id);handled=true;continue}
+   if(x.can_move&&x.truck_id){if(!await sure('Move this truck?',x.message,'Move truck'))throw Error('Save cancelled.');payload.confirm_moves.push(x.truck_id);handled=true;continue}
    if(['reason_required','reason_invalid','note_required'].includes(x.code)&&x.key){
     if(payload.reasons[x.key])continue;
-    const reason=prompt(x.message+' Select one: breakdown, driver_absent, client_changed, moved, wrong_entry, other');
-    if(!['breakdown','driver_absent','client_changed','moved','wrong_entry','other'].includes(reason))throw Error('Save cancelled; a valid reason is required.');
-    const note=reason==='other'?prompt('Enter explanation:'):null;if(reason==='other'&&!note?.trim())throw Error('Save cancelled; explanation required.');
+    const got=await ask({title:'Why did this change?',message:x.message,ok:'Continue',cancel:'Stop saving',fields:[{id:'reason',label:'Reason',type:'choice',required:true,options:['breakdown','driver_absent','client_changed','moved','wrong_entry','other'].map(v=>({value:v,label:capital(v).replace(/^./,c=>c.toUpperCase())}))},{id:'note',label:'Explanation (needed for Other)'}],check:v=>v.reason==='other'&&!v.note.trim()?'Enter the explanation.':''});
+    if(!got)throw Error('Save cancelled; a valid reason is required.');
+    const reason=got.reason,note=got.note.trim()||null;
     payload.reasons[x.key]={reason,note};handled=true;continue;}
    throw Error(msg(r));
   }
@@ -96,28 +147,39 @@ async function persistAllocation(st){
  }
  throw Error('Validation requires further review; no save confirmed.');
 }
-async function persistTrip(id,rows,state){
+// What this page knows about a truck's report. A save is refused when someone else saved the truck after that.
+const seenOf=id=>({at:data.handover?.current?.find(h=>h.shift===shift&&h.truck_id===id)?.reported_at||null,lines:Object.fromEntries(data.trips.filter(t=>t.shift===shift&&t.truck_id===id).map(t=>[t.id,t.updated_at]))});
+async function persistTrip(id,rows,state,confirmRepeats=true){
  const original=new Set((state.records[id]||[]).map(x=>x.key));
  const h=state.handoverEdits[id]||state.handover[id]||{};
- const p={date:data.date,base_id:data.base,shift,truck_id:id,handover_state:h.state||null,handover_remarks:h.remarks||null,confirm_containers:[],lines:rows.map(normalizeTrip).map(r=>({id:original.has(r.key)?r.key:null,trips:r.trips,units:r.units,unit_type:nil(r.unit_type),container_no:nil(r.container_no),dn_or_gate_pass:nil(r.dn_or_gate_pass),weight_t:r.weight_t,remarks:nil(r.remarks),nil_reason:r.mode==='nil'?r.nil_reason:null,on_road:r.mode==='road',activity_kind:r.mode==='worked'?r.activity_kind||'primary':'primary',activity_ethos_customer:nil(r.activity_ethos_customer),activity_ethos_consignee:nil(r.activity_ethos_consignee),activity_job_file:nil(r.activity_job_file),activity_route:nil(r.activity_route)}))};
- for(let i=0;i<4;i++){const r=await rpc('ct_save_trip_lines_v3',{p});if(r?.ok)return;let handled=false;for(const e of r?.errors||[]){if(e.can_confirm&&e.container){if(!confirm(e.message+' Confirm repeated container?'))throw Error('Save cancelled.');p.confirm_containers.push(e.container);handled=true}else throw Error(msg(r));}if(!handled)throw Error(msg(r));}
+ const p={date:data.date,base_id:data.base,shift,truck_id:id,handover_state:h.state||null,handover_remarks:h.remarks||null,confirm_containers:[],seen:state.seen?.[id]||seenOf(id),lines:rows.map(normalizeTrip).map(r=>({id:original.has(r.key)?r.key:null,trips:r.trips,units:r.units,unit_type:nil(r.unit_type),container_no:nil(r.container_no),dn_or_gate_pass:nil(r.dn_or_gate_pass),weight_t:r.weight_t,remarks:nil(r.remarks),nil_reason:r.mode==='nil'?r.nil_reason:null,on_road:r.mode==='road',activity_kind:r.mode==='worked'?r.activity_kind||'primary':'primary',activity_ethos_customer:nil(r.activity_ethos_customer),activity_ethos_consignee:nil(r.activity_ethos_consignee),activity_job_file:nil(r.activity_job_file),activity_route:nil(r.activity_route)}))};
+ for(let i=0;i<4;i++){const r=await rpc('ct_save_truck_report',{p});if(r?.ok)return;let handled=false;
+  if(r?.changed&&confirmRepeats){
+   const theirs=[r.state&&HANDOVER_STATES[r.state],Number(r.trips)+' trip(s)',Number(r.on_road)?r.on_road+' on the road':''].filter(Boolean).join(', ');
+   const pick=(await ask({title:'Someone else saved this truck',message:(r.by||'Another person')+' saved '+name(data.trucks,id,'plate')+' at '+fmt(r.at)+' ('+theirs+') while you were working on it. Which one is right?',ok:'Continue',cancel:'Decide later',fields:[{id:'v',label:'Keep',type:'choice',required:true,options:[{value:'theirs',label:'Their report. Mine is dropped'},{value:'mine',label:'My report. Theirs is replaced'}]}]}))?.v;
+   if(!pick)throw Error('Not saved. Your entry is still here.');
+   if(pick==='theirs')return 'Their report was kept.';
+   p.seen=r.seen;for(const l of p.lines)if(l.id&&!r.seen.lines[l.id])l.id=null;continue;
+  }
+  for(const e of r?.errors||[]){if(e.can_confirm&&e.container&&confirmRepeats){if(!await sure('Repeated container',e.message,'Count it again'))throw Error('Save cancelled.');p.confirm_containers.push(e.container);handled=true}else throw Error(msg(r));}if(!handled)throw Error(msg(r));}
  throw Error('Save requires additional validation.');
 }
 async function writeAction(button,fn,success){
  if(saving)return;busy(true);button.disabled=true;notify('Saving to the Control Tower database…');
- try{await fn();
+ try{const said=await fn();if(typeof said==='string')success=said;
  if(button.dataset.action==='save-allocation')drafts.delete(allocKey(slot));
  if(button.dataset.action==='save-trip'){
   const state=shiftState(),id=button.dataset.truck||button.dataset.triptruck;
-  delete state.edits[id];delete state.handoverEdits[id];
+  delete state.edits[id];delete state.handoverEdits[id];delete state.seen[id];
   state.extras=state.extras.filter(k=>k!==id);
  }
+ keep();
  try{await fetchWorkspace(data.date,data.base);notify(success+(unsaved()?' Other edits are still unsaved.':''));}catch(e){$('content').inert=true;notify('Saved. Reload records before making more changes.',true)}}
  catch(e){notify(e.message||'Save was not confirmed.',true)}finally{busy(false);button.disabled=false;}
 }
 function allocation(){
  let d=drafts.get(allocKey(slot));
- if(!d){d={groups:groupsFrom(data,data.date,data.base,slot),editing:false,saved:data.saves.some(x=>x.slot===slot)};drafts.set(allocKey(slot),d)}
+ if(!d){d={groups:groupsFrom(data,data.date,data.base,slot),editing:false,saved:data.saves.some(x=>x.slot===slot),savedAt:data.saves.find(x=>x.slot===slot)?.saved_at||''};drafts.set(allocKey(slot),d)}
  return d;
 }
 function savedGroups(){
@@ -134,7 +196,7 @@ function partyField(j,key,label,entries,edit){
  const value=j[key]||'',items=entries||[];
  const fallback=value&&!items.some(x=>x.id===value)?opt(value,key==='ethos_customer'?j.ethos_customer_name||value:consigneeName(j),value):'';
  const historic=!value&&key==='ethos_customer'&&j.id&&j.client_id&&!j.ethos_consignee?'Previous local client: '+name(data.clients,j.client_id):'Select '+(key==='ethos_customer'?'Ethos client':'consignee')+' (optional)';
- return '<label>'+label+'<select data-job="'+esc(j.key)+'" data-jfield="'+key+'" '+(!edit?'disabled':'')+'>'+opt('',historic,value)+fallback+items.map(c=>opt(c.id,c.label||c.name,value)).join('')+'</select></label>';
+ return '<label>'+label+'<select data-search="'+label+'" data-job="'+esc(j.key)+'" data-jfield="'+key+'" '+(!edit?'disabled':'')+'>'+opt('',historic,value)+fallback+items.map(c=>opt(c.id,c.label||c.name,value)).join('')+'</select></label>';
 }
 function fileOptions(j,current,line=null){
  const f=filesFor(j);let out=opt('','Choose job file…',current)+opt(NO_FILE,'No job file created',current)+opt(PENDING_FILE,'Pending confirmation',current);
@@ -143,10 +205,10 @@ function fileOptions(j,current,line=null){
  return out;
 }
 function field(j,k,l,items,placeholder='Choose…',label='name',disabled=false){
- return '<label>'+l+select('data-job="'+esc(j.key)+'" data-jfield="'+k+'" '+(disabled?'disabled':''),items,j[k],placeholder,label)+'</label>';
+ return '<label>'+l+select((['from_place_id','to_place_id'].includes(k)?'data-search="'+l+'" ':'')+'data-job="'+esc(j.key)+'" data-jfield="'+k+'" '+(disabled?'disabled':''),items,j[k],placeholder,label)+'</label>';
 }
 function getRow(j,t,k,items,label,disabled){
- return select('aria-label="'+label+'" data-job="'+esc(j.key)+'" data-row="'+esc(t.key)+'" data-rfield="'+k+'" '+(disabled?'disabled':''),items,t[k],'Not selected',label==='Truck'||label==='Trailer'?'plate':label==='Driver'?'full_name':'name');
+ return select((label==='Status'?'':'data-search="'+label+'" ')+'aria-label="'+label+'" data-job="'+esc(j.key)+'" data-row="'+esc(t.key)+'" data-rfield="'+k+'" '+(disabled?'disabled':''),items,t[k],'Not selected',label==='Truck'||label==='Trailer'?'plate':label==='Driver'?'full_name':'name');
 }
 function jobCard(j,idx,edit){
  const files=filesFor(j),has=data.jobFilesAuthorized;
@@ -154,24 +216,25 @@ function jobCard(j,idx,edit){
  const lines=j.trucks.map(t=>{
  const truck=data.trucks.find(x=>x.id===t.truck_id),pos=data.locations.find(x=>x.truck_id===t.truck_id),daily=data.daily.find(x=>x.truck_id===t.truck_id);
  const rowAttr='data-job="'+esc(j.key)+'" data-row="'+esc(t.key)+'"';
- return '<tr><td>'+getRow(j,t,'truck_id',data.trucks,'Truck',!edit)+(truck?'<div style="margin-top:5px">'+(truck.wialon_unit_id?badge('GPS linked','good'):badge('No GPS link','warn'))+' <small>'+esc(daily?daily.km+' km':'')+'</small></div>':'')+(pos?'<small>'+esc(pos.place||'Location unknown')+' · '+esc(fmt(pos.at))+'</small>':'')+'</td><td>'+getRow(j,t,'driver_id',data.drivers,'Driver',!edit)+'</td><td>'+getRow(j,t,'trailer_id',data.trailers,'Trailer',!edit)+'</td><td>'+getRow(j,t,'truck_status_id',data.statuses.filter(s=>!s.system_only),'Status',!edit)+'</td><td><select aria-label="Truck job file" '+rowAttr+' data-rfield="file" '+(!edit?'disabled':'')+'>'+fileOptions(j,t.file,t)+'</select></td><td><input aria-label="Truck remarks" '+rowAttr+' data-rfield="remarks" value="'+esc(t.remarks||'')+'" '+(!edit?'disabled':'')+'></td><td>'+(edit?action('remove-line','Remove','danger',false,rowAttr):'')+'</td></tr>'
+ return '<tr><td>'+getRow(j,t,'truck_id',data.trucks,'Truck',!edit)+(truck?'<div style="margin-top:5px">'+(truck.wialon_unit_id?badge('GPS linked','good'):badge('No GPS link','warn'))+' <small>'+esc(daily?daily.km+' km':'')+'</small></div>':'')+(pos?'<small>'+esc(pos.place||'Location unknown')+' · '+esc(fmt(pos.at))+'</small>':'')+'</td><td>'+getRow(j,t,'driver_id',data.drivers,'Driver',!edit)+'</td><td>'+getRow(j,t,'trailer_id',data.trailers,'Trailer',!edit)+'</td><td>'+getRow(j,t,'truck_status_id',data.statuses.filter(s=>!s.system_only),'Status',!edit)+'</td><td><select data-search="Job file" aria-label="Truck job file" '+rowAttr+' data-rfield="file" '+(!edit?'disabled':'')+'>'+fileOptions(j,t.file,t)+'</select></td><td><input aria-label="Truck remarks" '+rowAttr+' data-rfield="remarks" value="'+esc(t.remarks||'')+'" '+(!edit?'disabled':'')+'></td><td>'+(edit?action('remove-line','Remove','danger',false,rowAttr):'')+'</td></tr>'
  }).join('');
- return '<article class="job"><div class="jobhead"><h2>Job '+(idx+1)+' · '+esc(jobPartyName(j)!=='—'?jobPartyName(j):j.job_type_id?name(data.types,j.job_type_id):'New job')+'</h2><div>'+(edit?action('remove-job','Remove job','danger',false,'data-job="'+esc(j.key)+'"'):'')+'</div></div><div class="jobbody"><div class="fields">'+field(j,'job_type_id','Job type',data.types,'Choose job type','name',!edit)+partyField(j,'ethos_customer','Client (Ethos)',data.customers,edit)+partyField(j,'ethos_consignee','Consignee (Ethos)',data.consignees,edit)+field(j,'status_id','Job status',data.statuses.filter(s=>!s.system_only),'Select status','name',!edit)+field(j,'from_place_id','From',data.places,'Select origin','name',!edit)+field(j,'to_place_id','To',data.places,'Select destination','name',!edit)+field(j,'cargo_type_id','Cargo',data.cargo,'Select cargo','name',!edit)+'<label>Vessel / reference<input data-job="'+esc(j.key)+'" data-jfield="vessel" value="'+esc(j.vessel||'')+'" '+(!edit?'disabled':'')+'></label><label class="wide">Job note<input data-job="'+esc(j.key)+'" data-jfield="note" value="'+esc(j.note||'')+'" '+(!edit?'disabled':'')+'></label></div><div class="jobfile"><label>Ethos job file for selected client / consignee<select data-job="'+esc(j.key)+'" data-jfield="file" '+(!edit?'disabled':'')+'>'+fileOptions(j,j.file)+'</select></label>'+(edit?action('apply-file','Apply to all trucks','',!j.file,'data-job="'+esc(j.key)+'"'):'')+'<small>'+esc(!has?'This account has no authorized job-file access.':!j.ethos_customer&&!j.ethos_consignee?'Select a client or consignee to see matching open Ethos files.':files.length+' matching open Ethos job files'+(j.ethos_customer&&j.ethos_consignee?' (matching both selections)':'')+'. Select No job file created if appropriate.')+'</small></div><div class="tablewrap"><table>'+cols+'<tbody>'+lines+'</tbody></table></div>'+(edit?'<div class="actions">'+action('add-line','+ Add truck','',false,'data-job="'+esc(j.key)+'"')+'</div>':'')+'</div></article>';
+ return '<article class="job"><div class="jobhead"><h2>Job '+(idx+1)+' · '+esc(jobPartyName(j)!=='—'?jobPartyName(j):j.job_type_id?name(data.types,j.job_type_id):'New job')+'</h2><div>'+(edit?action('remove-job','Remove job','danger',false,'data-job="'+esc(j.key)+'"'):'')+'</div></div><div class="jobbody"><div class="fields">'+field(j,'job_type_id','Job type',data.types,'Choose job type','name',!edit)+partyField(j,'ethos_customer','Client (Ethos)',data.customers,edit)+partyField(j,'ethos_consignee','Consignee (Ethos)',data.consignees,edit)+field(j,'status_id','Job status',data.statuses.filter(s=>!s.system_only),'Select status','name',!edit)+field(j,'from_place_id','From',data.places,'Select origin','name',!edit)+field(j,'to_place_id','To',data.places,'Select destination','name',!edit)+field(j,'cargo_type_id','Cargo',data.cargo,'Select cargo','name',!edit)+'<label>Vessel / reference<input data-job="'+esc(j.key)+'" data-jfield="vessel" value="'+esc(j.vessel||'')+'" '+(!edit?'disabled':'')+'></label><label class="wide">Job note<input data-job="'+esc(j.key)+'" data-jfield="note" value="'+esc(j.note||'')+'" '+(!edit?'disabled':'')+'></label></div><div class="jobfile"><label>Ethos job file for selected client / consignee<select data-search="Job file" data-job="'+esc(j.key)+'" data-jfield="file" '+(!edit?'disabled':'')+'>'+fileOptions(j,j.file)+'</select></label>'+(edit?action('apply-file','Apply to all trucks','',!j.file,'data-job="'+esc(j.key)+'"'):'')+'<small>'+esc(!has?'Your account cannot see job files.':!j.ethos_customer&&!j.ethos_consignee?'Select a client or consignee to see matching open Ethos files.':files.length+' matching open Ethos job files'+(j.ethos_customer&&j.ethos_consignee?' (matching both selections)':'')+'. Select No job file created if appropriate.')+'</small></div><div class="tablewrap"><table>'+cols+'<tbody>'+lines+'</tbody></table></div>'+(edit?'<div class="actions">'+action('add-line','+ Add truck','',false,'data-job="'+esc(j.key)+'"')+action('add-many','+ Add several trucks','',false,'data-job="'+esc(j.key)+'"')+'</div>':'')+'</div></article>';
 }
 function allocationScreen(){
  const d=allocation(),edit=d.editing&&data.capabilities.allocate,save=data.saves.find(x=>x.slot===slot);
  const truckCount=d.groups.reduce((n,j)=>n+j.trucks.filter(t=>t.truck_id).length,0);
- return '<div class="toolbar"><div>'+((baseObj().has_shifts?SLOTS:['day']).map(s=>action('slot',slotName(s),s===slot?'primary':'',false,'data-value="'+s+'"')).join(''))+'</div><div>'+(data.capabilities.allocate?(edit?action('save-allocation','Save allocation','primary')+action('discard-allocation','Discard edits','danger'):action('edit-allocation',d.saved?'Amend allocation':'Create allocation','primary')):badge('View only'))+action('report-allocation','Allocation report')+'</div></div><div class="metrics"><div class="metric"><small>Allocation jobs</small><strong>'+d.groups.length+'</strong></div><div class="metric"><small>Trucks allocated</small><strong>'+truckCount+'</strong></div><div class="metric"><small>Report status</small><strong style="font-size:1rem">'+esc(d.saved?'Saved':save?'Saved':'Not saved')+'</strong><small>'+esc(save?fmt(save.saved_at)+' · '+(save.saved_by_name||''):'')+'</small></div></div>'+(edit?'<div class="toolbar"><div>'+action('copy-previous','Copy previous day')+action('add-job','+ Add new job','primary')+'</div><small>Truck selection defaults to usual driver and trailer. Reassignments are checked before saving.</small></div>':'')+(d.groups.length?d.groups.map((j,i)=>jobCard(j,i,edit)).join(''):'<div class="empty">No jobs in this allocation. '+(data.capabilities.allocate?'Create an allocation to create a draft.':'No authorized allocations to view.')+'</div>')+(edit?'<div class="actions">'+action('add-job','+ Add job')+action('save-allocation','Save allocation','primary')+'</div>':'');
+ const stale=edit&&(save?.saved_at||'')!==(d.savedAt||'');
+ return (stale?'<div class="notice error">Someone else saved this allocation after you started. Discard your edits to see their version, or check carefully before saving.</div>':'')+'<div class="toolbar"><div>'+((baseObj().has_shifts?SLOTS:['day']).map(s=>action('slot',slotName(s),s===slot?'primary':'',false,'data-value="'+s+'"')).join(''))+'</div><div>'+(data.capabilities.allocate?(edit?action('save-allocation','Save allocation','primary')+action('discard-allocation','Discard edits','danger'):action('edit-allocation',d.saved?'Amend allocation':'Create allocation','primary')):badge('View only'))+action('report-allocation','Allocation report')+'</div></div><div class="metrics"><div class="metric"><small>Allocation jobs</small><strong>'+d.groups.length+'</strong></div><div class="metric"><small>Trucks allocated</small><strong>'+truckCount+'</strong></div><div class="metric"><small>Report status</small><strong style="font-size:1rem">'+esc(d.saved?'Saved':save?'Saved':'Not saved')+'</strong><small>'+esc(save?fmt(save.saved_at)+' · '+(save.saved_by_name||''):'')+'</small></div></div>'+(edit?'<div class="toolbar"><div>'+action('copy-previous','Copy previous day')+action('add-job','+ Add new job','primary')+'</div><small>Truck selection defaults to usual driver and trailer. Reassignments are checked before saving.</small></div>':'')+(d.groups.length?d.groups.map((j,i)=>jobCard(j,i,edit)).join(''):'<div class="empty">No jobs in this allocation. '+(data.capabilities.allocate?'Create an allocation to create a draft.':'There is no allocation to view.')+'</div>')+(edit?'<div class="actions">'+action('add-job','+ Add job')+action('save-allocation','Save allocation','primary')+'</div>':'');
 }
 function shiftState(){
  const prior=shiftStates.get(shiftStateKey(shift));if(prior&&!prior.refresh)return prior;
  let s;
  const live=data.shifts.find(x=>x.shift===shift),records={},handover=Object.fromEntries((data.handover?.current||[]).filter(x=>x.shift===shift).map(h=>[h.truck_id,h]));
  for(const t of data.trips.filter(x=>x.shift===shift))(records[t.truck_id]??=[]).push(existingTrip(t));
- s={records,handover,handoverEdits:{},edits:{},extras:[],closed:!!live?.closed_at,liveClosed:!!live?.closed_at,closedBy:live?.closed_by_name||'',isTestClosed:false,openTruck:null};
+ s={records,handover,handoverEdits:{},edits:{},seen:{},extras:[],closed:!!live?.closed_at,liveClosed:!!live?.closed_at,closedBy:live?.closed_by_name||'',isTestClosed:false,openTruck:null};
  if(prior){
-  const {edits,handoverEdits,extras,openTruck}=prior;
-  Object.assign(s,{edits,handoverEdits,extras,openTruck});
+  const {edits,handoverEdits,extras,openTruck,seen={}}=prior;
+  Object.assign(s,{edits,handoverEdits,extras,openTruck,seen});
  }
  shiftStates.set(shiftStateKey(shift),s);return s;
 }
@@ -188,20 +251,20 @@ function tripEditor(id,row,editable){
  const attr=k=>a+' data-tripfield="'+k+'" '+(!editable?'disabled':'');
  const input=(k,l,type='text')=>'<label>'+l+'<input type="'+type+'" '+attr(k)+' '+(type==='number'?'min="0" step="any"':'')+' value="'+esc(row[k]??'')+'"></label>';
  const mode='<label>Result<select '+attr('mode')+'>'+['worked','nil','road'].map(x=>opt(x,{worked:'Trips completed',nil:'NIL – did not work',road:'Still on the road'}[x],row.mode)).join('')+'</select></label>';
- if(row.mode==='nil')return '<div class="triprow">'+mode+'<label>NIL reason<select '+attr('nil_reason')+'>'+opt('','Choose reason',row.nil_reason)+['breakdown','no_cargo','waiting','loading','offloading','waiting_fuel','driver_absent','other'].map(x=>opt(x,capital(x),row.nil_reason)).join('')+'</select></label>'+input('remarks','Explanation')+(editable?action('remove-trip','Remove','danger',false,a):'')+'</div>';
+ if(row.mode==='nil')return '<div class="triprow">'+mode+'<label>NIL reason<select '+attr('nil_reason')+'>'+opt('','Choose reason',row.nil_reason)+NIL_REASONS.map(x=>opt(x,capital(x),row.nil_reason)).join('')+'</select></label>'+input('remarks','Explanation')+(editable?action('remove-trip','Remove','danger',false,a):'')+'</div>';
  const activity='<label>Work type<select '+attr('activity_kind')+'>'+opt('primary','Primary allocation',row.activity_kind)+opt('secondary','Secondary / local shunting',row.activity_kind)+'</select></label>';
- const choices=(field,list,label)=>'<label>'+label+'<select '+attr(field)+'>'+opt('','Choose…',row[field])+((row[field]&&!list.some(x=>x.id===row[field]))?opt(row[field],row[field],row[field]):'')+list.map(x=>opt(x.id,x.label||x.name,row[field])).join('')+'</select></label>';
+ const choices=(field,list,label)=>'<label>'+label+'<select data-search="'+label+'" '+attr(field)+'>'+opt('','Choose…',row[field])+((row[field]&&!list.some(x=>x.id===row[field]))?opt(row[field],row[field],row[field]):'')+list.map(x=>opt(x.id,x.label||x.name,row[field])).join('')+'</select></label>';
  let secondary='';
  if(row.mode==='worked'&&row.activity_kind==='secondary'){
   const files=matchingFiles({ethos_customer:row.activity_ethos_customer,ethos_consignee:row.activity_ethos_consignee},data.files);
   const f=row.activity_job_file;const options=opt('','Choose matching file…',f)+opt(NO_FILE,'No job file created',f)+opt(PENDING_FILE,'Pending confirmation',f)+(f&&![NO_FILE,PENDING_FILE].includes(f)&&!files.some(x=>x.name===f)?opt(f,'Existing file · '+f,f):'')+files.map(x=>opt(x.name,x.name+(x.customerName?' · '+x.customerName:'')+(x.consignee?' → '+x.consignee:''),f)).join('');
-  secondary=choices('activity_ethos_customer',data.customers||[],'Secondary client (Ethos)')+choices('activity_ethos_consignee',data.consignees||[],'Secondary consignee')+'<label>Secondary job file<select '+attr('activity_job_file')+'>'+options+'</select></label>'+input('activity_route','Local route / work description');
+  secondary=choices('activity_ethos_customer',data.customers||[],'Secondary client (Ethos)')+choices('activity_ethos_consignee',data.consignees||[],'Secondary consignee')+'<label>Secondary job file<select data-search="Job file" '+attr('activity_job_file')+'>'+options+'</select></label>'+input('activity_route','Local route / work description');
  }
  return '<div class="triprow">'+mode+(row.mode==='worked'?activity+secondary:'')+'<label>Unit type<select '+attr('unit_type')+'>'+opt('','Choose unit type',row.unit_type)+['containers','coils','bags'].map(x=>opt(x,capital(x),row.unit_type)).join('')+'</select></label>'+input('trips','Trips / loads','number')+input('units','Units','number')+input('container_no','Container no.')+input('dn_or_gate_pass','DN / gate pass')+input('weight_t','Weight (tonnes)','number')+input('remarks','Remarks')+(editable?action('remove-trip','Remove line','danger',false,a):'')+'</div>';
 }
 function shiftScreen(){
  if(data.date>data.today)return '<div class="empty">Shift reporting cannot be performed for a future date.</div>';
- const ctx=shiftContext(),{all,state,carry,handoverCarry}=ctx,usesHandover=baseObj().has_shifts,start=usesHandover?Date.parse(data.date+'T'+{'1st':'06:00','2nd':'15:30','3rd':'23:00'}[shift]+':00+03:00'):0,editable=data.capabilities.enter&&!state.closed&&Date.now()>=start;
+ const ctx=shiftContext(),{all,state,carry,handoverCarry}=ctx,usesHandover=baseObj().has_shifts,start=usesHandover?Date.parse(data.date+'T'+{'1st':'06:00','2nd':'15:30','3rd':'23:00'}[shift]+':00+03:00'):0,end=usesHandover?shiftEnd(data.date,shift):0,editable=data.capabilities.enter&&!state.closed&&Date.now()>=start;
  const expected=ctx.rows.length,done=ctx.rows.filter(t=>usesHandover?state.handover[t.truck_id]:state.records[t.truck_id]?.length||carry.some(l=>l.truck_id===t.truck_id)).length;
  const stats=counts(Object.values(state.records).flat());
  const cards=all.map(t=>{
@@ -211,71 +274,429 @@ function shiftScreen(){
  const complete=usesHandover?!!state.handover[id]:!!saved.length||onRoad.length>0;
  const handover=usesHandover?'<div class="handover">'+(previous?'<div class="notice">Carried over · '+esc(HANDOVER_STATES[previous.state])+' · '+esc(previous.date)+' '+esc(previous.shift)+' shift · '+esc(previous.remarks||'')+'</div>':'')+'<div class="fields"><label>Truck status at handover<select data-htruck="'+esc(id)+'" data-hfield="state" '+(!editable?'disabled':'')+'>'+opt('','Choose closing status…',h.state)+Object.entries(HANDOVER_STATES).map(([k,v])=>opt(k,v,h.state)).join('')+'</select></label><label>Handover notes / next action<input data-htruck="'+esc(id)+'" data-hfield="remarks" value="'+esc(h.remarks||'')+'" '+(!editable?'disabled':'')+'></label></div></div>':'';
 
- return '<details class="shifttruck" data-truck="'+esc(id)+'" '+(state.openTruck===id?'open':'')+'><summary><span>'+esc(reg)+' '+(t.job?badge(jobPartyName(t.job)):badge('Not on allocation','warn'))+'<small>'+esc(t.job?name(data.places,t.job.from_place_id)+' → '+name(data.places,t.job.to_place_id):'')+'</small></span>'+badge(complete?(usesHandover?HANDOVER_STATES[state.handover[id].state]:(onRoad.length?'On road / reported':'Reported')):previous?'Carried · '+HANDOVER_STATES[previous.state]:'Missing',complete?'good':'warn')+'</summary>'+handover+onRoad.map(l=>'<div class="notice">On road since '+esc(l.started_date)+' '+esc(slotName(l.started_shift))+' · '+esc(l.trips??'—')+' trip(s) '+(editable&&!l.arrived_at?action('sim-arrival','Mark arrived','',false,'data-truck="'+esc(id)+'" data-road="'+esc(l.id)+'"'):'')+'</div>').join('')+(current.length?current.map(r=>tripEditor(id,r,editable)).join(''):'<small>No reported trips. '+(editable?'Add completed work, or save the truck status without trips.':'')+'</small>')+(editable?'<div class="actions">'+action('add-trip','+ Work / NIL line','',false,'data-truck="'+esc(id)+'" data-unit="'+esc(unit)+'"')+action('save-trip','Save truck report','primary',false,'data-truck="'+esc(id)+'"')+'</div>':'')+'</details>'
+ return '<details class="shifttruck" data-truck="'+esc(id)+'" '+(state.openTruck===id?'open':'')+'><summary><span>'+esc(reg)+' '+(t.job?badge(jobPartyName(t.job)):badge('Not on allocation','warn'))+(openSide().some(w=>w.truck_id===id)?' '+badge('Secondary work open','warn'):'')+'<small>'+esc(t.job?name(data.places,t.job.from_place_id)+' → '+name(data.places,t.job.to_place_id):'')+'</small></span>'+badge(complete?(usesHandover?HANDOVER_STATES[state.handover[id].state]:(onRoad.length?'On road / reported':'Reported')):previous?'Carried · '+HANDOVER_STATES[previous.state]:'Missing',complete?'good':'warn')+'</summary>'+handover+sidePanel(id,editable)+onRoad.map(l=>'<div class="notice">On road since '+esc(l.started_date)+' '+esc(slotName(l.started_shift))+' · '+esc(l.trips??'—')+' trip(s) '+(editable&&!l.arrived_at?action('sim-arrival','Mark arrived','',false,'data-truck="'+esc(id)+'" data-road="'+esc(l.id)+'"'):'')+'</div>').join('')+(current.length?current.map(r=>tripEditor(id,r,editable)).join(''):'<small>No reported trips. '+(editable?'Add completed work, or save the truck status without trips.':'')+'</small>')+(editable?'<div class="actions">'+action('add-trip','+ Work / NIL line','',false,'data-truck="'+esc(id)+'" data-unit="'+esc(unit)+'"')+action('save-trip','Save truck report','primary',false,'data-truck="'+esc(id)+'"')+'</div>':'')+'</details>'
  }).join('');
- return '<div class="toolbar"><div>'+((baseObj().has_shifts?SHIFTS:['Day']).map(s=>action('shift',slotName(s),s===shift?'primary':'',false,'data-value="'+s+'"')).join(''))+'</div><div>'+action('report-shift','View shift report')+(state.closed?(data.capabilities.reopen?action('reopen-shift','Reopen shift','danger'):''):action('close-shift','Close shift','primary',!data.capabilities.close||Date.now()<start))+'</div></div><div class="notice">Working from '+esc(slotName(ctx.slot))+' allocation '+(baseObj().has_shifts?'· All assigned trucks and unresolved handovers':'· All allocated trucks')+'. '+(shift==='3rd'?'Overnight report belongs to the date the shift started. ':'')+(Date.now()<start?'This shift has not started yet. ':'')+(state.closed?'Report locked ('+(state.isTestClosed?'closed':'closed')+').':'')+'</div><div class="metrics"><div class="metric"><small>Reported allocation trucks</small><strong>'+done+' / '+expected+'</strong><div class="progress"><div style="width:'+100*done/Math.max(1,expected)+'%"></div></div></div><div class="metric"><small>Completed trips</small><strong>'+stats.trips+'</strong></div><div class="metric"><small>Still on road</small><strong>'+stats.road+'</strong></div><div class="metric"><small>NIL reports</small><strong>'+stats.nil+'</strong></div></div>'+(cards||'<div class="empty">No eligible allocation or reports in this shift.</div>')+(editable?'<div class="toolbar"><div><label>Add other truck'+select('id="otherTruck"',data.trucks.filter(t=>!all.some(x=>x.truck_id===t.id)),'','Select truck','plate')+'</label>'+action('other-truck','Add other truck')+'</div></div>':'');
+ if(paste)return pasteScreen(editable);
+ return '<div class="toolbar"><div>'+((baseObj().has_shifts?SHIFTS:['Day']).map(s=>action('shift',slotName(s),s===shift?'primary':'',false,'data-value="'+s+'"')).join(''))+'</div><div>'+(editable?action('paste-open','Paste WhatsApp report'):'')+action('report-shift','View shift report')+(state.closed?(data.capabilities.reopen?action('reopen-shift','Reopen shift','danger'):''):action('close-shift','Close shift','primary',!data.capabilities.close||Date.now()<end))+'</div></div><div class="notice">Working from '+esc(slotName(ctx.slot))+' allocation '+(baseObj().has_shifts?'· All assigned trucks and unresolved handovers':'· All allocated trucks')+'. '+(shift==='3rd'?'Overnight report belongs to the date the shift started. ':'')+(Date.now()<start?'This shift has not started yet. ':Date.now()<end&&!state.closed?'You can close this shift after '+new Date(end+10800000).toISOString().slice(11,16)+'. ':'')+(state.closed?'Report locked ('+(state.isTestClosed?'closed':'closed')+').':'')+'</div>'+receiptPanel(shift,editable)+'<div class="metrics"><div class="metric"><small>Reported allocation trucks</small><strong>'+done+' / '+expected+'</strong><div class="progress"><div style="width:'+100*done/Math.max(1,expected)+'%"></div></div></div><div class="metric"><small>Completed trips</small><strong>'+stats.trips+'</strong><small>'+(stats.containers?stats.containers+' containers':'')+'</small></div><div class="metric"><small>Still on road</small><strong>'+stats.road+'</strong></div><div class="metric"><small>NIL reports</small><strong>'+stats.nil+'</strong></div></div>'+(cards||'<div class="empty">No eligible allocation or reports in this shift.</div>')+(editable?'<div class="toolbar"><div><label>Add other truck'+select('id="otherTruck" data-search="Truck"',data.trucks.filter(t=>!all.some(x=>x.truck_id===t.id)),'','Select truck','plate')+'</label>'+action('other-truck','Add other truck')+'</div></div>':'');
 }
-function registerScreen(kind){
+function registerScreen(){
+ const kind=registerTab,list=[['trucks','Trucks'],['drivers','Drivers'],...(tracks()?[['trackers','Trackers'],['places','Customer places']]:[])];
+ if(!list.some(x=>x[0]===kind)){registerTab='trucks';return registerScreen()}
+ return '<div class="tabs" role="group">'+list.map(([v,l])=>'<button type="button" data-action="register-tab" data-value="'+v+'" aria-pressed="'+(v===kind)+'">'+l+'</button>').join('')+'</div>'+(['trackers','places'].includes(kind)?trackScreen(kind):registerTable(kind));
+}
+function registerTable(kind){
  const list=kind==='trucks'?data.trucks:data.drivers,q=registerSearch.trim().toLowerCase();
- const cols=kind==='trucks'?['Registration','Base','Type','Ownership','Usual driver','Usual trailer','Wialon']:['Driver','Base','Usual truck'];
- return '<div class="toolbar"><input class="register-search" id="registerSearch" type="search" value="'+esc(registerSearch)+'" placeholder="Search '+(kind==='trucks'?'truck registration':'driver name')+'"><small>'+list.length+' active master records</small></div><div class="tablewrap"><table><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+list.filter(x=>JSON.stringify(x).toLowerCase().includes(q)).map(x=>'<tr>'+(kind==='trucks'?[x.plate,name(data.allBases,x.base_id),x.type,x.ownership,name(data.drivers,x.usual_driver_id,'full_name'),name(data.trailers,x.usual_trailer_id,'plate'),x.wialon_unit_id?'Linked':'No link']:[x.full_name,name(data.allBases,x.base_id),data.trucks.filter(t=>t.usual_driver_id===x.id).map(t=>t.plate).join(', ')||'—']).map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ const cols=kind==='trucks'?['Registration','Base','Type','Ownership','Usual driver','Usual trailer','Allocated on '+data.date,'Tracker']:['Driver','Base','Usual truck','Allocated on '+data.date,'Status'];
+ return '<div class="toolbar"><input class="register-search" id="registerSearch" type="search" value="'+esc(registerSearch)+'" placeholder="Search '+(kind==='trucks'?'truck registration':'driver name')+'"><small>'+list.length+(kind==='trucks'?' trucks':' drivers')+'</small></div><div class="tablewrap"><table><thead><tr>'+cols.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+list.filter(x=>JSON.stringify(x).toLowerCase().includes(q)).map(x=>'<tr>'+(kind==='trucks'?[x.plate,name(data.allBases,x.base_id),x.type,x.ownership,name(data.drivers,x.usual_driver_id,'full_name'),name(data.trailers,x.usual_trailer_id,'plate'),allocatedTo('truck_id',x.id),x.wialon_unit_id?'Yes':'No tracker']:[x.full_name,name(data.allBases,x.base_id),data.trucks.filter(t=>t.usual_driver_id===x.id).map(t=>t.plate).join(', ')||'—',allocatedTo('driver_id',x.id),allocatedTo('driver_id',x.id)==='—'&&!data.trucks.some(t=>t.usual_driver_id===x.id)?'Unassigned':'Assigned']).map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+}
+const allocatedTo=(field,id)=>[...new Set(data.lines.filter(l=>l.date===data.date&&l[field]===id).map(l=>field==='truck_id'?name(data.bases,l.base_id)+' · '+(l.slot==='day'?'whole day':l.slot+' shift'):name(data.trucks,l.truck_id,'plate')))].join(', ')||'—';
+const inShift=(s,fn)=>{const was=shift;shift=s;try{return fn()}finally{shift=was}};
+const days=d=>Math.max(0,Math.round((Date.parse(data.date)-Date.parse(d))/86400000));
+const partyOf=w=>[w.customer||w.customer_name||w.ethos_customer,w.consignee||w.ethos_consignee].filter(Boolean).join(' → ')||'—';
+const openSide=()=>(data.continuity?.side_work||[]).filter(w=>w.state==='open');
+const receiptFor=s=>(data.continuity?.receipts||[]).find(r=>r.shift===s);
+const shiftStarted=s=>Date.now()>=Date.parse(data.date+'T'+{'1st':'06:00','2nd':'15:30','3rd':'23:00'}[s]+':00+03:00');
+function sidePanel(id,editable){
+ const w=openSide().find(x=>x.truck_id===id);
+ if(w)return '<div class="notice side"><b>Secondary work open</b> since '+esc(w.started_date)+' '+esc(w.started_shift)+' shift · '+esc(partyOf(w))+(w.route?' · '+esc(w.route):'')+'. The main job stays reserved.'+(editable?' '+action('side-finish','Finish secondary work','',false,'data-side="'+esc(w.id)+'" data-truck="'+esc(id)+'"'):'')+'</div>';
+ return editable?'<div class="actions">'+action('side-start','Start secondary work','',false,'data-truck="'+esc(id)+'"')+'</div>':'';
+}
+function receiptPanel(s,editable){
+ const carry=(data.handover?.carry||[]).filter(h=>h.target_shift===s),r=receiptFor(s);
+ if(r)return '<div class="notice good">Handover confirmed by '+esc(r.confirmed_by_name||'staff')+' · '+esc(fmt(r.confirmed_at))+' · '+r.items.length+' truck(s)'+(r.note?' · '+esc(r.note):'')+'</div>';
+ if(!carry.length||!editable)return '';
+ return '<div class="notice todo"><b>'+carry.length+' truck(s) handed over to this shift.</b> '+carry.map(h=>esc(name(data.trucks,h.truck_id,'plate'))+' '+badge(HANDOVER_STATES[h.state])).join(' ')+' '+action('receive','Confirm handover','primary')+'</div>';
+}
+function task(done,title,detail,button=''){return '<li class="task '+(done?'done':'')+'"><span class="mark" aria-hidden="true">'+(done?'✓':'!')+'</span><div><b>'+esc(title)+'</b><small>'+detail+'</small></div>'+button+'</li>'}
+function drawNav(){
+ let group='';$('nav').innerHTML=PAGES.filter(p=>data.pages[p.id]).map(p=>(p.group!==group?'<div class="navlabel">'+esc(group=p.group)+'</div>':'')+'<button type="button" data-page="'+p.id+'">'+esc(p.label)+'</button>').join('');
+}
+function menu(open){$('sidebar').classList.toggle('open',open);$('menu').setAttribute('aria-expanded',open);$('menu').textContent=open?'Close':'Menu'}
+$('menu').addEventListener('click',()=>menu(!$('sidebar').classList.contains('open')));
+/** Opens a page if the person has it; links from the two earlier sites still work. */
+function openPage(p){
+ const old=!Object.hasOwn(names,p)&&OLD_PAGES[p];if(p==='drivers')registerTab='drivers';if(p==='dataquality')registerTab='trackers';
+ page=old||p;if(!Object.hasOwn(names,page))page='today';if(data&&!data.pages[page]){page='today';return false}return true;
+}
+// ---- Live trucks ----
+async function loadSnap(force=false){
+ if(!data||!tracks()||snapLoading||!force&&Date.now()-snapAt<110000)return;
+ const who=liveSession?.userId,first=!snap;snapLoading=true;
+ try{const s=await liveSnapshot();if(liveSession?.userId===who&&data){snap=s;snapError=''}}
+ catch(e){if(liveSession?.userId===who){snapError=e.message;if(e instanceof LiveAuthError){keep();liveForget();clearView();$('loginError').textContent=e.message}}}
+ finally{snapLoading=false;snapAt=Date.now()}
+ if(!data||saving)return;
+ const typing=$('content').contains(document.activeElement)&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+ if((first||force||!typing)&&!access&&(page==='today'||page==='registers'||page==='reports'||TRACKING.includes(page)))render();
+ if(truckOpen)openTruck(truckOpen);
+}
+setInterval(()=>{if(data&&!document.hidden&&(TRACKING.includes(page)||page==='today'))loadSnap()},120000);
+function trackScreen(kind=page){
+ if(!snap)return snapError?'<div class="empty">'+esc(snapError)+' '+action('track-refresh','Try again')+'</div>':'<div class="empty">Loading the trucks…</div>';
+ return freshLine(snap,snapError)+trackingHtml(kind,snap,track());
+}
+let truckOpen='';
+function closeTruck(){truckOpen='';$('truckPanel')?.remove()}
+function openTruck(id){
+ const t=data.trucks.find(x=>x.id===id);if(!t)return;
+ const lines=data.lines.filter(l=>l.truck_id===id&&l.date===data.date),l=lines.at(-1),w=(data.continuity?.open_work||[]).find(x=>x.truck_id===id);
+ const today=lines.map(x=>{const j=data.jobs.find(q=>q.id===x.job_id);return [j&&jobClientName(j),j&&name(data.places,j.from_place_id)+' → '+name(data.places,j.to_place_id),x.job_file].filter(Boolean).join(' · ')});
+ const at=snap?.trucks.find(x=>x.id===id),can=data.capabilities,report=can.enter&&data.pages.shift&&inShift(defaultShift(),()=>shiftContext().all.some(x=>x.truck_id===id));
+ const html=truckHtml({truck:t,driver:name(data.drivers,l?.driver_id||t.usual_driver_id,'full_name'),trailer:name(data.trailers,l?.trailer_id||t.usual_trailer_id,'plate'),base:name(data.allBases,l?.base_id||t.base_id),today,open:w?.since,snap,tracking:tracks(),
+  buttons:(report?action('goto','Report this truck','primary',false,'data-to="shift" data-shift="'+defaultShift()+'" data-truck="'+esc(id)+'"'):'')+(w&&can.finish&&data.pages.unfinished?action('finish-work','Finish old job','',false,'data-truck="'+esc(id)+'"'):'')+(at?.lat!=null&&data.pages.map?action('truck-map','Show on map','',false,'data-truck="'+esc(id)+'"'):'')});
+ let d=$('truckPanel');if(!d){d=document.createElement('dialog');d.id='truckPanel';d.className='panel';d.setAttribute('aria-label','Truck '+t.plate);d.addEventListener('close',closeTruck);d.addEventListener('click',e=>{if(e.target===d)closeTruck()});$('workspace').append(d)}
+ d.innerHTML=html;if(!d.open)d.showModal();truckOpen=id;loadSnap();
+}
+/** On a phone each table row becomes a card with its column names; a registration opens the truck. */
+function finishTables(root){
+ const plates=new Map(data.trucks.map(t=>[t.plate,t.id]));
+ for(const t of root.querySelectorAll('table')){
+  const heads=[...t.querySelectorAll('thead th')].map(x=>x.textContent);
+  for(const tr of t.querySelectorAll('tbody tr'))[...tr.children].forEach((td,i)=>{
+   if(tr.children.length===heads.length)td.dataset.label=heads[i];
+   const n=td.firstChild,id=n?.nodeType===3&&plates.get(n.data.trim());if(id){const b=document.createElement('button');b.type='button';b.className='plate';b.dataset.action='truck';b.dataset.truck=id;b.textContent=n.data.trim();n.replaceWith(b,' ')}
+  });
+ }
+}
+$('find').addEventListener('input',()=>{
+ const q=$('find').value.toLowerCase().replace(/\s+/g,''),out=[],seen=new Set(),add=(id,label,hint)=>{const k=id+label;if(id&&!seen.has(k)&&out.length<8){seen.add(k);out.push('<button type="button" data-action="truck" data-truck="'+esc(id)+'"><b>'+esc(label)+'</b><small> '+esc(hint)+'</small></button>')}},hit=v=>String(v||'').toLowerCase().replace(/\s+/g,'').includes(q);
+ if(q.length>1&&data){
+  for(const t of data.trucks)if(hit(t.plate))add(t.id,t.plate,name(data.drivers,t.usual_driver_id,'full_name'));
+  for(const d of data.drivers)if(hit(d.full_name)){const id=data.lines.find(l=>l.date===data.date&&l.driver_id===d.id)?.truck_id||data.trucks.find(t=>t.usual_driver_id===d.id)?.id;if(id)add(id,d.full_name,name(data.trucks,id,'plate'))}
+  for(const l of data.lines)if(hit(l.job_file))add(l.truck_id,name(data.trucks,l.truck_id,'plate'),l.job_file);
+  for(const j of snap?.jobs||[])if(hit(j.reference)||hit(j.customer))add(j.truck,j.truckPlate,fileText(j.reference)+' · '+j.customer);
+ }
+ $('found').innerHTML=out.join('')||(q.length>1?'<p>Nothing found.</p>':'');$('found').hidden=q.length<2;
+});
+document.addEventListener('click',e=>{if(!e.target.closest('.find'))$('found').hidden=true;if(!e.target.closest('#sidebar,#menu'))menu(false)});
+function todayScreen(){
+ const b=baseObj(),caps=data.capabilities,live=currentShift(),current=b.has_shifts&&data.date===live.date?live.shift:'',open=data.continuity?.open_work||[],side=openSide(),tasks=[];
+ const go=goButton;
+ if(data.date!==operationalDate())tasks.push(task(false,'You are viewing '+data.date,'The current working day is '+operationalDate()+'.',action('goto-now','Go to today')));
+ for(const [key,d] of drafts)if(d.editing){const [day,base,s]=key.split('|');tasks.push(task(false,'Unsaved allocation',esc(day+' · '+name(data.allBases,base)+' · '+slotName(s)),action('open-draft','Open','',false,'data-draft="'+esc(key)+'" data-to="allocation"')))}
+ for(const [key,x] of shiftStates){const n=new Set([...Object.keys(x.edits||{}),...Object.keys(x.handoverEdits||{})]).size;if(n){const [day,base,s]=key.split('|');tasks.push(task(false,n+' unsaved truck report(s)',esc(day+' · '+name(data.allBases,base)+' · '+slotName(s)),action('open-draft','Open','',false,'data-draft="'+esc(key)+'" data-to="shift"')))}}
+ const saved=data.saves.length,lines=data.lines.filter(l=>l.date===data.date&&l.base_id===data.base),noDriver=new Set(lines.filter(l=>!l.driver_id).map(l=>l.truck_id)).size;
+ tasks.push(task(saved>0,saved?'Allocation saved':'No allocation saved for this day',esc(new Set(lines.map(l=>l.truck_id)).size+' trucks'+(noDriver?' · '+noDriver+' without a driver':'')),go('allocation','Open allocation')));
+ let reported='';
+ if(data.date<=data.today)for(const s of b.has_shifts?SHIFTS.filter(shiftStarted):['Day'])inShift(s,()=>{
+  const c=shiftContext(),missing=c.all.filter(t=>b.has_shifts?!c.state.handover[t.truck_id]:!c.state.records[t.truck_id]?.length&&!c.carry.some(l=>l.truck_id===t.truck_id)),n=c.all.length;
+  if(!n&&s!==current)return;
+  if(s===current||s==='Day')reported=(n-missing.length)+' / '+n;
+  if(s===current&&!receiptFor(s)&&c.handoverCarry.length&&!c.state.closed)tasks.push(task(false,'Confirm the handover to the '+s+' shift',esc(c.handoverCarry.length+' truck(s) carried forward'),go('shift','Review','data-shift="'+s+'"')));
+  const ended=b.has_shifts&&Date.now()>=shiftEnd(data.date,s);
+  const plates=missing.slice(0,8).map(t=>esc(name(data.trucks,t.truck_id,'plate'))).join(', ')+(missing.length>8?' and '+(missing.length-8)+' more':'');
+  tasks.push(task(c.state.closed||!missing.length&&!ended,(s==='Day'?'Day report':s+' shift')+': '+(c.state.closed?'closed':missing.length?missing.length+' of '+n+' trucks have no report':ended?'ready to close':'all trucks reported'),missing.length?plates:esc(n+' trucks'),go('shift',missing.length?'Report trucks':'Open','data-shift="'+s+'"')));
+ });
+ const y=yesterdayReport?.rows.find(o=>o.base_id===data.base);
+ if(y&&Number(y.totals.expected))tasks.unshift(task(!!y.signed&&!y.changed,y.changed?'Yesterday’s report changed after signing':y.signed?'Yesterday’s report is signed':'Sign yesterday’s report (due 09:00)',esc(y.totals.trips+' trips'+(Number(y.totals.missing)?' · '+y.totals.missing+' with no report':'')+(y.signed||!y.blockers.length?'':' · '+y.blockers.join(' '))),action('daily-go','Open report','',false,'data-date="'+yesterdayReport.date+'"')));
+ tasks.push(task(!open.length&&!side.length,open.length||side.length?(open.length+side.length)+' unfinished job(s)':'No unfinished jobs from earlier days',open.length?esc(open.slice(0,8).map(w=>w.plate).join(', ')+(open.length>8?' and '+(open.length-8)+' more':'')):'',open.length||side.length?go('unfinished','Open list'):''));
+ tasks.sort((a,b)=>a.includes('class="task done')-b.includes('class="task done'));
+ const big=(p,label,value,warn)=>data.pages[p]&&snap?'<button type="button" class="metric '+(warn?'warn':'')+'" data-page="'+p+'"><small>'+label+'</small><strong>'+value+'</strong></button>':'';
+ return '<div class="metrics"><div class="metric"><small>'+(current?'Current shift':'Reporting')+'</small><strong>'+esc(current?current+' shift':b.has_shifts?data.date:'Whole day')+'</strong><small>'+esc(current?SHIFT_TIMES[current]:'')+'</small></div><div class="metric"><small>Trucks reported now</small><strong>'+esc(reported||'—')+'</strong></div>'+(data.pages.unfinished?'<button type="button" class="metric '+(open.length?'warn':'')+'" data-page="unfinished"><small>Unfinished jobs</small><strong>'+(open.length+side.length)+'</strong></button>':'')+(snap?big('map','Trucks moving',snap.trucks.filter(t=>t.status==='Moving').length)+big('delays','Late at customers',snap.trucks.filter(late).length,snap.trucks.some(late))+big('alerts','Alerts',alerts(snap).filter(a=>a.kind==='act').reduce((n,a)=>n+a.rows.length,0)):'')+'</div><h2>To do</h2><ul class="tasks">'+tasks.join('')+'</ul>';
+}
+const goButton=(p,label,extra='')=>data.pages[p]?action('goto',label,'',false,'data-to="'+p+'" '+extra):'';
+function unfinishedScreen(){
+ const open=data.continuity?.open_work||[],side=openSide(),go=goButton,caps=data.capabilities,live=currentShift(),current=baseObj().has_shifts&&data.date===live.date?live.shift:'';
+ if(!open.length&&!side.length)return '<div class="empty">Nothing is unfinished at '+esc(baseObj().name)+'.</div>';
+ return (open.length?'<h2>Unfinished jobs from earlier days</h2><p class="muted">These stay here, however old, until someone completes, cancels or transfers them.</p><div class="tablewrap"><table><thead><tr><th>Truck</th><th>Since</th><th>Client / consignee</th><th>Route</th><th>Driver</th><th>Last status</th><th>Notes</th><th></th></tr></thead><tbody>'+open.map(w=>'<tr><td>'+esc(w.plate)+'</td><td>'+esc(w.since)+' <small>'+days(w.since)+' day(s)</small></td><td>'+esc(partyOf(w))+(w.job_file?'<small> '+esc(w.job_file)+'</small>':'')+'</td><td>'+esc((w.from_place||'—')+' → '+(w.to_place||'—'))+'</td><td>'+esc(w.driver||'—')+'</td><td>'+(w.on_road?badge('On the road','warn'):w.state?badge(HANDOVER_STATES[w.state],['breakdown','waiting_fuel'].includes(w.state)?'warn':''):badge('No status reported','warn'))+(w.planned?' '+badge('Also on this day’s plan'):'')+'</td><td>'+esc(w.remarks||'')+'</td><td>'+(caps.finish?action('finish-work','Finish…','',false,'data-truck="'+esc(w.truck_id)+'"'):'')+'</td></tr>').join('')+'</tbody></table></div>':'')
+ +(side.length?'<h2>Secondary work still open</h2><div class="tablewrap"><table><thead><tr><th>Truck</th><th>Started</th><th>Client / consignee</th><th>Route / work</th><th>Notes</th><th></th></tr></thead><tbody>'+side.map(w=>'<tr><td>'+esc(w.plate)+'</td><td>'+esc(w.started_date+' · '+w.started_shift)+'</td><td>'+esc(partyOf(w))+'</td><td>'+esc(w.route||'—')+'</td><td>'+esc(w.remarks||'')+'</td><td>'+go('shift','Open truck','data-truck="'+esc(w.truck_id)+'" '+(current?'data-shift="'+current+'"':''))+'</td></tr>').join('')+'</tbody></table></div>':'');
+}
+// ---- WhatsApp report: paste, review every truck, save ----
+function pasteScreen(){
+ const top='<div class="toolbar"><h2>Paste a WhatsApp report</h2><div>'+action('paste-close','Back to shift')+'</div></div>';
+ if(!paste.reports)return top+'<label>Copy the report message in WhatsApp and paste it here. Several messages are fine.<textarea id="pasteText" rows="12" placeholder="DATE 22/12/2026 REPORT\nMSC CONTAINERS\n1st shift\nKDX 000A = 2 trips">'+esc(paste.text)+'</textarea></label><div class="actions">'+action('paste-read','Read report','primary')+'</div><p class="muted">Nothing is saved until you check each truck and press Save.</p>';
+ const state=shiftState();
+ return top+paste.reports.map((r,ri)=>{
+  const same=(!r.date||r.date===data.date)&&(!r.shift||!baseObj().has_shifts||r.shift===shift),said=r.totalTrips??r.totalContainers;
+  const head='<div class="jobhead"><h2>'+esc(r.title||'Shift report')+'</h2><span>'+esc((r.date||'No date')+' · '+(r.shift?r.shift+' shift':'no shift'))+' '+(r.agrees===null?badge('No total in message'):r.agrees?badge('Total matches: '+said,'good'):badge('Message says '+said+', lines add up to '+r.readTrips,'warn'))+'</span></div>';
+  if(r.kind==='allocation')return '<article class="job">'+head+'<div class="jobbody"><p>This is an allocation list, not a trip report. In Truck allocation, use “Add several trucks” and paste it there.</p></div></article>';
+  if(!same)return '<article class="job">'+head+'<div class="jobbody"><p>This report is for another date or shift than the one open ('+esc(data.date+' · '+shift)+').</p>'+action('paste-scope','Open '+(r.date||data.date)+' · '+(r.shift||shift),'primary',false,'data-report="'+ri+'"')+'</div></article>';
+  const warn=!r.date||!r.shift&&baseObj().has_shifts?'<div class="notice error">The message has no '+(!r.date?'date':'shift')+'. It will be saved to '+esc(data.date+' · '+slotName(shift))+'. Check that this is right.</div>':'';
+  const rows=r.rows.map((w,wi)=>{
+   const a='data-report="'+ri+'" data-prow="'+wi+'"',had=(state.records[w.truck_id]||[]).filter(x=>x.mode==='worked').length;
+   return '<tr class="'+(w.use?'':'skip')+'"><td><input type="checkbox" aria-label="Include '+esc(w.plate)+'" '+a+' data-pfield="use" '+(w.use?'checked':'')+'></td><td>'+(w.known?esc(name(data.trucks,w.truck_id,'plate')):'<small>'+esc(w.plate)+' not found</small>'+select('data-search="Truck" aria-label="Truck" '+a+' data-pfield="truck_id"',data.trucks,w.truck_id,'Choose truck','plate'))+(had?'<small>'+had+' line(s) already saved</small>':'')+'</td><td><input type="number" min="0" aria-label="Trips" '+a+' data-pfield="trips" value="'+esc(w.trips??'')+'">'+(w.trips===0?'<select aria-label="NIL reason" '+a+' data-pfield="nil_reason">'+opt('','NIL reason…',w.nil_reason)+NIL_REASONS.map(x=>opt(x,capital(x),w.nil_reason)).join('')+'</select>':'')+'</td><td><input type="number" min="0" aria-label="Units" '+a+' data-pfield="units" value="'+esc(w.units??'')+'"></td><td><select aria-label="Unit type" '+a+' data-pfield="unit_type">'+opt('','—',w.unit_type)+['containers','coils','bags'].map(x=>opt(x,capital(x),w.unit_type)).join('')+'</select></td><td>'+(baseObj().has_shifts?'<select aria-label="Status at handover" '+a+' data-pfield="state">'+opt('','Choose…',w.state)+Object.entries(HANDOVER_STATES).map(([k,v])=>opt(k,v,w.state)).join('')+'</select>':'—')+'</td><td><input aria-label="Notes" '+a+' data-pfield="note" value="'+esc(w.note||'')+'">'+(w.error?'<small class="alert">'+esc(w.error)+'</small>':'')+'</td></tr>';
+  }).join('');
+  return '<article class="job">'+head+'<div class="jobbody">'+warn+(r.unread.length?'<div class="notice">Not read, please check: '+esc(r.unread.join(' / '))+'</div>':'')+(baseObj().has_shifts?'<label class="inline">Set the handover status for all trucks<select data-report="'+ri+'" data-pall>'+opt('','Choose…','')+Object.entries(HANDOVER_STATES).map(([k,v])=>opt(k,v,'')).join('')+'</select></label>':'')+'<div class="tablewrap"><table><thead><tr><th>Use</th><th>Truck</th><th>Trips</th><th>Units</th><th>Unit type</th><th>Status at handover</th><th>Notes</th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="actions">'+action('paste-save','Save '+r.rows.filter(w=>w.use).length+' line(s)','primary',!r.rows.some(w=>w.use),'data-report="'+ri+'"')+'</div></div></article>';
+ }).join('')+'<div class="actions">'+action('paste-again','Paste another report')+'</div>';
+}
+function preparePaste(){
+ const state=shiftState();
+ for(const r of paste.reports)for(const w of r.rows){
+  if(w.ready)continue;w.ready=true;w.known=!!w.truck_id;w.truck_id||=w.suggest;w.nil_reason||='';
+  // A truck that already has trips in this shift starts unticked, so pasting twice cannot double the count.
+  w.use=w.known&&!(state.records[w.truck_id]||[]).some(x=>x.mode==='worked');
+  w.state=state.handover[w.truck_id]?.state||'';
+ }
+}
+async function savePaste(r){
+ const state=shiftState(),groups=new Map();
+ for(const w of r.rows.filter(w=>w.use)){
+  w.error='';
+  if(!w.truck_id)w.error='Choose the truck.';
+  else if(w.trips==null||w.trips==='')w.error='Enter the trips, or 0 for NIL.';
+  else if(Number(w.trips)===0&&!w.nil_reason)w.error='Choose the NIL reason.';
+  else if(baseObj().has_shifts&&!w.state)w.error='Choose the status at handover.';
+  else if(state.edits[w.truck_id]||state.handoverEdits[w.truck_id])w.error='This truck has unsaved edits in the shift page. Save or discard them first.';
+  if(!w.error){if(!groups.has(w.truck_id))groups.set(w.truck_id,[]);groups.get(w.truck_id).push(w)}
+ }
+ let saved=0;
+ for(const [id,ws] of groups){
+  const rows=[...(state.records[id]||[]),...ws.map(w=>({...blankTrip(w.unit_type),mode:Number(w.trips)===0?'nil':'worked',trips:Number(w.trips),units:w.units??'',nil_reason:Number(w.trips)===0?w.nil_reason:'',remarks:[r.title,w.note].filter(Boolean).join(' · ')}))];
+  const problems=validateTrips(rows,state.records,id,true);
+  if(problems.length){ws.forEach(w=>w.error=problems.join(' '));continue}
+  const at=ws.at(-1).state;
+  try{await persistTrip(id,rows,{records:state.records,handover:state.handover,handoverEdits:at?{[id]:{...state.handover[id],state:at}}:{}},false);saved+=ws.length;r.rows=r.rows.filter(w=>!ws.includes(w))}
+  catch(e){ws.forEach(w=>w.error=e.message)}
+ }
+ return saved;
+}
+// ---- Staff accounts ----
+const roleOf=u=>roleFor(levelsOf(u.permissions,u.pages),u.permissions.includes('any_date'));
+function staffScreen(){
+ if(!data.capabilities.staff)return '<div class="empty">Only an administrator can manage staff accounts.</div>';
+ if(access)return accessScreen();
+ if(!staffList)return '<div class="empty">Loading…</div>';
+ return '<div class="toolbar"><small>'+staffList.filter(u=>u.active).length+' active account(s)</small>'+action('staff-add','+ Add staff member','primary')+'</div><div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Bases</th><th>Status</th><th></th></tr></thead><tbody>'+staffList.map(u=>'<tr><td>'+esc(u.full_name||'—')+'</td><td>'+esc(u.email)+'</td><td>'+esc(ROLES[roleOf(u)]?.label||(u.permissions.length?'Custom':'—'))+'</td><td>'+esc(u.all_bases?'All bases':u.bases.map(b=>name(data.allBases,b)).join(', ')||'—')+'</td><td>'+(!u.ready?badge('Set-up not finished','warn'):!u.active?badge('Switched off','warn'):u.must_change_password?badge('Temporary password'):badge('Active','good'))+'</td><td><div class="actions">'+action('staff-edit',u.ready?'Edit':'Finish set-up','',false,'data-user="'+esc(u.id)+'"')+(u.id===liveSession.userId?'':action('staff-reset','Reset password','',false,'data-user="'+esc(u.id)+'"'))+'</div></td></tr>').join('')+'</tbody></table></div>';
+}
+async function loadStaff(){try{staffList=await rpc('ct_staff_list',{})}catch(e){staffList=[];notify(e.message,true)}if(page==='staff')render()}
+async function staffService(body){
+ const token=await liveEnsureToken();
+ const res=await fetch(LIVE_CONFIG.url+'/functions/v1/staff-accounts',{method:'POST',headers:{apikey:LIVE_CONFIG.publishableKey,Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(45000)});
+ const out=await res.json().catch(()=>null);if(!res.ok||!out?.password)throw Error(out?.error||'The account service is unavailable.');return out;
+}
+const showPassword=(who,password)=>ask({title:'Temporary password for '+who,message:'Give it to them privately. It is shown only now, and they must change it when they sign in.',ok:'Done',cancel:'',fields:[{id:'p',label:'Temporary password',value:password}]});
+/** The administrator's page-by-page choice for one person. A role is only a starting point. */
+function editStaff(u){
+ const fresh=!u||!u.permissions.length&&!u.pages?.length;
+ access={user:u||null,id:u?.id||'',own:u?.id===liveSession.userId,password:'',full_name:u?.full_name||'',email:u?.email||'',levels:fresh?{today:'see'}:levelsOf(u.permissions,u.pages),anyDate:!!u?.permissions.includes('any_date'),bases:u?.all_bases?['*']:[...(u?.bases||[])],active:!u||!u.ready||u.active};
+ render();window.scrollTo(0,0);
+}
+function accessScreen(){
+ const a=access,role=roleFor(a.levels,a.anyDate),off=a.own?'disabled':'';let group='';
+ const radio=(field,value,label,on,extra='',dis='')=>'<label class="pick"><input type="radio" name="'+field+extra+'" data-acc="'+field+'" data-key="'+extra+'" value="'+esc(value)+'" '+(on?'checked':'')+' '+dis+'><span>'+esc(label)+'</span></label>';
+ const seen=PAGES.filter(p=>a.levels[p.id]);
+ return '<div class="toolbar"><h2>'+(a.user?esc(a.user.full_name||a.user.email):'New staff member')+'</h2>'+action('staff-back','Back to the list')+'</div><div class="access"><div>'
+ +'<section class="card"><div class="fields"><label>Full name<input data-acc="full_name" value="'+esc(a.full_name)+'"></label><label>Email address<input type="email" data-acc="email" value="'+esc(a.email)+'" '+(a.id?'disabled':'')+'></label>'+(a.user&&!a.own?'<label>Account<select data-acc="active">'+opt('on','Can sign in',a.active?'on':'off')+opt('off','Switched off',a.active?'on':'off')+'</select></label>':'')+'</div><h3>Bases</h3><div class="picks">'+[{id:'*',name:'All bases'},...data.allBases].map(b=>'<label class="pick"><input type="checkbox" data-acc="base" value="'+esc(b.id)+'" '+(a.bases.includes(b.id)?'checked':'')+'><span>'+esc(b.name)+'</span></label>').join('')+'</div></section>'
+ +'<section class="card"><h3>Start from a role</h3>'+(a.own?'<p class="muted">You cannot change your own pages, so that you never lock yourself out.</p>':'')+'<div class="picks roles">'+Object.entries(ROLES).map(([k,r])=>'<label class="pick"><input type="radio" name="role" data-acc="role" value="'+k+'" '+(role===k?'checked':'')+' '+off+'><span>'+esc(r.label)+'<small>'+esc(r.hint)+'</small></span></label>').join('')+'</div></section>'
+ +'<section class="card"><h3>Then choose each page</h3>'+PAGES.filter(p=>p.levels.length>1).map(p=>(p.group!==group?'<h4>'+esc(group=p.group)+'</h4>':'')+'<div class="pagerow"><b id="pg-'+p.id+'">'+esc(p.label)+'</b><div class="picks" role="radiogroup" aria-labelledby="pg-'+p.id+'">'+p.levels.map(l=>radio('level',l,levelName(p,l),(a.levels[p.id]||'')===l,p.id,off)).join('')+'</div></div>').join('')
+ +'<label class="choice"><input type="checkbox" data-acc="anyDate" '+(a.anyDate?'checked':'')+' '+off+'><span>Can change any date<small>Without this, only yesterday, today and tomorrow.</small></span></label></section></div>'
+ +'<aside class="card seen" aria-live="polite"><h3>What '+esc(a.full_name||'this person')+' will see</h3><ul>'+seen.map(p=>'<li>'+esc(p.label)+(a.levels[p.id]==='work'?' '+badge('can work','good'):'')+'</li>').join('')+'</ul><p class="muted">'+(PAGES.length-seen.length?'Hidden: '+esc(PAGES.filter(p=>!a.levels[p.id]).map(p=>p.label).join(', '))+'.':'Nothing is hidden.')+'</p>'+action('staff-save','Save','primary')+'</aside></div>';
+}
+async function saveAccess(){
+ const a=access,name=a.full_name.trim();
+ if(!name)return notify('Enter the full name.',true);if(!a.bases.length)return notify('Choose at least one base.',true);
+ if(!a.own&&!PAGES.some(p=>p.id!=='today'&&a.levels[p.id]))return notify('Choose a role or at least one page.',true);
+ if(!a.id){const made=await staffService({action:'create',email:a.email});a.id=made.id;a.password=made.password}
+ const rights=a.own?{permissions:a.user.permissions,pages:a.user.pages}:permissionsFor(a.levels,a.anyDate,a.user?.permissions||[]),temporary=a.password;
+ try{await rpc('ct_staff_save',{p:{id:a.id,full_name:name,...rights,all_bases:a.bases.includes('*'),bases:a.bases.filter(b=>b!=='*'),active:a.active,temporary_password:!!temporary||!!a.temporary}})}
+ finally{if(temporary){a.password='';a.temporary=true;await showPassword(name,temporary)}}
+ access=null;staffList=null;notify(name+' is saved.'+(a.active?' The change applies the next time they open or reload the system.':''));
+}
+// ---- Daily management report ----
+const addDays=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+function dailyScreen(){
+ if(!daily||daily.loading)return '<div class="empty">Working out the figures…</div>';
+ if(daily.error)return '<div class="empty">'+esc(daily.error)+'</div>';
+ return dailyHtml({d:daily.report,overview:daily.overview,baseName:baseObj().name,view:dailyView,open:dailyOpen,canReport:data.capabilities.enter});
+}
+async function loadDaily(){
+ const of=data,mine=daily={loading:true};
+ try{const [report,overview]=await Promise.all([rpc('ct_daily_report',{p_base:of.base,p_date:of.date}),of.bases.length>1?rpc('ct_daily_overview',{p_date:of.date}):[]]);if(daily===mine)daily={report,overview}}
+ catch(e){if(daily===mine)daily={error:/Not authorized/.test(e.message)?'Your account cannot open the daily report for this day.':e.message}}
+ if(data===of&&page==='daily')render();
+}
+// The supervisor is reminded on the Today page until yesterday is signed.
+async function loadYesterday(){
+ if(!data.capabilities.reopen||data.date!==operationalDate())return;
+ const of=data,date=addDays(of.date,-1);yesterdayReport={date,rows:[]};
+ try{const rows=await rpc('ct_daily_overview',{p_date:date});if(data===of){yesterdayReport={date,rows};if(page==='today')render()}}catch{/* a reminder only */}
+}
+async function signDaily(){
+ const d=daily.report,last=d.versions[0],missing=Number(d.live.totals.missing);
+ const got=await ask({title:last?'Sign a corrected report':'Sign the daily report',message:baseObj().name+' · '+longDate(d.live.date)+' · '+d.live.totals.trips+' trips. '+(last?'Version '+last.version+' stays on record. '+d.changes.length+' truck answer(s) changed.':'You confirm that these figures are complete and correct.'),ok:'Sign report',fields:[
+  ...(last?[{id:'reason',label:'Reason for the correction',required:true}]:[]),{id:'note',label:missing?'Explain the '+missing+' truck shift(s) with no report':'Note for management (optional)',type:'textarea',required:missing>0}]});
+ if(!got)return;
+ busy(true);notify('Signing…');
+ try{const out=await rpc('ct_sign_daily_report',{p:{base_id:data.base,date:data.date,fingerprint:d.live.fingerprint,...got}});notify('Signed. This is version '+out.version+'.')}
+ catch(e){notify(e.message,true)}
+ busy(false);daily=null;render();
+}
+async function shareDaily(){
+ const text=summaryText({d:daily.report,baseName:baseObj().name});
+ const got=await ask({title:'WhatsApp summary',message:'Check it, then copy and paste it into the group. Nothing is sent from here.',ok:'Copy text',cancel:'Close',fields:[{id:'text',label:'Summary',type:'textarea',rows:14,value:text}]});
+ if(!got)return;
+ try{await navigator.clipboard.writeText(got.text);notify('Summary copied. Paste it into WhatsApp.')}catch{notify('The browser did not allow copying. Open the summary again, select the text and copy it.',true)}
 }
 function reportRows(){
+ if(TRACKING.includes(page)||page==='registers')return trackingRows(page==='registers'?registerTab:page,snap,track());
+ if(reportKind==='gps'&&page==='reports')return trackingRows('km',snap,track());
+ if(page==='daily')return csvRows(daily.report.versions.find(v=>String(v.version)===dailyView)?.report||daily.report.live);
  if(reportKind==='allocation')return {headers:['Client (Ethos)','Consignee','Job type','From','To','Job file','Truck','Trailer','Driver','Status','Remarks'],rows:groupsFrom(data,data.date,data.base,slot).flatMap(j=>j.trucks.filter(t=>t.truck_id).map(t=>[jobClientName(j),consigneeName(j),name(data.types,j.job_type_id),name(data.places,j.from_place_id),name(data.places,j.to_place_id),t.file===NO_FILE?'No job file created':t.file===PENDING_FILE?'Pending confirmation':t.file||'Not selected',name(data.trucks,t.truck_id,'plate'),name(data.trailers,t.trailer_id,'plate'),name(data.drivers,t.driver_id,'full_name'),name(data.statuses,t.truck_status_id||j.status_id),t.remarks||'']))};
  if(['day','week'].includes(reportKind)){const sum=data.workSummary||{};return {headers:['Work type','Client (Ethos)','Consignee','Job file','Completed trips','Distinct trucks on this job'],rows:(sum.rows||[]).filter(r=>r.period===reportKind).map(r=>[r.kind==='secondary'?'Secondary / shunting':'Primary',r.customer,r.consignee,r.job_file,r.trips,r.trucks])}}
  const ctx=shiftContext();return {headers:['Truck','Client (Ethos)','Consignee','Activity','Job file','Handover status','Result','Trips','Units','Unit type','DN / gate pass','Container','Weight (t)','NIL reason','Remarks'],rows:ctx.all.flatMap(t=>{const lines=ctx.state.records[t.truck_id]||[],h=ctx.state.handover[t.truck_id],previous=ctx.handoverCarry.find(x=>x.truck_id===t.truck_id),hs=HANDOVER_STATES[h?.state||previous?.state]||'Not reported';if(!lines.length)return [[name(data.trucks,t.truck_id,'plate'),jobClientName(t.job),consigneeName(t.job),'Primary',t.job_file||t.file||'—',hs,ctx.carry.some(l=>l.truck_id===t.truck_id)?'On road from earlier shift':h?'Status recorded · no completed trips':'Not reported',0,'','','','','','',h?.remarks||previous?.remarks||'']];return lines.map(l=>[name(data.trucks,t.truck_id,'plate'),l.activity_kind==='secondary'?(l.activity_customer_name||name(data.customers,l.activity_ethos_customer)):jobClientName(t.job),l.activity_kind==='secondary'?(l.activity_ethos_consignee||'—'):consigneeName(t.job),l.activity_kind==='secondary'?'Secondary / shunting':'Primary',l.activity_kind==='secondary'?(l.activity_job_file===NO_FILE?'No job file created':l.activity_job_file===PENDING_FILE?'Pending':l.activity_job_file):t.job_file||t.file||'—',hs,l.mode==='road'?'Still on road':l.mode==='nil'?'NIL':'Trips completed',l.mode==='worked'?counts([l]).trips:0,l.units??'',l.unit_type,l.dn_or_gate_pass,l.container_no,l.weight_t??'',l.nil_reason,[l.activity_route,l.remarks,h?.remarks].filter(Boolean).join(' · ')])})}
 }
 function reportScreen(){
+ if(reportKind==='gps'&&!tracks())reportKind='allocation';
+ const kinds='<div class="tabs" role="group">'+[['allocation','Allocation'],['shift','Shift closing'],['day','Jobs done today'],['week','Jobs done this week'],...(tracks()?[['gps','GPS distance']]:[])].map(([v,l])=>'<button type="button" data-action="report-'+v+'" aria-pressed="'+(v===reportKind)+'">'+l+'</button>').join('')+'</div>';
+ const out='<div class="actions">'+action('export','Download list')+action('print','Print / Save PDF','primary')+'</div>';
+ if(reportKind==='gps')return kinds+out+'<div class="reporthead"><h2>AUTO TRUCKS — GPS DISTANCE</h2><p>All bases · last 7 days</p></div>'+(snap?trackingHtml('km',snap,{...freshState(),limit:500}):trackScreen());
  const o=reportRows(),sum=data.workSummary||{},isSummary=['day','week'].includes(reportKind),s=reportKind==='allocation'?slotName(slot):reportKind==='day'?'All shifts · daily':reportKind==='week'?(sum.week_start||'Monday')+' to '+data.date:slotName(shift);
- return '<div class="toolbar"><div>'+action('report-allocation','Allocation report',reportKind==='allocation'?'primary':'')+action('report-shift','Shift closing report',reportKind==='shift'?'primary':'')+action('report-day','Daily jobs completed',reportKind==='day'?'primary':'')+action('report-week','Weekly jobs completed',reportKind==='week'?'primary':'')+'</div><div>'+action('export','Export CSV')+action('print','Print / Save PDF','primary')+'</div></div><div class="reporthead"><h2>AUTO TRUCKS — '+esc(reportKind==='allocation'?'TRUCK ALLOCATION':isSummary?'COMPLETED WORK SUMMARY':'SHIFT CLOSING REPORT')+'</h2><p>'+esc(baseObj().name)+' · '+esc(data.date)+' · '+esc(s)+'</p><p class="source">CONTROL TOWER · '+esc(reportKind==='allocation'?(data.saves.some(x=>x.slot===slot)?'Saved allocation':'Not saved'):(isSummary?(reportKind==='week'&&!sum.week_complete?'Partial week (date permissions) · ':'')+'Completed trips only · includes open reports':shiftState().closed?'Closed shift':'Open shift'))+'</p></div>'+(isSummary?'<div class="metrics"><div class="metric"><small>Completed trips</small><strong>'+esc(reportKind==='day'?sum.daily_trips:sum.weekly_trips)+'</strong></div><div class="metric"><small>Distinct trucks</small><strong>'+esc(reportKind==='day'?sum.daily_trucks:sum.weekly_trucks)+'</strong></div></div>':'')+'<div class="tablewrap"><table><thead><tr>'+o.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+o.rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ return kinds+out+'<div class="reporthead"><h2>AUTO TRUCKS — '+esc(reportKind==='allocation'?'TRUCK ALLOCATION':isSummary?'COMPLETED WORK SUMMARY':'SHIFT CLOSING REPORT')+'</h2><p>'+esc(baseObj().name)+' · '+esc(data.date)+' · '+esc(s)+'</p><p class="source">CONTROL TOWER · '+esc(reportKind==='allocation'?(data.saves.some(x=>x.slot===slot)?'Saved allocation':'Not saved'):(isSummary?(reportKind==='week'&&!sum.week_complete?'Partial week (date permissions) · ':'')+'Completed trips only · includes open reports':shiftState().closed?'Closed shift':'Open shift'))+'</p></div>'+(isSummary?'<div class="metrics"><div class="metric"><small>Completed trips</small><strong>'+esc(reportKind==='day'?sum.daily_trips:sum.weekly_trips)+'</strong></div><div class="metric"><small>Distinct trucks</small><strong>'+esc(reportKind==='day'?sum.daily_trucks:sum.weekly_trucks)+'</strong></div></div>':'')+'<div class="tablewrap"><table><thead><tr>'+o.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+o.rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 }
+const SCREENS={today:todayScreen,allocation:allocationScreen,shift:shiftScreen,unfinished:unfinishedScreen,daily:dailyScreen,reports:reportScreen,registers:registerScreen,staff:staffScreen};
 function render(){
  if(!data)return;
- $('title').textContent=names[page];document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
- $('content').innerHTML=page==='allocation'?allocationScreen():page==='shift'?shiftScreen():page==='reports'?reportScreen():registerScreen(page);
+ if(!data.pages[page])openPage(page);
+ if(location.hash.slice(1)!==page)history.replaceState(null,'','#'+page);
+ $('title').textContent=names[page];document.title=names[page]+' | Auto Trucks';document.querySelectorAll('#nav [data-page]').forEach(b=>{const on=b.dataset.page===page;b.classList.toggle('active',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
+ $('scope').hidden=TRACKING.includes(page)||page==='staff';
+ $('content').innerHTML=(SCREENS[page]||trackScreen)();
+ finishTables($('content'));searchable($('content'));if(page==='staff'&&!staffList&&!access&&data.capabilities.staff)loadStaff();
+ if(page==='daily'&&!daily)loadDaily();if(page==='today'&&!yesterdayReport)loadYesterday();
+ if($('map')&&snap)mountMap($('map'),mapPoints(snap,track()),mapState,{tiles:LIVE_CONFIG.mapTiles,color:t=>truckState(t)[1],onTruck:openTruck,
+  onGroup:async items=>{const got=await ask({title:items.length+' trucks here',ok:'Open',fields:[{id:'v',label:'Truck',type:'search',required:true,options:items.map(t=>({value:t.id,label:t.registration,hint:truckState(t)[0]}))}]});if(got)openTruck(got.v)}});
+ if(page==='today'||page==='registers'||page==='reports'&&reportKind==='gps'||TRACKING.includes(page))loadSnap();
 }
+window.addEventListener('hashchange',()=>{const p=location.hash.slice(1);if(data&&!saving&&p!==page){access=null;notify(openPage(p)?'':'That page is not switched on for you.');render()}});
 function findJob(k){return allocation().groups.find(j=>j.key===k)}
 function ctxFallback(id){return shiftContext().handoverCarry.find(x=>x.truck_id===id)}
-function ensureEdit(id){const s=shiftState();if(!s.edits[id])s.edits[id]=structuredClone(s.records[id]||[]);s.openTruck=id;return s.edits[id]}
+function ensureEdit(id){const s=shiftState();s.seen[id]??=seenOf(id);if(!s.edits[id])s.edits[id]=structuredClone(s.records[id]||[]);s.openTruck=id;return s.edits[id]}
 $('content').addEventListener('change',e=>{
  const el=e.target,d=el.dataset;
+ if(d.acc&&access){
+  const v=el.value,a=access;
+  if(d.acc==='role'){a.levels={...ROLES[v].levels};a.anyDate=!!ROLES[v].anyDate}
+  else if(d.acc==='level')a.levels[d.key]=v;else if(d.acc==='anyDate')a.anyDate=el.checked;else if(d.acc==='active')a.active=v==='on';
+  else if(d.acc==='base')a.bases=v==='*'?(el.checked?['*']:[]):el.checked?[...a.bases.filter(b=>b!=='*'),v]:a.bases.filter(b=>b!==v);else{a[d.acc]=v;return}
+  const again='[data-acc="'+d.acc+'"]'+(el.type==='checkbox'||el.type==='radio'?'[value="'+CSS.escape(v)+'"]':'')+(d.key?'[data-key="'+d.key+'"]':'');render();$('content').querySelector(again)?.focus({preventScroll:true});return;
+ }
+ if('dailyView' in d){dailyView=el.value;render();return}
+ if(paste?.reports&&d.report!==undefined){
+  const r=paste.reports[d.report];
+  if('pall' in d){r.rows.forEach(w=>{w.state=el.value})}
+  else{const w=r.rows[d.prow];w[d.pfield]=d.pfield==='use'?el.checked:['trips','units'].includes(d.pfield)?(el.value===''?null:Number(el.value)):el.value;if(d.pfield==='truck_id')w.use=!!el.value;w.error=''}
+  render();return;
+ }
  if(d.jfield&&allocation().editing&&data.capabilities.allocate){
   const j=findJob(d.job);if(!j)return;j[d.jfield]=el.value;
   if(['ethos_customer','ethos_consignee'].includes(d.jfield)){j.file='';for(const t of j.trucks)t.file='';if(d.jfield==='ethos_customer')j.ethos_customer_name=(data.customers||[]).find(c=>c.id===el.value)?.name||'';render()}
   if(d.jfield==='file'){for(const t of j.trucks)t.file=el.value;render()}
  }else if(d.rfield&&allocation().editing&&data.capabilities.allocate){const j=findJob(d.job),t=j?.trucks.find(x=>x.key===d.row);if(!t)return;t[d.rfield]=el.value;
   if(d.rfield==='truck_id'){const truck=data.trucks.find(x=>x.id===el.value);t.driver_id=truck?.usual_driver_id||'';t.trailer_id=truck?.usual_trailer_id||'';if(!t.file)t.file=j.file;render()}
- }else if(d.hfield&&data.capabilities.enter&&!shiftState().closed){const s=shiftState(),old=s.handoverEdits[d.htruck]||s.handover[d.htruck]||shiftContext().handoverCarry.find(h=>h.truck_id===d.htruck)||{};s.handoverEdits[d.htruck]={...old,[d.hfield]:el.value};s.openTruck=d.htruck;}else if(d.tripfield&&data.capabilities.enter&&!shiftState().closed){const rows=ensureEdit(d.triptruck),r=rows.find(x=>x.key===d.tripkey);if(!r)return;r[d.tripfield]=el.value;if(d.tripfield==='mode'){if(r.mode!=='worked')r.activity_kind='primary';render()}if(['activity_ethos_customer','activity_ethos_consignee'].includes(d.tripfield)){r.activity_job_file='';render()}if(d.tripfield==='activity_kind')render()}
+ }else if(d.hfield&&data.capabilities.enter&&!shiftState().closed){const s=shiftState(),old=s.handoverEdits[d.htruck]||s.handover[d.htruck]||shiftContext().handoverCarry.find(h=>h.truck_id===d.htruck)||{};s.seen[d.htruck]??=seenOf(d.htruck);s.handoverEdits[d.htruck]={...old,[d.hfield]:el.value};s.openTruck=d.htruck;}else if(d.tripfield&&data.capabilities.enter&&!shiftState().closed){const rows=ensureEdit(d.triptruck),r=rows.find(x=>x.key===d.tripkey);if(!r)return;r[d.tripfield]=el.value;if(d.tripfield==='mode'){if(r.mode!=='worked')r.activity_kind='primary';render()}if(['activity_ethos_customer','activity_ethos_consignee'].includes(d.tripfield)){r.activity_job_file='';render()}if(d.tripfield==='activity_kind')render()}
+ keep();
 });
-$('content').addEventListener('input',e=>{if(e.target.id==='registerSearch'){registerSearch=e.target.value;render();const f=$('registerSearch');f?.focus();f?.setSelectionRange(registerSearch.length,registerSearch.length)}});
+$('content').addEventListener('input',e=>{
+ if(e.target.dataset.acc&&['full_name','email'].includes(e.target.dataset.acc)&&access){access[e.target.dataset.acc]=e.target.value;return}
+ if(e.target.id==='trackSearch'){const st=track();st.q=e.target.value;st.limit=60;mapState=page==='map'?{}:mapState;render();const f=$('trackSearch');f?.focus();f?.setSelectionRange(st.q.length,st.q.length);return}
+ if(e.target.id==='registerSearch'){registerSearch=e.target.value;render();const f=$('registerSearch');f?.focus();f?.setSelectionRange(registerSearch.length,registerSearch.length)}});
 $('workspace').addEventListener('click',async e=>{
  const b=e.target.closest('[data-action],[data-page]');if(!b||b.disabled||!data||saving)return;
- const d=b.dataset;if(d.page){page=d.page;registerSearch='';notify();render();return}
+ const d=b.dataset;if(d.page){openPage(d.page);access=null;registerSearch='';if(page==='staff')staffList=null;menu(false);notify();render();window.scrollTo(0,0);return}
  const a=d.action;
+ if(a==='truck'){$('found').hidden=true;$('find').value='';openTruck(d.truck);return}
+ if(a==='truck-close'){closeTruck();return}
+ if(b.closest('#truckPanel'))closeTruck();
+ if(a==='truck-map'){const t=snap.trucks.find(x=>x.id===d.truck);page='map';Object.assign(track(),{q:t.registration,group:''});mapState={};render();window.scrollTo(0,0);return}
+ if(a==='track-refresh'){notify('Refreshing…');await loadSnap(true);notify();render();return}
+ if(a==='track-tab'){Object.assign(track(),{tab:d.value,q:'',limit:60});render();return}
+ if(a==='track-group'){Object.assign(track(),{group:d.value,limit:60});mapState={};render();return}
+ if(a==='track-more'){track().limit+=100;render();return}
+ if(a==='register-tab'){registerTab=d.value;registerSearch='';render();return}
+ if(a==='goto'||a==='goto-now'||a==='open-draft'){
+  if(a!=='goto'){const [day,base]=a==='open-draft'?d.draft.split('|'):[operationalDate(),data.base];if(day!==data.date||base!==data.base){$('date').value=day;$('base').value=base;await changeScope(false);if(data.date!==day||data.base!==base)return}}
+  if(a==='open-draft'){const s=d.draft.split('|')[2];if(d.to==='shift')shift=s;else slot=s}
+  if(d.shift){shift=d.shift;paste=null}if(a!=='goto-now')page=d.to;if(d.truck)shiftState().openTruck=d.truck;
+  render();window.scrollTo(0,0);if(d.truck)document.querySelector('details[data-truck="'+CSS.escape(d.truck)+'"]')?.scrollIntoView();return;
+ }
+ if(a.startsWith('daily-')){
+  if(a==='daily-open'){dailyOpen=dailyOpen===d.metric?'':d.metric;render();$('dailyBehind')?.scrollIntoView({block:'nearest'});return}
+  if(a==='daily-sign')return signDaily();
+  if(a==='daily-copy')return shareDaily();
+  const date=a==='daily-go'?d.date:a==='daily-day'?addDays(data.date,Number(d.step)):data.date,base=d.base||data.base;
+  $('date').value=date;$('base').value=base;await changeScope(false);if(data.date===date&&data.base===base){page='daily';render();window.scrollTo(0,0)}return;
+ }
+ if(a==='finish-work'){
+  const w=(data.continuity?.open_work||[]).find(x=>x.truck_id===d.truck);if(!w||!data.capabilities.finish)return;
+  const got=await ask({title:'Finish '+w.plate,message:partyOf(w)+' · since '+w.since+(w.lines>1?' · '+w.lines+' allocation days':''),ok:'Save',fields:[{id:'outcome',label:'What happened?',type:'choice',required:true,options:[{value:'completed',label:'Completed'},{value:'cancelled',label:'Cancelled'},{value:'transferred',label:'Transferred to another truck'}]},{id:'note',label:'Short note (delivery reference, reason or new truck)',required:true}]});
+  if(got)await writeAction(b,()=>rpc('ct_finish_work',{p:{base_id:data.base,truck_id:w.truck_id,line_id:w.line_id,before:data.date,...got}}),w.plate+' is finished.');return;
+ }
+ if(a==='receive'){
+  const got=await ask({title:'Confirm handover to the '+shift+' shift',message:'You confirm that these trucks and their status were handed over to you.',ok:'Confirm handover',fields:[{id:'note',label:'Anything missing or different? (optional)',type:'textarea'}]});
+  if(got)await writeAction(b,()=>rpc('ct_confirm_handover',{p_base:data.base,p_date:data.date,p_shift:shift,p_note:got.note||null}),'Handover confirmed.');return;
+ }
+ if(a==='side-start'||a==='side-finish')shiftState().openTruck=d.truck;
+ if(a==='side-start'){
+  const list=(items,label='name')=>[{value:'',label:'None'},...(items||[]).map(x=>({value:x.id,label:x.label||x[label]}))];
+  const got=await ask({title:'Start secondary work · '+name(data.trucks,d.truck,'plate'),message:'Use this for local work that may continue into the next shift. The main job stays reserved.',ok:'Start',fields:[
+   {id:'ethos_customer',label:'Client (Ethos)',type:'search',options:list(data.customers)},{id:'ethos_consignee',label:'Consignee (Ethos)',type:'search',options:list(data.consignees)},
+   {id:'job_file',label:'Job file',type:'search',options:v=>[{value:NO_FILE,label:'No job file created'},{value:PENDING_FILE,label:'Pending confirmation'},...(v.ethos_customer||v.ethos_consignee?matchingFiles(v,data.files):[]).map(f=>({value:f.name,label:f.name,hint:[f.customerName,f.consignee].filter(Boolean).join(' → ')}))]},
+   {id:'route',label:'Route or work'},{id:'remarks',label:'Notes'}],check:v=>!v.ethos_customer&&!v.ethos_consignee?'Choose a client or consignee.':!v.job_file?'Choose the job file, or No job file created.':''});
+  if(got)await writeAction(b,()=>rpc('ct_side_work_start',{p:{...got,base_id:data.base,date:data.date,shift,truck_id:d.truck}}),'Secondary work started.');return;
+ }
+ if(a==='side-finish'){
+  const got=await ask({title:'Finish secondary work',ok:'Save',fields:[{id:'outcome',label:'Result',type:'choice',required:true,value:'done',options:[{value:'done',label:'Completed'},{value:'cancelled',label:'Cancelled'}]},{id:'trips',label:'Completed trips (counted in this shift)',type:'number',value:'1'},{id:'note',label:'Notes (needed if cancelled)'}],check:v=>v.outcome==='done'?(/^([1-9]|[1-4]\d|50)$/.test(v.trips)?'':'Enter 1 to 50 completed trips.'):v.note.trim()?'':'Enter why it was cancelled.'});
+  if(got)await writeAction(b,()=>rpc('ct_side_work_finish',{p:{...got,id:d.side,date:data.date,shift}}),'Secondary work saved.');return;
+ }
+ if(a.startsWith('paste-')){
+  if(a==='paste-open')paste={text:'',reports:null};
+  if(a==='paste-close')paste=null;
+  if(a==='paste-again')paste={text:'',reports:null};
+  if(a==='paste-read'){paste.text=$('pasteText').value;const reports=readReports(paste.text,data.trucks);if(!reports.length)return notify('No truck registrations were found in this text.',true);paste.reports=reports;preparePaste()}
+  if(a==='paste-scope'){const r=paste.reports[d.report];if(r.date&&r.date!==data.date){$('date').value=r.date;await changeScope(false);if(data.date!==r.date)return}if(r.shift&&baseObj().has_shifts)shift=r.shift;for(const x of paste.reports)for(const w of x.rows){w.ready=false;if(!w.known)w.truck_id=''}preparePaste()}
+  if(a==='paste-save'){
+   const r=paste.reports[d.report];busy(true);notify('Saving…');
+   try{const n=await savePaste(r),left=r.rows.filter(w=>w.use).length;if(!r.rows.length)paste.reports=paste.reports.filter(x=>x!==r);
+    if(!paste.reports.length)paste=null;await fetchWorkspace(data.date,data.base);
+    notify(n+' line(s) saved.'+(left?' '+left+' need attention, shown in red.':''),left>0)}
+   catch(e){notify(e.message,true)}finally{busy(false)}
+   return;
+  }
+  notify();render();return;
+ }
+ if(a.startsWith('staff-')){
+  if(a==='staff-back'){access=null;notify();render();return}
+  if(a==='staff-add'||a==='staff-edit'){notify();editStaff(staffList?.find(x=>x.id===d.user));return}
+  const u=staffList?.find(x=>x.id===d.user);busy(true);
+  try{
+   if(a==='staff-reset'){if(await sure('Reset password?',u.full_name+' will need a new temporary password.','Reset password')){const r=await staffService({action:'reset',id:u.id});await showPassword(u.full_name||u.email,r.password);notify('Password reset.')}}
+   else await saveAccess();
+  }catch(e){notify(e.message,true)}finally{busy(false)}
+  if(!access)staffList=null;render();return;
+ }
  if(a==='slot'){slot=d.value;notify();render();return}
  if(a==='shift'){shift=d.value;notify();render();return}
- if(['report-allocation','report-shift','report-day','report-week'].includes(a)){reportKind=a.slice(7);page='reports';render();return}
+ if(['report-allocation','report-shift','report-day','report-week','report-gps'].includes(a)){reportKind=a.slice(7);page='reports';render();return}
  if(a==='print'){window.print();return}
- if(a==='export'){const o=reportRows(),csv=v=>{let s=String(v??'');if(/^[\s\uFEFF]*[=+@-]/.test(s)&&isNaN(Number(s))||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};const content=[o.headers,...o.rows].map(r=>r.map(csv).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='auto-trucks-'+reportKind+'-'+data.date+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);return}
- if(['edit-allocation','discard-allocation','add-job','remove-job','copy-previous','save-allocation','add-line','remove-line','apply-file'].includes(a)){
+ if(a==='export'){if(page==='daily'&&!daily?.report||(TRACKING.includes(page)||page==='registers'||reportKind==='gps'&&page==='reports')&&!snap)return;const o=reportRows(),csv=v=>{let s=String(v??'');if(/^[\s\uFEFF]*[=+@-]/.test(s)&&isNaN(Number(s))||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};const content=[o.headers,...o.rows].map(r=>r.map(csv).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='auto-trucks-'+(page==='daily'?'daily-report-'+data.base:page==='reports'?reportKind:page==='registers'?registerTab:page)+'-'+data.date+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);return}
+ if(['edit-allocation','discard-allocation','add-job','remove-job','copy-previous','save-allocation','add-line','add-many','remove-line','apply-file'].includes(a)){
   if(!data.capabilities.allocate)return notify('Your account cannot edit allocations for this base/date.',true);
   const st=allocation();
-  if(a==='edit-allocation'){st.before=structuredClone(st.groups);st.editing=true;notify('Editing allocation. Save to commit changes.');render();return}
+  if(a==='edit-allocation'){st.before=structuredClone(st.groups);st.editing=true;notify('Editing allocation. Save to commit changes.');keep();render();return}
   if(!st.editing)return;
-  if(a==='discard-allocation'){st.groups=st.before||groupsFrom(data,data.date,data.base,slot);st.editing=false;render();return}
+  if(a==='discard-allocation'){st.groups=st.before||groupsFrom(data,data.date,data.base,slot);drafts.delete(allocKey(slot));keep();render();return}
   if(a==='add-job'){const j=newJob();j.status_id=data.statuses.find(x=>x.name==='Allocated')?.id||'';st.groups.push(j)}
   if(a==='remove-job')st.groups=st.groups.filter(x=>x.key!==d.job);
-  if(a==='copy-previous'){const old=groupsFrom(data,data.prev,data.base,slot);if(!old.length)return notify('No accessible allocation in this slot on the previous day.',true);st.groups.push(...copyGroups(old));notify('Copied prior allocation. Choose current job files explicitly.');}
+  if(a==='copy-previous'){const old=groupsFrom(data,data.prev,data.base,slot);if(!old.length)return notify('No accessible allocation in this slot on the previous day.',true);st.groups.push(...copyGroups(old,data.statuses.find(x=>x.name==='Allocated')?.id||''));notify('Copied prior allocation as new work (status Allocated). Choose current job files explicitly.');}
   if(a==='add-line'){const j=findJob(d.job);if(j){const t=newLine();t.file=j.file;j.trucks.push(t)}}
+  if(a==='add-many'){
+   const j=findJob(d.job);if(!j)return;const used=new Set(st.groups.flatMap(x=>x.trucks.map(t=>t.truck_id)));
+   const got=await ask({title:'Add several trucks',message:'Paste registrations from WhatsApp, tick trucks below, or both. Usual drivers and trailers are filled in.',ok:'Add trucks',fields:[{id:'text',label:'Paste registrations',type:'textarea',rows:4},{id:'ids',label:'Trucks not yet in this allocation',type:'checks',options:data.trucks.filter(t=>!used.has(t.id)).map(t=>({value:t.id,label:t.plate}))}]});
+   if(!got)return;const p=platesIn(got.text,data.trucks),ids=[...new Set([...p.found,...got.ids])].filter(id=>!used.has(id));
+   j.trucks=j.trucks.filter(t=>t.truck_id);
+   for(const id of ids){const t=data.trucks.find(x=>x.id===id);j.trucks.push({...newLine(),truck_id:id,driver_id:t.usual_driver_id||'',trailer_id:t.usual_trailer_id||'',file:j.file})}
+   if(!j.trucks.length)j.trucks.push(newLine());
+   notify(ids.length+' truck(s) added.'+(p.unknown.length?' Not found: '+p.unknown.join(', ')+'.':'')+(p.found.some(id=>used.has(id))?' Trucks already in this allocation were skipped.':''),p.unknown.length>0);
+  }
   if(a==='remove-line'){const j=findJob(d.job);if(j)j.trucks=j.trucks.filter(t=>t.key!==d.row)}
   if(a==='apply-file'){const j=findJob(d.job);if(j)j.trucks.forEach(t=>t.file=j.file)}
   if(a==='save-allocation'){
    const errors=validateAllocation(st.groups,data,slot);if(errors.length)return notify(errors.join(' · '),true);
-   if(!confirm('Save this allocation to Control Tower?'))return;
+   if(!await sure('Save this allocation?',st.groups.reduce((n,j)=>n+j.trucks.length,0)+' truck line(s) · '+data.date+' · '+slotName(slot),'Save allocation'))return;
    await writeAction(b,()=>persistAllocation(st),'Allocation saved successfully.');return;
 
   }
-  render();return;
+  keep();render();return;
  }
  if(['add-trip','remove-trip','save-trip','sim-arrival','other-truck','close-shift','reopen-shift'].includes(a)){
   const s=shiftState();
@@ -284,22 +705,27 @@ $('workspace').addEventListener('click',async e=>{
    const ctx=shiftContext(),missing=ctx.all.filter(t=>baseObj().has_shifts?!s.handover[t.truck_id]:!s.records[t.truck_id]?.length&&!ctx.carry.some(l=>l.truck_id===t.truck_id));if(missing.length)return notify('Save truck handover / report: '+missing.map(t=>name(data.trucks,t.truck_id,'plate')).join(', '),true);
    if(Object.keys(s.edits).length||Object.keys(s.handoverEdits).length)return notify('Save or resolve unsaved truck reports before closing.',true);
    if(!ctx.rows.length&&!Object.keys(s.records).length)return notify('No eligible trucks or trip reports. Review the allocation before closing.',true);
-   if(!confirm('Close and lock this shift report?'))return;
+   if(!await sure('Close and lock this shift?','Reports cannot be changed afterwards unless a supervisor reopens the shift.','Close shift'))return;
    await writeAction(b,async()=>{const r=await rpc('ct_close_shift_v3',{p_date:data.date,p_base:data.base,p_shift:shift});if(r?.ok===false||r===false)throw Error(msg(r));},'Shift closed and locked.');return;
   }
-  if(a==='reopen-shift'){if(!data.capabilities.reopen||!s.closed)return;const reason=prompt('Reason for reopening this shift:');if(!reason?.trim())return notify('A reason is required.',true);await writeAction(b,async()=>{const r=await rpc('reopen_shift',{p_date:data.date,p_base:data.base,p_shift:shift,p_reason:reason.trim()});if(r?.ok===false||r===false)throw Error(msg(r));},'Shift reopened.');return}
+  if(a==='reopen-shift'){if(!data.capabilities.reopen||!s.closed)return;const reason=(await ask({title:'Reopen this shift?',ok:'Reopen',fields:[{id:'v',label:'Reason',required:true}]}))?.v;if(!reason)return;await writeAction(b,async()=>{const r=await rpc('reopen_shift',{p_date:data.date,p_base:data.base,p_shift:shift,p_reason:reason.trim()});if(r?.ok===false||r===false)throw Error(msg(r));},'Shift reopened.');return}
 
   if(!data.capabilities.enter||s.closed)return notify('This shift is locked or your account cannot enter trips.',true);
   const id=d.truck||d.triptruck;
   if(a==='other-truck'){const k=$('otherTruck')?.value;if(!k)return notify('Choose a truck.',true);s.extras.push(k);s.openTruck=k}
   if(a==='add-trip')ensureEdit(id).push(blankTrip(d.unit));
   if(a==='remove-trip')s.edits[id]=ensureEdit(id).filter(r=>r.key!==d.tripkey);
-  if(a==='sim-arrival'){if(s.edits[id]||s.handoverEdits[id])return notify('Save this truck report before confirming arrival.',true);if(!confirm('Confirm this truck has arrived?'))return;await writeAction(b,async()=>{const r=await rpc('ct_mark_trip_arrived_v3',{p_line:d.road,p_date:data.date,p_base:data.base,p_shift:shift});if(r?.ok===false||r===false)throw Error(msg(r));},'Arrival recorded.');return}
+  if(a==='sim-arrival'){if(s.edits[id]||s.handoverEdits[id])return notify('Save this truck report before confirming arrival.',true);if(!await sure('Truck arrived?','The trip will be counted in the '+shift+' shift.','Mark arrived'))return;await writeAction(b,async()=>{const r=await rpc('ct_mark_trip_arrived_v3',{p_line:d.road,p_date:data.date,p_base:data.base,p_shift:shift});if(r?.ok===false||r===false)throw Error(msg(r));},'Arrival recorded.');return}
 
   if(a==='save-trip'){
-   const rows=s.edits[id]||s.records[id]||[];const h=s.handoverEdits[id]||s.handover[id]||ctxFallback(id);if(baseObj().has_shifts&&!h?.state)return notify('Choose the closing truck status first.',true);if(h&&!s.handoverEdits[id]&&!s.handover[id])s.handoverEdits[id]=h;const errors=validateTrips(rows,s.records,id,baseObj().has_shifts);if(errors.length)return notify(errors.join(' · '),true);
+   const rows=s.edits[id]||s.records[id]||[];const h=s.handoverEdits[id]||s.handover[id]||ctxFallback(id);if(baseObj().has_shifts&&!h?.state)return notify('Choose the closing truck status first.',true);if(h&&!s.handoverEdits[id]&&!s.handover[id]){s.seen[id]??=seenOf(id);s.handoverEdits[id]=h}const errors=validateTrips(rows,s.records,id,baseObj().has_shifts);if(errors.length)return notify(errors.join(' · '),true);
    await writeAction(b,()=>persistTrip(id,rows,s),'Truck report saved successfully.');return;
   }
-  render();
+  keep();render();
  }
 });
+openPage(location.hash.slice(1));
+if(liveResume()){
+ $('signIn').disabled=true;$('signIn').textContent='Loading…';
+ fetchWorkspace().catch(e=>{if(e instanceof LiveAuthError||/expired|sign in/i.test(e.message))liveForget();$('loginError').textContent=e.message}).finally(()=>{$('signIn').disabled=false;$('signIn').textContent='Sign in'});
+}
