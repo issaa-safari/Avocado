@@ -351,16 +351,17 @@ async function editMaster(tab,id){
 /** Put a moving truck on the running allocation from an alert or an Ethos trip. */
 async function assignJob(id,first=''){
  const t=data.trucks.find(x=>x.id===id);if(!t)return notify('This truck is not active. Check Master data.',true);
+ const selected=truckCards(snap).find(x=>x.truck===id);
  const files=filesForTruck(id,data,snap,first);if(!files.length)return notify('No open Ethos job file was found. Press Refresh, or send the truck to the supervisor.',true);
  const line=data.lines.filter(l=>l.truck_id===id&&l.date===data.date).at(-1),driver=line?.driver_id||t.usual_driver_id||'',places=[{value:'',label:'Leave for dispatch'},...data.places.map(p=>({value:p.id,label:(onGps(p.id)?'📍 ':'')+p.name}))];
- const base=t.base_id||'',got=await ask({title:'Assign a job to '+t.plate,message:'Call the driver first. The truck goes on today’s allocation and dispatch completes the rest.',ok:'Assign job',fields:[
+ const base=t.base_id||'',got=await ask({title:'Assign a job to '+t.plate,message:(selected?.move?'Journey '+fmt(selected.move.started)+'. ':'')+'Call the driver first. The truck goes on today’s allocation and dispatch completes the rest.',ok:'Assign job',fields:[
   {id:'file',label:'Job file (★ = likely, from this truck’s Ethos trips and past jobs)',type:'search',required:true,value:files[0].rank?files[0].value:'',options:files},
   {id:'driver',label:'Driver',type:'search',size:4,value:driver,options:[{value:'',label:'Not known yet'},...data.drivers.map(d=>({value:d.id,label:d.full_name}))]},
   {id:'from',label:'From',type:'search',size:4,value:'',options:places},{id:'to',label:'To',type:'search',size:4,value:'',options:places},
   ...(base?[]:[{id:'base',label:'Base',type:'choice',required:true,options:data.bases.map(b=>({value:b.id,label:b.name}))}]),
   {id:'note',label:'What did the driver say?',type:'textarea',rows:2,required:true}]});
  if(!got)return;
- const p={...got,truck:id,still_out:{}};
+ const p={...got,truck:id,journey:selected?.earlier?null:selected?.journey?.move_id,still_out:{}};
  for(let i=0;i<4;i++){
   const r=await rpc('ct_assign_job',{p});
   if(r?.ok){await fetchWorkspace(data.date,data.base);await loadSnap(true);notify(t.plate+' is on the '+name(data.allBases,p.base||base)+' allocation of '+r.date+' with '+p.file+'. Dispatch completes the other details.');return}
@@ -372,8 +373,8 @@ async function assignJob(id,first=''){
 async function alertStep(a,id){
  const c=truckCards(snap).find(x=>x.truck===id);if(!c)return notify('This alert is already closed.');
  if(a==='approve-move'){
-  const got=await ask({title:'Approve '+c.plate+' without a job',message:'For fuel, workshop or yard. The alert closes and the approval is recorded with your name.',ok:'Approve',fields:[{id:'purpose',label:'Why is it moving?',type:'choice',required:true,options:[['Fuelling','Fuel'],['Workshop','Workshop'],['Yard movement','Yard'],['Inspection','Inspection'],['Repositioning','Going to another base']].map(([value,label])=>({value,label}))},{id:'hours',label:'Allowed for how many hours?',type:'number',step:'any',value:'2',required:true},{id:'note',label:'Note',type:'textarea',rows:2,required:true}],check:v=>Number(v.hours)>0&&Number(v.hours)<=24?'':'Enter up to 24 hours.'});
-  if(!got)return;await rpc('ct_approve_movement',{p:{truck:id,purpose:got.purpose,note:got.note,due:new Date(Date.now()+got.hours*3600000).toISOString()}});await loadSnap(true);return notify(c.plate+' is approved.');
+  const got=await ask({title:'Approve '+c.plate+' without a job',message:(c.move?'Journey '+fmt(c.move.started)+'. ':'')+'For fuel, workshop or yard. The alert closes and the approval is recorded with your name.',ok:'Approve',fields:[{id:'purpose',label:'Why is it moving?',type:'choice',required:true,options:[['Fuelling','Fuel'],['Workshop','Workshop'],['Yard movement','Yard'],['Inspection','Inspection'],['Repositioning','Going to another base']].map(([value,label])=>({value,label}))},{id:'hours',label:'Allowed for how many hours?',type:'number',step:'any',value:'2',required:true},{id:'note',label:'Note',type:'textarea',rows:2,required:true}],check:v=>Number(v.hours)>0&&Number(v.hours)<=24?'':'Enter up to 24 hours.'});
+  if(!got)return;await rpc('ct_approve_movement',{p:{truck:id,journey:c.journey?.move_id,purpose:got.purpose,note:got.note,due:new Date(Date.now()+got.hours*3600000).toISOString()}});await loadSnap(true);return notify(c.plate+' is approved.');
  }
  const sup=a==='to-supervisor',got=await ask({title:(sup?'Send ':'Close ')+c.plate+(sup?' to the supervisor':''),message:sup?'The supervisor sees it at the top of Alerts and must answer within 30 minutes.':'Use this when you checked and nothing more is needed.',ok:sup?'Send':'Close alert',fields:[{id:'note',label:sup?'What did you find?':'What did you check?',type:'textarea',rows:2,required:true}]});
  if(!got)return;await rpc('ct_truck_cases',{p:{truck:id,op:sup?'supervisor':'checked',ids:caseIds(c),note:got.note}});await loadSnap(true);notify(c.plate+(sup?' is with the supervisor.':' is closed.'));
@@ -510,7 +511,7 @@ function todayScreen(){
  tasks.push(task(!open.length&&!side.length,open.length||side.length?(open.length+side.length)+' unfinished job(s)':'No unfinished jobs from earlier days',open.length?esc(open.slice(0,8).map(w=>w.plate).join(', ')+(open.length>8?' and '+(open.length-8)+' more':'')):'',open.length||side.length?go('unfinished','Open list'):''));
  tasks.sort((a,b)=>a.includes('class="task done')-b.includes('class="task done'));
  const big=(p,label,value,warn)=>data.pages[p]&&snap?'<button type="button" class="metric '+(warn?'warn':'')+'" data-page="'+p+'"><small>'+label+'</small><strong>'+value+'</strong></button>':'';
- return (snap&&data.pages.alerts?centre(snap,ctGroup,ctLimit):'')+'<div class="metrics"><div class="metric"><small>'+(current?'Current shift':'Reporting')+'</small><strong>'+esc(current?current+' shift':b.has_shifts?data.date:'Whole day')+'</strong><small>'+esc(current?SHIFT_TIMES[current]:'')+'</small></div><div class="metric"><small>Trucks reported now</small><strong>'+esc(reported||'—')+'</strong></div>'+(data.pages.unfinished?'<button type="button" class="metric '+(open.length?'warn':'')+'" data-page="unfinished"><small>Unfinished jobs</small><strong>'+(open.length+side.length)+'</strong></button>':'')+(snap?big('map','Trucks moving',snap.trucks.filter(t=>t.status==='Moving').length)+big('delays','Late at customers',snap.trucks.filter(late).length,snap.trucks.some(late))+big('alerts','Open cases',(snap.desk?.cases||[]).filter(c=>!c.closed).length)+big('alerts','Live alerts',alerts(snap).filter(a=>a.kind==='act').reduce((n,a)=>n+a.rows.length,0)):'')+'</div><h2>To do</h2><ul class="tasks">'+tasks.join('')+'</ul>';
+ return (snap&&data.pages.alerts?centre(snap,ctGroup,ctLimit,b,snapError):'')+'<div class="metrics"><div class="metric"><small>'+(current?'Current shift':'Reporting')+'</small><strong>'+esc(current?current+' shift':b.has_shifts?data.date:'Whole day')+'</strong><small>'+esc(current?SHIFT_TIMES[current]:'')+'</small></div><div class="metric"><small>Trucks reported now</small><strong>'+esc(reported||'—')+'</strong></div>'+(data.pages.unfinished?'<button type="button" class="metric '+(open.length?'warn':'')+'" data-page="unfinished"><small>Unfinished jobs</small><strong>'+(open.length+side.length)+'</strong></button>':'')+(snap?big('map','Trucks moving',snap.trucks.filter(t=>t.status==='Moving').length)+big('delays','Late at customers',snap.trucks.filter(late).length,snap.trucks.some(late))+big('alerts','Open cases',(snap.desk?.cases||[]).filter(c=>!c.closed).length)+big('alerts','Live alerts',alerts(snap).filter(a=>a.kind==='act').reduce((n,a)=>n+a.rows.length,0)):'')+'</div><h2>To do</h2><ul class="tasks">'+tasks.join('')+'</ul>';
 }
 const goButton=(p,label,extra='')=>data.pages[p]?action('goto',label,'',false,'data-to="'+p+'" '+extra):'';
 function unfinishedScreen(){
@@ -735,10 +736,22 @@ $('workspace').addEventListener('click',async e=>{
  if(a==='truck-close'){closeTruck();return}
  if(b.closest('#truckPanel'))closeTruck();
  if(a==='truck-map'){const t=snap.trucks.find(x=>x.id===d.truck);page='map';Object.assign(track(),{q:t.registration,group:''});mapState={};render();window.scrollTo(0,0);return}
+ if(a==='ct-duty'){
+  if(!await sure('Take the current '+baseObj().name+' shift?','You will own new alerts, unassigned cases and outstanding duty cases for this base. Review and acknowledge each incident separately.','Take shift'))return;
+  try{const n=await rpc('ct_take_shift',{p_base:d.id});await loadSnap(true);notify('Shift accepted · '+n+' cases taken.')}
+  catch(e){notify(e.message,true);await loadSnap(true)}
+  return;
+ }
  if(a==='ct-group'||a==='ct-more'){if(a==='ct-more')ctLimit=Infinity;else {ctGroup=ctGroup===d.id?'':d.id;ctLimit=12}render();return}
  if(a==='ct-case'){
-  page='alerts';render();const id=snap?.desk?.cases?.find(c=>c.id===d.id)?.truck,card=document.querySelector('[data-card="'+CSS.escape(id||'')+'"]');
-  if(card){const box=card.closest('details');if(box)box.open=true;card.scrollIntoView({block:'center'});card.classList.add('ct-focus')}
+  page='alerts';Object.assign(track(),{tab:'',group:'',q:'',limit:Infinity});render();const id=snap?.desk?.cases?.find(c=>c.id===d.id)?.truck,card=document.querySelector('[data-card="'+CSS.escape(id||'')+'"]');
+  if(card){
+   const box=card.closest('details');if(box)box.open=true;
+   const incident=card.querySelector('[data-incident="'+CSS.escape(d.id)+'"]');
+   const target=incident&&card.querySelectorAll('[data-incident]').length>1?incident:card;
+   if(target===incident)incident.closest('details').open=true;
+   target.scrollIntoView({block:'center'});target.classList.add('ct-focus');
+  }
   return;
  }
  if(a==='draft-match'||a==='confirm-match'){

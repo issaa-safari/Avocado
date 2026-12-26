@@ -267,18 +267,21 @@ try{
  await db.query("insert into public.ethos_sync_log(at,mode,ok) values(now(),'headers:orders',true)");
  const now_=(await db.query("select d::text d,s from app.ct_running_shift('mombasa')")).rows[0],assign=(p,u=tracker)=>as(u,'select public.ct_assign_job($1)',[{truck:tk[0],file:'SO-TST-2026-09001',driver:dv,note:'Driver called',...p}]);
  assert.deepEqual((await db.query("select d::text d,s from app.ct_running_shift('mombasa','2026-12-10 05:59+03') union all select d::text,s from app.ct_running_shift('mombasa','2026-12-10 15:30+03') union all select d::text,s from app.ct_running_shift('nairobi','2026-12-10 05:59+03')")).rows.map(x=>x.d+x.s),['2026-12-093rd','2026-12-102nd','2026-12-10Day']);
- // Two journeys of one truck make one case; an older one never opens another.
+ // One card per truck, one decision per journey.
  const move=(t,ago,stopped=true)=>one("insert into app.ct_movements(truck,base,started,stopped,km,location,finding,stage) values($1,'mombasa',now()-$2::interval,case when $3 then now()-$2::interval+interval '2 minutes' end,6,'Yard','No allocation at departure',0) returning id",[t,ago,stopped]);
- await move(tk[0],'20 minutes');await db.query('select app.ct_evaluate()');await move(tk[0],'5 minutes');await move(tk[0],'40 minutes');await db.query('select app.ct_evaluate()');await db.query('select app.ct_evaluate()');
- const cases=t=>db.query('select id,closed is null as open,resolved_file from app.ct_followup where truck=$1 and move_id is not null',[t]).then(x=>x.rows);
- assert.equal((await cases(tk[0])).length,1);
+ await move(tk[0],'20 minutes');await db.query('select app.ct_evaluate()');const target=await move(tk[0],'5 minutes');await move(tk[0],'40 minutes');await db.query('select app.ct_evaluate()');await db.query('select app.ct_evaluate()');
+ const cases=t=>db.query('select id,move_id,closed is null as open,resolved_file from app.ct_followup where truck=$1 and move_id is not null',[t]).then(x=>x.rows);
+ assert.equal((await cases(tk[0])).length,3);
  assert.match((await assign({},reader)).error,/cannot assign/);assert.match((await assign({},other)).error,/cannot work at that base/);assert.match((await assign({note:' '})).error,/driver said/);assert.match((await assign({file:'NOPE'})).error,/open Ethos job file/);
- r=await assign({});assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.cases,1);assert.equal(r.date,now_.d);
+ const older=(await cases(tk[0])).find(x=>x.move_id!==target);
+ assert.match((await assign({journey:older.move_id})).error,/Journey changed/);
+ assert.equal((await cases(tk[0])).filter(x=>x.open).length,3);
+ r=await assign({journey:target});assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.cases,1);assert.equal(r.date,now_.d);
  const job=(await db.query('select j.tracking_by,j.ethos_customer,j.ethos_consignee,l.job_file,l.driver_id,l.slot from public.allocation_trucks l join public.allocation_jobs j on j.id=l.job_id where l.id=$1',[r.line])).rows[0];
  assert.deepEqual([job.tracking_by,job.ethos_customer,job.ethos_consignee,job.job_file,job.driver_id],['Test','CUST-A','ASSIGN CONSIGNEE','SO-TST-2026-09001',dv]);
- assert.deepEqual((await cases(tk[0])).map(x=>[x.open,x.resolved_file]),[[false,'SO-TST-2026-09001']]);
+ assert.deepEqual((await cases(tk[0])).filter(x=>x.move_id===target).map(x=>[x.open,x.resolved_file]),[[false,'SO-TST-2026-09001']]);
  assert.equal(await one('select issue from app.ct_coverage($1,now())',[tk[0]]),'Authorised');
- await db.query('select app.ct_evaluate()');assert.equal((await cases(tk[0])).filter(x=>x.open).length,0,'The answered journey does not come back');
+ await db.query('select app.ct_evaluate()');assert.equal((await cases(tk[0])).filter(x=>x.open).length,2,'Keep the other two journeys open');
  assert.match((await assign({})).error,/already allocated/);
  // Added late to a whole-day plan: earlier shifts that had ended do not ask for it.
  {const d='2026-12-05',lt=await add('trucks','plate','ASN005E');const x=await save(chief,plan(d,'day',lt,{driver_id:null,trailer_id:null}));assert.equal(x.ok,true,JSON.stringify(x));const want=s=>one('select count(*)::int from app.ct_shift_expected($1,$2,$3) where truck_id=$4',[d,'mombasa',s,lt]);
@@ -297,11 +300,37 @@ try{
  const act=(p,u=tracker)=>as(u,'select public.ct_truck_cases($1)',[{truck:tk[3],ids:[c4.id],note:'No answer',...p}]);
  assert.match((await act({op:'supervisor'},reader)).error,/permission/);assert.match((await act({op:'supervisor',ids:[]})).error,/Refresh/);assert.match((await act({op:'supervisor'},other)).error,/Refresh/);
  r=await act({op:'supervisor'});assert.equal(r.ok,true,JSON.stringify(r));assert.equal(await one('select owner_name from app.ct_followup where id=$1',[c4.id]),'Supervisor');
- const ok=(u,due="now()+interval '2 hours'")=>one('select '+due).then(d=>as(u,'select public.ct_approve_movement($1)',[{truck:tk[3],purpose:'Fuelling',due:d.toISOString(),note:'Going for fuel'}]));
+ const ok=(u,due="now()+interval '2 hours'")=>one('select '+due).then(d=>as(u,'select public.ct_approve_movement($1)',[{truck:tk[3],journey:c4.move_id,purpose:'Fuelling',due:d.toISOString(),note:'Going for fuel'}]));
  assert.match((await ok(tracker)).error,/./);assert.equal((await cases(tk[3]))[0].open,true);
  r=await ok(chief);assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.cases,1);assert.equal((await cases(tk[3]))[0].open,false);
- assert.equal(await one("select has_function_privilege('anon','public.ct_assign_job(jsonb)','execute') or has_function_privilege('authenticated','app.ct_answer_cases(uuid,uuid,text,text)','execute')"),false);
- console.log('Assign a job from an alert: one case per truck, today’s allocation, conflicts and access passed.');
+ assert.equal(await one("select has_function_privilege('anon','public.ct_assign_job(jsonb)','execute') or has_function_privilege('authenticated','app.ct_answer_journey(uuid,uuid,uuid,text,text)','execute')"),false);
+ const duty=u=>as(u,"select public.ct_take_shift('mombasa')");
+ assert.match((await duty(other)).error,/Tracking access/);
+ assert.match((await duty(reader)).error,/Tracking access/);
+ assert.ok(await duty(tracker)>=2);
+ assert.match((await duty(chief)).error,/already taken/);
+ assert.equal(await duty(tracker),0);
+ const gap=await one("insert into app.ct_gaps(truck,base,starts) values($1,'mombasa',date_trunc('second',now())-interval '1 hour') returning starts",[tk[0]]);
+ await db.query("select app.ct_case($1,'mombasa','GPS offline','gap/'||extract(epoch from $2::timestamptz-interval '15 min'),'Silent',2)",[tk[0],gap]);
+ assert.equal(await one("select owner_name from app.ct_followup where truck=$1 and kind='GPS offline'",[tk[0]]),'Test');
+ await db.query('update app.ct_gaps set ends=now() where truck=$1',[tk[0]]);
+ await db.query('select app.ct_sync_recovery();select app.ct_sync_recovery()');
+ assert.equal(await one("select count(*)::int from app.ct_journal where kind='Signal returned'"),1);
+ assert.equal(await one("select closed is not null from app.ct_followup where truck=$1 and kind='GPS offline'",[tk[0]]),true);
+ assert.equal((await cases(tk[0])).filter(x=>x.open).length,2);
+ // A recovered signal must not close a case already under investigation.
+ await db.query("insert into app.ct_gaps values($1,'mombasa',$2,now())",[tk[1],gap]);
+ await db.query("select app.ct_case($1,'mombasa','GPS offline','gap/'||extract(epoch from $2::timestamptz-interval '15 min'),'Investigating',3)",[tk[1],gap]);
+ await db.query('select app.ct_sync_recovery()');
+ assert.equal(await one("select closed is null from app.ct_followup where truck=$1 and kind='GPS offline'",[tk[1]]),true);
+ // Simulate the next shift. Duty carries over, personal acknowledgements do not happen automatically.
+ await db.query("update app.ct_duty set boundary=boundary-interval '1 day' where base='mombasa'");
+ await db.query("update app.ct_followup set opened=opened-interval '1 day' where duty_officer=$1",[tracker]);
+ await db.query("update app.ct_journal set at=at-interval '1 day' where kind='Shift accepted'");
+ assert.ok(await duty(chief)>=2);
+ assert.equal(await one("select count(*)::int from app.ct_followup where truck=$1 and closed is null and duty_officer=$2 and acknowledged is null",[tk[0],chief]),2);
+ assert.equal(await one("select owner_name from app.ct_followup where id=$1",[c4.id]),'Supervisor');
+ console.log('Assign a job from an alert: one case per journey, today’s allocation, conflicts and access passed.');
  }
  // Page access: the database hides what the administrator hides, and both sides use the same rules.
  {

@@ -64,7 +64,7 @@ export function movement(t,s){
  if(m?.finding)return m.finding==='Covered'?'Authorised':m.finding==='No allocation at departure'?'Unauthorised movement':m.finding;
  return 'Checking movement';
 }
-export function centre(s,filter='',limit=12){
+export function centre(s,filter='',limit=12,base=null,syncError=''){
  if(!s?.desk?.policy)return '';
  const d=s.desk,T=s.trucks,now=Date.parse(s.generatedAt),open=(d.cases||[]).filter(c=>!c.closed);
  const group=(...types)=>new Set(open.filter(x=>types.includes(x.kind)).map(x=>x.truck));
@@ -80,14 +80,18 @@ export function centre(s,filter='',limit=12){
   'Road stops':T.filter(t=>road.has(t.id)),'GPS offline':T.filter(t=>offline.has(t.id)),
   'Management':T.filter(t=>open.some(c=>c.truck===t.id&&c.management_at)),
   'Handover':T.filter(t=>open.some(c=>c.truck===t.id&&c.handed)),
+  'Unassigned':T.filter(t=>open.some(c=>c.truck===t.id&&!c.owner_name)),
   'Follow-up due':T.filter(t=>open.some(c=>c.truck===t.id&&Date.parse(c.due)<=now))
  };
  const selected=Object.hasOwn(groups,filter)?groups[filter]:null;
  const grid=Object.entries(groups).map(([k,v],i)=>'<button type="button" data-action="ct-group" data-id="'+esc(k)+'" class="'+(i>=6&&v.length?'attention ':'')+'" aria-pressed="'+(k===filter)+'">'+esc(k)+'<b>'+v.length+'</b></button>').join('');
- const cases=open.filter(c=>(!selected||selected.some(t=>t.id===c.truck))&&(filter!=='Handover'||c.handed)&&(filter!=='Management'||c.management_at)&&(filter!=='Follow-up due'||Date.parse(c.due)<=now))
+ const cases=open.filter(c=>(!selected||selected.some(t=>t.id===c.truck))&&(filter!=='Unassigned'||!c.owner_name)&&(filter!=='Handover'||c.handed)&&(filter!=='Management'||c.management_at)&&(filter!=='Follow-up due'||Date.parse(c.due)<=now))
   .sort((a,b)=>b.priority-a.priority||Date.parse(a.due)-Date.parse(b.due));
  const fleet=selected?'<h3>'+esc(filter)+' '+btn('ct-group','Clear')+'</h3><div class="ct-list">'+selected.map(t=>btn('truck',t.registration+' · '+charge(t),t.id,'data-truck="'+esc(t.id)+'"')).join('')+'</div>':'';
- return '<section class="ct-centre"><div class="toolbar"><h2>Tracking control centre</h2>'+btn('track-refresh','Refresh')+'</div><small>Live · all accessible bases · '+esc(new Date(now).toLocaleTimeString('en-GB',{timeZone:'Africa/Nairobi'}))+' EAT · counts may overlap</small><div class="ct-grid">'+grid+'</div>'+fleet+
+ const minutes=Math.floor((Date.now()-Date.parse(s.gpsSync?.at))/60000);
+ const sync=syncError?'Refresh failed. Showing saved positions.':!s.gpsSync?.ok||!Number.isFinite(minutes)?'GPS sync unavailable':('GPS synced '+(minutes<=0?'just now':minutes+' min ago'));
+ const duty=base&&Object.hasOwn(d.duty||{},base.id)?'<div class="toolbar"><b>'+esc(base.name)+' · '+esc(d.duty[base.id]||'No tracking officer on duty')+'</b>'+(!d.duty[base.id]&&d.work?btn('ct-duty','Take shift',base.id):'')+'</div>':'';
+ return '<section class="ct-centre"><div class="toolbar"><h2>Tracking control centre</h2>'+btn('track-refresh','Refresh')+'</div>'+duty+'<p class="'+(syncError||!s.gpsSync?.ok||minutes>=6?'notice error':'muted')+'">'+esc(sync)+'</p><small>All accessible bases · '+esc(new Date(now).toLocaleTimeString('en-GB',{timeZone:'Africa/Nairobi'}))+' EAT · counts may overlap</small><div class="ct-grid">'+grid+'</div>'+fleet+
   '<h3>Actions · '+cases.length+' open</h3>'+cases.slice(0,limit).map(c=>{
     const level=['','Review','Urgent','Escalated','Management'][c.priority]||'Review';
     const issue=c.kind==='Customer delay'?(c.priority>=2?'Customer time exceeded':'Approaching detention'):c.kind==='Idle truck'?['','Idle 24h','Idle 48h','Idle 72h'][c.priority]||c.kind:c.route_alert?'Route deviation':c.eta&&Date.parse(c.eta)<now?'ETA overdue':c.eta_risk?'ETA at risk':c.kind;

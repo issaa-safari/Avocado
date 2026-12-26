@@ -116,3 +116,16 @@ Master data, Customer places: an administrator presses Edit to say what a Wialon
 - Three stories, each with its own database, 80 checks: `daily-work.mjs`, `tracking-and-admin.mjs`, `every-button.mjs`. Run with `TEST_DATABASE_URL`, `NODE_PATH=$(npm root -g)` and `CHROMIUM_PATH`; `SHOTS=<dir>` keeps pictures, `ONLY=<text>` runs matching checks.
 - ct_35: a parked truck whose tracker sleeps keeps its customer clock; confirming a job file works; jobs keep the order they were entered in.
 - Screens: the departure day stays answered after a load offloads on a later day, so a reopened day can close; plain words when the connection fails.
+
+## Tracking shift queue — ct_36, pending deployment
+
+Keep the tracking officer in Today and Alerts. Use Customer delays to confirm visits and Other reports to review the day. No new pages or external integrations are required.
+
+1. On Today select the base, check GPS sync age and take the current shift. This claims unassigned cases and carries forward duty cases. A named handoff remains with its recipient. A shift claim does not count as an incident acknowledgement. One officer takes duty per base per operational shift.
+2. Investigate urgent incidents first. Confirm the driver’s instructions and check the current allocation and Ethos file. A later assignment or supervisor permit answers only the chosen latest journey. Older journeys remain individually reviewable on the same truck card.
+3. For confirmed GPS recovery, the monitor closes untouched signal incidents and journals the recovery. Officers retain escalated or investigated incidents for review. A successful fleet sync says nothing about the age of an individual truck’s position.
+4. For a customer delay, verify arrival, activity, agreed free time and the contract stop event before billing. At changeover review outstanding calls, overdue cases and supervisor escalations.
+
+Release order: verify the deployed schema against the migration history through ct_34, including earlier manually applied SQL. Preserve a recoverable backup. Apply only missing changes through ct_35 and then ct_36 transactionally before activating the matching Worker. The first monitor pass reconciles existing recovered gaps. Test a representative restore in isolation. Never replay earlier migrations blindly.
+
+Pilot acceptance: for seven days have a tracking officer take each staffed shift, review unassigned cases, compare departures with allocation and Ethos records, and reconcile customer waits and the signed daily report with the supervisor. Resolve missing tracker links, base assignments and customer terms with operations.
