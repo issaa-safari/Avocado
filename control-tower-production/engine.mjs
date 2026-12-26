@@ -66,13 +66,18 @@ export function liveNormalize(raw,nowMs=Date.now()){
   const handover=active&&incoming&&incoming.truck===a.truck_id&&incoming?.base===(a.base_id||job.base_id)?incoming:null;
   const carryFrom=handover&&['loading','on_road','at_customer','offloading'].includes(handover.state)
    ? liveIso(handover.reportedAt) : '';
-  const start=stepAt('on_way')||liveDateStart(job.date);
+  const slot=a.slot||job.slot;
+  const shifted=raw.shiftBases?.some(b=>b.id===(a.base_id||job.base_id)&&b.has_shifts);
+  const startTime={'1st':'06:00','2nd':'15:30','3rd':'23:00'}[slot]||(shifted?'06:00':'00:00');
+  const endTime={'1st':'15:30','2nd':'23:00','3rd':'06:00'}[slot]||(shifted?'06:00':'00:00');
+  const start=[liveIso(job.date+'T'+startTime+':00+03:00'),stepAt('on_way'),liveIso(a.created_at)].filter(Boolean).sort().at(-1);
+  const until=new Date(Date.parse(job.date+'T'+endTime+':00+03:00')+(endTime<=startTime?86400000:0)).toISOString();
   const truckKey=String(a.truck_id);
   if(!timelines.has(truckKey))timelines.set(truckKey,[]);
   if(!['Cancelled','Replaced'].includes(status)){
-   timelines.get(truckKey).push({id:String(a.id),date:job.date,start,finish,active,carry,carryFrom});
+   timelines.get(truckKey).push({id:String(a.id),date:job.date,start,until,finish,active,carry,carryFrom});
   }
-  jobs.push({handover:handover?.label||'',openSince:openWork.get(String(a.id))?.since||'',carryover:Boolean(carry||handover||active&&openWork.has(String(a.id)))&&job.date<today,id:String(a.id),reference:a.job_file||String(job.id).slice(0,8),truck:String(a.truck_id),truckPlate:truckName(a.truck_id),driver:driverName(a.driver_id),customer:cust?.name||job.ethos_customer_name||job.ethos_customer||job.ethos_consignee||'No customer set',consignee:job.ethos_consignee||'',origin:placeIndex.get(String(job.from_place_id))?.name||'Unknown',destination:placeIndex.get(String(job.to_place_id))?.name||'Unknown',status,source:'Auto Trucks allocation',date:job.date,dispatchAt:stepAt('on_way'),arrivalAt:stepAt('arrived')||(s?.step==='arrived'?liveIso(a.step_at):''),departureAt:stepAt('on_way_back'),deliveryEvidence,finishedAt:liveIso(a.finished_at),recordedOffloaded,reportedTrips,confirmedNote:Boolean(verified),confirmedTripCount:recordedTripLinks.length,confirmedNoteStatus:verified?noteMap.get(String(verified.ethos_name))?.status||'Unknown':'',progressSteps:recordedSteps.map(x=>({step:x.step,at:liveIso(x.at),source:x.source||'Unknown',site:x.site_name||''})),slot:a.slot||job.slot||'',baseId:a.base_id||job.base_id||'',dispatchStateAt:liveIso(a.step_at||a.updated_at),clientId:job.client_id||'',allocationId:job.id,deliveryNote:verified?.ethos_name||candidate?.ethos_name||''})
+  jobs.push({handover:handover?.label||'',openSince:openWork.get(String(a.id))?.since||'',carryover:Boolean(carry||handover||active&&openWork.has(String(a.id)))&&job.date<today,id:String(a.id),file:a.job_file||'',fileState:a.job_file_state||'',reference:a.job_file||String(job.id).slice(0,8),truck:String(a.truck_id),truckPlate:truckName(a.truck_id),driver:driverName(a.driver_id),customer:cust?.name||job.ethos_customer_name||job.ethos_customer||job.ethos_consignee||'No customer set',consignee:job.ethos_consignee||'',origin:placeIndex.get(String(job.from_place_id))?.name||'Unknown',destination:placeIndex.get(String(job.to_place_id))?.name||'Unknown',status,source:'Auto Trucks allocation',date:job.date,dispatchAt:stepAt('on_way'),arrivalAt:stepAt('arrived')||(s?.step==='arrived'?liveIso(a.step_at):''),departureAt:stepAt('on_way_back'),deliveryEvidence,finishedAt:liveIso(a.finished_at),recordedOffloaded,reportedTrips,confirmedNote:Boolean(verified),confirmedTripCount:recordedTripLinks.length,confirmedNoteStatus:verified?noteMap.get(String(verified.ethos_name))?.status||'Unknown':'',progressSteps:recordedSteps.map(x=>({step:x.step,at:liveIso(x.at),source:x.source||'Unknown',site:x.site_name||''})),slot:a.slot||job.slot||'',baseId:a.base_id||job.base_id||'',dispatchStateAt:liveIso(a.step_at||a.updated_at),clientId:job.client_id||'',allocationId:job.id,deliveryNote:verified?.ethos_name||candidate?.ethos_name||''})
  }
  const byLine=liveMap(jobs);
  function assignmentAt(truck,at,current=false){
@@ -81,7 +86,7 @@ export function liveNormalize(raw,nowMs=Date.now()){
   const candidates=(timelines.get(truck)||[]).filter(line=>{
    if(line.date>day||line.start>at||line.finish&&at>=line.finish)return false;
    if(current&&!line.active)return false;
-   return line.date===day||line.carry||Boolean(line.finish)||(line.carryFrom&&line.carryFrom<=at);
+   return at<line.until||line.carry||Boolean(line.finish)||(line.carryFrom&&line.carryFrom<=at);
   });
   // Overlapping windows require review. Never guess from the last edit time.
   if(current&&candidates.length>1){
@@ -113,10 +118,18 @@ export function liveNormalize(raw,nowMs=Date.now()){
   if(['Moving','Offline','GPS stale','No GPS fix','No tracker link'].includes(status)){dwell=null;arrival=''}
   const mapped=geo?byClientGeo.get(String(geo.wialon_id)):null;
   const inferredClient=mapped?clientIndex.get(String(mapped.client_id)):undefined;
-  const customer=status==='At customer'?(inferredClient?.name||geo?.name||'Unmapped customer'):'';
+  const customer=geo?.site_type==='customer'?(inferredClient?.name||geo?.name||'Unmapped customer'):'';
   const clientHours=liveNumber(mapped?.free_hours)??liveNumber(inferredClient?.free_hours);
   const sla=clientHours!=null&&clientHours>=0?clientHours:null;
-  return {id,lastMoving,assignmentConflict:conflicts.has(id),conflictingJobs:conflicts.get(id)||'',registration:t.plate,driverId:String(job?.driver?raw.allocations.find(a=>String(a.id)===job.id)?.driver_id||t.usual_driver_id||'':t.usual_driver_id||''),driver:job?.driver||driverName(t.usual_driver_id),status,location:geo?.name||p?.place||'No current GPS fix',lat,lon,speed,dwell,customer,jobId:job?.id||'',updatedAt:fix,arrival,sla,slaSource:sla!==null?'Configured customer SLA':'SLA not configured / mapping unresolved',fixState:!t.wialon_unit_id?'No tracker link':!fix?'No GPS fix':stale?(age>=24?'Offline 24h+':'Stale GPS fix'):'Recent GPS fix',stopEvidence:status==='Idle'?'Recent completed stop, still stationary; verify continuity':arrival?'Matched open geofence visit':'Arrival or stop duration unverified',baseId:t.base_id||'',ownership:t.ownership||'',wialonLinked:Boolean(t.wialon_unit_id),geofenceType:geo?.site_type||'',lastFixAgeMinutes:age==null?null:Math.round(age*60),customerMapping:geo?.site_type==='customer'?(mapped?'Mapped':(geoMaps.get(String(geo.wialon_id))||[]).length>1?'Ambiguous':'Unmapped'):'Not applicable'}
+  const watched=raw.desk?.visits?.find(w=>w.truck===id&&!w.departed);
+  const inside=geo?.site_type==='customer'&&Boolean(t.wialon_unit_id);
+  const atCustomer=Boolean(watched||inside);
+  if(atCustomer){
+   arrival=watched?.arrived||liveIso(open?.arrived_at)||'';
+   const end=watched?.stop_rule==='offload'?watched.offload:watched?.stop_rule==='paperwork'?watched.paperwork:null;
+   dwell=arrival?liveAgo(arrival,end?Date.parse(end):nowMs):null;
+  }
+  return {id,atCustomer,visit:watched||null,lastMoving,assignmentConflict:conflicts.has(id),conflictingJobs:conflicts.get(id)||'',registration:t.plate,driverId:String(job?.driver?raw.allocations.find(a=>String(a.id)===job.id)?.driver_id||t.usual_driver_id||'':t.usual_driver_id||''),driver:job?.driver||driverName(t.usual_driver_id),status,location:geo?.name||p?.place||'No current GPS fix',lat,lon,speed,dwell,customer:watched?.customer||watched?.place||customer,jobId:job?.id||'',updatedAt:fix,arrival,sla:watched?watched.free_hours:sla,slaSource:sla!==null?'Configured customer SLA':'SLA not configured / mapping unresolved',fixState:!t.wialon_unit_id?'No tracker link':!fix?'No GPS fix':stale?(age>=24?'Offline 24h+':'Stale GPS fix'):'Recent GPS fix',stopEvidence:status==='Idle'?'Recent completed stop, still stationary; verify continuity':arrival?'Matched open geofence visit':'Arrival or stop duration unverified',baseId:t.base_id||'',ownership:t.ownership||'',wialonLinked:Boolean(t.wialon_unit_id),geofenceType:geo?.site_type||'',lastFixAgeMinutes:age==null?null:Math.round(age*60),customerMapping:geo?.site_type==='customer'?(mapped?'Mapped':(geoMaps.get(String(geo.wialon_id))||[]).length>1?'Ambiguous':'Unmapped'):'Not applicable'}
  });
  const driverAssignments=new Map(trucks.filter(t=>t.driverId).map(t=>[t.driverId,t]));
  const drivers=raw.drivers.map(d=>{const t=driverAssignments.get(String(d.id));return {id:String(d.id),name:d.full_name,truck:t?.id||'',truckPlate:t?.registration||'Unassigned',phone:'Not displayed',status:t?'Assigned':'Unassigned',baseId:d.base_id||''}});
@@ -148,5 +161,5 @@ export function liveNormalize(raw,nowMs=Date.now()){
  const qualityGeofences=raw.geofences.filter(g=>g.site_type==='customer').map(g=>{const ms=geoMaps.get(String(g.wialon_id))||[],m=byClientGeo.get(String(g.wialon_id)),client=m?clientIndex.get(String(m.client_id)):null,configured=m?liveNumber(m.free_hours)??liveNumber(client?.free_hours):null;return {id:String(g.wialon_id),name:g.name,customer:client?.name||'Unverified',mapping:ms.length>1?'Ambiguous':m?'Mapped':'Unmapped',status:ms.length>1?'Ambiguous':m?'Mapped':'Unmapped',sla:configured,siteType:g.site_type}});
  const evidence=jobs.map(j=>({...j,status:!raw.ethosAllowed?'ERP restricted':j.recordedOffloaded&&j.confirmedNote&&j.confirmedTripCount?'Corroborated evidence':j.recordedOffloaded&&j.confirmedNote?'Operational + note evidence':j.recordedOffloaded?'Operational progress · review ERP':j.confirmedNote||j.confirmedTripCount?'ERP link · operational progress unverified':'Awaiting evidence'}));
 
- return {environment:'production',generatedAt:now,source:'Auto Trucks Control Tower · synchronized records',trucks,drivers,jobs,trips,events,erpTrips,ethosAllowed:raw.ethosAllowed,ethosFresh,submittedNotes:submitted.map(n=>({id:n.name,date:n.posting_date,customer:n.customer_name||n.customer||'Unmapped',truck:n.truck_id?String(n.truck_id):'',status:n.status,sourceSystem:n.source_system||''})),qualityTrucks,qualityGeofences,evidence,gpsSync:raw.gpsSync,ethosSync:raw.ethosSync,live:true,sourceCounts:{positions:raw.positions.length,active:trucks.length,visits:raw.visits.length},historyStart:raw.startDay}
+ return {desk:raw.desk||{},environment:'production',generatedAt:now,source:'Auto Trucks Control Tower · synchronized records',trucks,drivers,jobs,trips,events,erpTrips,ethosAllowed:raw.ethosAllowed,ethosFresh,submittedNotes:submitted.map(n=>({id:n.name,date:n.posting_date,customer:n.customer_name||n.customer||'Unmapped',truck:n.truck_id?String(n.truck_id):'',status:n.status,sourceSystem:n.source_system||''})),qualityTrucks,qualityGeofences,evidence,gpsSync:raw.gpsSync,ethosSync:raw.ethosSync,live:true,sourceCounts:{positions:raw.positions.length,active:trucks.length,visits:raw.visits.length},historyStart:raw.startDay}
 }

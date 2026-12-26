@@ -39,6 +39,8 @@ async function fromShift(change={}){
   if(table==='gps_sync_log')assert.equal(url.searchParams.get('mode'),'eq.positions');
   if(table==='profiles')return response([{id,active:true,permissions:['dashboard'],bases:['mombasa']}]);
   if(table==='bases')return response([{id:'mombasa'},{id:'nairobi'}]);
+  if(table==='ct_continuity_context')return response({open_work:[]});
+  if(table==='ct_tracking_desk')return response({});
   if(table==='ct_handover_context'){
    requests.push(Object.fromEntries(url.searchParams));
    return response({carry:[{...handover,...change}]});

@@ -6,49 +6,55 @@ Independent production release for the Auto Trucks operational workflow. It does
 - Operator authentication is scoped to this database. Dashboard permission permits read-only access to evidence; allocation and shift mutations use validated RPCs and date/base authorization. The provider integrations are server-side read-only.
 - Allocation pulls the full active Ethos customer master and consignee catalogue. Job files filter by exact ERP customer ID or normalized consignee, or both when both are selected. Saves validate the selected parties and an eligible job file or the explicit "No job file created" or "Pending confirmation" state. Billing client and consignee are retained separately; the consignee is preferred for operational reporting when selected. Customer catalogue refreshes hourly.
 - Do not copy provider credentials, service-role keys, driver personal data or database exports into this repository. Do not point this release at the existing OPS database.
-- Tests: `node tests/dispatch-model.mjs`, `node tests/snapshot-api.mjs`, `node tests/live-normalize.cjs`, `node tests/live-ui.cjs`.
-- Deployment configuration is in `wrangler.jsonc`. The frontend must be deployed separately; existing OPS CI/CD remains unchanged.
 
-## Dispatch and local checks
+## December tracking desk
 
-The dispatch UI and model include the features recovered from the live
-`dispatch-draft-protection-1` release. The Worker serves `public/dispatch-ui.mjs`
-through its assets binding so there is only one copy of the UI to maintain.
-The release depends on the Control Tower functions `ct_handover_context`,
-`ct_work_summary`, `ct_shift_activity_choices`, `ct_save_trip_lines_v3`,
-`ct_mark_trip_arrived_v3` and `ct_close_shift_v3`. The two SQL files in
-`migrations/` do not create a complete database.
+The 24 December live Worker and its twelve assets were recovered in f953b5d.
+The operational function reference under baseline is for comparison only.
+This repository does not bootstrap an empty Supabase project.
 
-Run `node tests/dispatch-browser.cjs` with Playwright and Chromium installed.
-For system Chromium set `CHROMIUM_PATH=/usr/bin/chromium`. The test intercepts
-all page requests and simulates sign-in and saves without touching a live account.
-Drafts stay in memory. Saving one truck leaves other edits open, and reloading or
-signing out with pending edits requires confirmation.
+Use the Control Tower directory as the working directory. Run the eight suites in tests
+with Node and set CHROMIUM_PATH for both browser suites. The browser fixtures intercept
+all requests. The historical live-ui test also exercises the legacy rendering code.
 
-## Tracking and handover
+For a project already on the 24 December schema, apply ct_25_tracking.sql and
+ct_26_reports.sql together, once, in one transaction. Test the transaction with
+a rollback first. Check both cron jobs, run history, page and base permissions.
+The database rejects the old arrival-only RPC. Existing staff tabs should reload.
+A prior Worker by itself cannot roll back the database changes.
 
-Run `node tests/isolation.mjs` alongside the four tests above from this directory.
-It checks the Worker route, browser connection policy and configured Supabase hosts offline.
+Run `node bundle.mjs` then bundle entry.mjs in ESM format with esbuild for the
+single Worker deployment. Use a versions upload, check the previously active version,
+then activate only the approved build of autotrucks-control-tower. The served static
+files are explicitly listed in bundle.mjs. The root OPS deployment workflows do not
+apply. Do not publish public/ as a separate website.
 
-Dispatch and tracking use the same shift boundaries. Before 06:00 EAT the third
-shift belongs to the previous operational date. The snapshot uses the authorized
-incoming handover for the selected shift and matches by base, truck and allocation
-line. Handover notes stay in dispatch. A breakdown alone is not journey evidence.
-Secondary work is included in dispatch reports and excluded from primary trip counts.
+### Operating the desk
 
-In Data integrity & mapping, filter by **Last seen moving · overdue** to review
-linked trucks whose last fix is over 15 minutes old and whose recorded speed
-exceeded 2 km/h. The Wialon sync indicator tracks position pulls. A successful
-pull does not guarantee a recent fix for each truck. Overlap warnings list the
-competing dispatch references, dates, slots and bases for manual review.
-
-The fleet, GPS movements and site events share an assignment lookup. Dates use East Africa time.
-An unfinished active line with on-road shift evidence or recorded operational progress can carry
-forward. A plan alone stays on its allocation date. The lookup uses the recorded on-way time
-when available, otherwise midnight on the allocation date. A recorded finish ends the window.
-Overlapping windows stay unmatched for review. A GPS match never proves delivery.
-The snapshot includes seven calendar days. Older open work requires a separate authorized
-lookup before this can cover arbitrarily long journeys.
+- Alerts shows active cases, the seven-day movement register and case history.
+  The tracking preset grants case work via job_control. Administrators should review
+  existing profiles. Management remains read-only. Supervisors or administrators
+  can grant temporary file approvals for a specific active assignment. The owner,
+  evidence and file deadline are required. Verify the Ethos file before resolution.
+- Monitor runs every minute against the latest available Wialon data. Positions
+  normally sync every five minutes. A moving fix is a review signal. GPS history
+  reconciles completed segments of at least 2 km from the last 24 hours. The first
+  run includes recent movements predating the desk. Reconcile those with dispatch.
+  A route watch needs a destination and ETA. Enter two or more latitude,longitude
+  points for a corridor alert. A missed ETA remains visible until case resolution.
+- Customer delays supports manual verified gates and queues, evidence, timestamps
+  and 90 days of visit statements. Admins can set hours per site and the stop event
+  per client. Exit is the default. An estimated arrival, missing fix or excess hours
+  alone is insufficient to charge a customer. Check with the driver and review evidence.
+  Provider exits, two distinct outside fixes after a visit, or staff evidence close a stay.
+- Use EAT. Mombasa shifts start at 06:00, 15:30 and 23:00. The night closes at 06:00.
+  Confirm delivery in the offload shift. An overnight carried trip requires the actual
+  offload timestamp. Manually entered batches are confirmed by shift. Enter journeys
+  separately from multi-container quantities. Copy the preliminary report at 07:00
+  and sign by 09:00. The scheduled snapshot is in-app. External sharing remains manual.
+- Pilot with the manual record for seven days. Compare all departures, including
+  unassigned movements, and job files. Reconcile signed trips with evidence. Track
+  response times, GPS gaps, customer hours and outstanding cases at every handover.
 
 ## Production verification before release
 

@@ -9,6 +9,7 @@ const shift = '3rd';
 const workspace = {
   base:'mombasa', bases:[{id:'mombasa', name:'Mombasa', has_shifts:true}],
   date:'2026-12-22', today:'2026-12-23', trucks,
+  pages:{today:'see',allocation:'work',shift:'work',reports:'see'},continuity:{open_work:[],side_work:[],receipts:[]},
   capabilities:{allocate:true, enter:true, close:true},
   handover:{
     current:[], expected:trucks.map(t => ({shift,truck_id:t.id})),
@@ -40,7 +41,8 @@ async function run(){
       if(url.origin===project && url.pathname==='/auth/v1/token'){
         return route.fulfill({json:{access_token:'test',refresh_token:'test',expires_in:3600,user:{id:'test'}}});
       }
-      if(url.origin===project && url.pathname==='/rest/v1/rpc/ct_save_trip_lines_v3'){
+      if(url.pathname.endsWith('ct_daily_overview'))return route.fulfill({json:[]});
+      if(url.origin===project && url.pathname==='/rest/v1/rpc/ct_save_truck_report'){
         const {p}=request.postDataJSON();
         saves.push(p);
         workspace.handover.current.push({truck_id:p.truck_id,shift:p.shift,state:p.handover_state});
@@ -49,12 +51,13 @@ async function run(){
       errors.push('Unexpected request '+url.pathname);
       return route.abort();
     });
-    await page.goto(origin+'/dispatch.html');
+    await page.goto(origin+'/index.html');
     await page.fill('#identity','operator@example.test');
     await page.fill('#password','synthetic');
     await page.click('#signIn');
     await page.waitForSelector('#workspace');
     assert.deepEqual(dates,['2026-12-23','2026-12-22']);
+    await page.click('[data-page="allocation"]');
     await page.click('[data-action="edit-allocation"]');
     await page.click('[data-page="shift"]');
     const card=id=>page.locator('details[data-truck="'+id+'"]');
@@ -72,9 +75,9 @@ async function run(){
     assert.equal(await card('B').locator('select[data-hfield]').inputValue(),'waiting_fuel');
     await page.click('[data-page="allocation"]');
     assert.ok(await page.isVisible('[data-action="save-allocation"]'));
-    const prompt = page.waitForEvent('dialog').then(dialog=>dialog.dismiss());
+
     await page.click('#reload');
-    await prompt;
+    await page.locator('dialog [data-cancel]').click();
     assert.equal(dates.length,3);
     await page.click('[data-page="reports"]');
     await page.click('[data-action="report-week"]');

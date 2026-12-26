@@ -109,3 +109,4 @@ button.metric.warn, .metric.warn strong { color:#8b5d00; }
  td[data-label=""] { display:block; } td[data-label=""]::before { content:none; } td[data-label]:empty { display:none; } td .actions { grid-column:2; } td[data-label] > * { grid-column:2; } td select { min-width:0; } button.plate { font-size:1.05rem; justify-self:start; padding:6px 0; }
 }
 @media print { .tabs, .chips, .find, #menu { display:none !important; } button.plate { display:inline !important; color:#000; text-decoration:none; } }
+.roads-missing{position:absolute;bottom:24px;left:8px;right:8px;background:#fff4cf;padding:6px 10px;color:#53380c;font-size:13px;pointer-events:none}

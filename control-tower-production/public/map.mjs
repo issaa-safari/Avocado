@@ -20,7 +20,7 @@ export function mountMap(el,points,state,{tiles='',color,onTruck,onGroup}){
   if(tiles)for(let i=Math.floor(left/SIZE);i*SIZE<left+w;i++)for(let j=Math.floor(top/SIZE);j*SIZE<top+h;j++)if(j>=0&&j<n){
    const img=node('img','tile',Math.round(i*SIZE-left),Math.round(j*SIZE-top));img.alt='';img.draggable=false;
    // The map service asks to know which site uses it. It receives the site address and the area viewed, nothing about trucks.
-   img.referrerPolicy='origin';img.onerror=()=>img.remove();img.src=tiles.replace('{z}',state.z).replace('{x}',(i%n+n)%n).replace('{y}',j);all.push(img);
+   img.referrerPolicy='origin';img.onerror=()=>{if(!img.isConnected)return;img.remove();if(!el.querySelector('.roads-missing')){const notice=document.createElement('div');notice.className='roads-missing';notice.textContent='Road imagery unavailable. Check the truck list for positions.';el.append(notice)}};img.src=tiles.replace('{z}',state.z).replace('{x}',(i%n+n)%n).replace('{y}',j);all.push(img);
   }else;else for(const [name,lat,lon] of TOWNS){const [x,y]=project(lat,lon,state.z),e=node('span','town',x-left,y-top);e.textContent=name;all.push(e)}
   for(const g of groups(points,state.z)){
    const x=g.x-left,y=g.y-top;if(x<-20||y<-20||x>w+20||y>h+20)continue;const b=node('button','pin',x,y),one=g.items.length===1;

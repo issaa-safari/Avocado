@@ -52,8 +52,8 @@ export function readReports(text,trucks){
  }
  for(const x of reports){
   x.title=x.title.join(' · ').slice(0,160);
-  // "Total trips = nil" answers for every listed truck; a container report without trips counts loads as containers.
-  for(const row of x.rows){if(x.totalTrips===0&&row.trips==null)Object.assign(row,{nil:true,trips:0});if(row.trips==null&&row.unit_type==='containers')row.trips=row.units}
+  // "Total trips = nil" answers for every listed truck; multiple containers require a journey count.
+  for(const row of x.rows){if(x.totalTrips===0&&row.trips==null)Object.assign(row,{nil:true,trips:0});if(row.trips==null&&row.unit_type==='containers'&&row.units===1)row.trips=1}
   x.readTrips=x.rows.reduce((s,w)=>s+(w.trips||0),0);x.missing=x.rows.filter(w=>w.trips==null).length;
   const want=x.totalTrips??x.totalContainers;
   x.agrees=want==null?null:want===x.readTrips&&!x.missing;
