@@ -362,4 +362,43 @@ try{
  assert.match((await ns()).error,/Explain the trucks/);assert.equal((await ns({note:'Truck in workshop'})).ok,true);
  console.log('Daily report, signing, corrections and delivery-note matching passed.');
  }
+ {
+  // Storage: clean-up, warning, and a backup file that really can be put back.
+  const {collect,pack}=await import('../public/backup.mjs'),{restore}=await import('../release/restore-backup.mjs'),{writeFileSync,mkdtempSync,rmSync}=await import('node:fs'),{join}=await import('node:path'),{tmpdir}=await import('node:os');
+  await db.query("insert into cron.job_run_details(status,start_time) select 'succeeded',now()-n*interval '1 day' from generate_series(1,10) n");
+  await db.query("insert into public.gps_sync_log(mode,ok,at) select 'today',true,now()-n*interval '1 day'-interval '1 hour' from generate_series(1,20) n");
+  await db.query("insert into public.ethos_sync_log(mode,ok,at) select 'x',true,now()-n*interval '1 day'-interval '1 hour' from generate_series(1,20) n");
+  const print=async()=>{const all=(await db.query("select sch||'.'||tab t from app.ct_backup_tables('live') order by 1")).rows,o={};for(const {t} of all)o[t]=await one("select count(*)||md5(coalesce(string_agg(to_jsonb(x)::text,'|' order by to_jsonb(x)::text),'')) from "+t+' x');return o};
+  const was=await print(),clean=await one('select app.ct_cleanup()');
+  assert.equal(clean.job_log,4);assert.equal(clean.gps_log,7);assert.equal(clean.ethos_log,7);
+  assert.deepEqual(await print(),was,'the clean-up touches nothing but the logs');
+  assert.equal(await one("select count(*)::int from cron.job where jobname='ct-cleanup'"),1);
+  for(const sql of ["select public.ct_storage_status()","select public.ct_backup_start('live')","select public.ct_backup_part('live','public.audit_log')","select public.ct_backup_done('{}')"])assert.match((await as(dispatcher,sql)).error,/Administrator required/);
+  let st=await as(boss,'select public.ct_storage_status()');assert.equal(st.due,true);assert.equal(st.warn,false);assert.deepEqual(st.old,[]);
+  for(const t of ['auth.users','vault.secrets','public.trucks'])assert.match((await as(boss,"select public.ct_backup_part('live',$1)",[t])).error,/Unknown table/);
+  assert.deepEqual((await as(boss,"select public.ct_backup_start('auth')")),{tables:[],big:[]});
+  await db.query("insert into public.audit_log(table_name,row_id,action) select 'test',n::text,'INSERT' from generate_series(1,2500) n");
+  let late=0;
+  const call=async(name,a)=>{
+   if(name==='ct_backup_start')return as(boss,'select public.ct_backup_start($1)',[a.p_source]);
+   const r=await as(boss,'select public.ct_backup_part($1,$2,$3::jsonb)',[a.p_source,a.p_table,a.p_after===null?null:JSON.stringify(a.p_after)]);assert.equal(r.error,undefined,r.error);return r;
+  };
+  const before=await print(),made=await collect('live',call);
+  assert.ok(made.rows>2500);assert.equal(made.tables,Object.keys(before).length);
+  const dir=mkdtempSync(join(tmpdir(),'ct-')),file=join(dir,'b.json.gz');
+  try{
+   writeFileSync(file,Buffer.from(await (await pack(made.text)).arrayBuffer()));
+   assert.match((await as(boss,'select public.ct_backup_done($1)',[{source:'live',tables:3,rows:1,bytes:1}])).error,/not complete/);
+   await as(boss,'select public.ct_backup_done($1)',[{source:'live',tables:made.tables,rows:made.rows,bytes:1}]);
+   st=await as(boss,'select public.ct_storage_status()');assert.equal(st.due,false);assert.ok(st.last_at);
+   // Damage the records, then put the file back: every table must be exactly as it was.
+   await db.query("set session_replication_role=replica");await db.query("delete from public.allocation_trucks");await db.query("update public.trucks set plate=plate||'X'");await db.query("set session_replication_role=origin");
+   assert.equal((await restore(db,file)).rows,made.rows);assert.deepEqual(await print(),before);
+   const cut=join(dir,'cut');writeFileSync(cut,made.text.slice(0,-200));await assert.rejects(restore(db,cut));assert.deepEqual(await print(),before);
+  }finally{rmSync(dir,{recursive:true})}
+  await db.query("create schema backup_20200101; create table backup_20200101.public__audit_log as select * from public.audit_log; create table backup_20200101.notes as select 1 a");
+  const old=await collect('backup_20200101',call);assert.equal(old.tables,2);assert.equal(old.rows,1+await one('select count(*)::int from public.audit_log'));
+  assert.equal((await as(boss,'select public.ct_storage_status()')).old[0].name,'backup_20200101');
+  console.log('Clean-up, storage warning, backup and restore passed.');
+ }
 }finally{await db.end()}

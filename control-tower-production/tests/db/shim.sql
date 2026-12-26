@@ -13,3 +13,4 @@ create function cron.schedule(a text,b text,c text) returns bigint language sql 
 create function cron.alter_job(job_id bigint,schedule text default null) returns void language sql as $$ update cron.job j set schedule=coalesce($2,j.schedule) where j.jobid=$1 $$;
 create schema if not exists vault; create table vault.secrets(name text unique,secret text); create view vault.decrypted_secrets as select name,secret decrypted_secret from vault.secrets;
 create function vault.create_secret(s text,n text,d text default '') returns uuid language sql as $$ insert into vault.secrets values(n,s); select gen_random_uuid() $$;
+create table cron.job_run_details(runid bigint generated always as identity,jobid bigint,status text,start_time timestamptz);

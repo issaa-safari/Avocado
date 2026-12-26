@@ -95,3 +95,11 @@ Master data, Customer places: an administrator presses Edit to say what a Wialon
 - `ct_assign_job`: a holder of `job_control` puts one truck on the running shift's allocation from an alert or an Ethos trip. It uses the normal allocation save, so the same conflict checks apply, and it can never change or remove what dispatch planned. `allocation_jobs.tracking_by/tracking_at` mark the job until dispatch completes it.
 - One open journey case per truck; an allocation saved after the truck stopped also answers the case. When ct_32 is applied, older open journey cases of the same truck are closed as "Joined".
 - Apply the two migrations before releasing the Worker: the workspace reads `tracking_by`.
+
+## Storage and backup (ct_33: not applied to the live database yet)
+
+- `ct-cleanup` runs nightly: job log 7 days, GPS and Ethos update logs 14 days. It touches nothing else.
+- Staff and access → Storage and backup (administrators): space used, a warning from 70% of 500 MB, a reminder every 7 days, and the backup file.
+- The file holds every table of `public` and `app` except the two update logs. Sign-in accounts and passwords are not in it. Tables staff write to are read at one moment; Ethos/Wialon copies and the change history are read in pages by key.
+- `release/restore-backup.mjs` puts a file into a local database built from `migrations/`; `tests/database.mjs` proves the round trip.
+- Remove a `backup_…` schema only after its file was downloaded and checked, and the owner agreed.

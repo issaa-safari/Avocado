@@ -5,6 +5,7 @@ import {PAGES,ROLES,TRACKING,OLD_PAGES,levelName,levelsOf,permissionsFor,roleFor
 import {trackingHtml,trackingRows,truckHtml,freshLine,freshState,fileText,mapPoints,state as truckState,alerts,late} from './tracking.mjs';
 import {deskActionForm,deskHtml} from './desk.mjs';
 import {truckCards,caseIds,filesForTruck,missingOf} from './alert-cards.mjs';
+import {collect,pack,storageHtml,storageNote} from './backup.mjs';
 import {MASTER,masterHtml,masterForm} from './master.mjs';
 import {suggestions,useInDraft,pendingMatches,centre,reportOptions,reportData} from './control.mjs';
 let ctGroup='',ctLimit=12,ctReport=null,ctScope=null,ctError='';
@@ -557,7 +558,18 @@ function staffScreen(){
  if(!data.capabilities.staff)return '<div class="empty">Only an administrator can manage staff accounts.</div>';
  if(access)return accessScreen();
  if(!staffList)return '<div class="empty">Loading…</div>';
- return '<div class="toolbar"><small>'+staffList.filter(u=>u.active).length+' active account(s)</small>'+action('staff-add','+ Add staff member','primary')+'</div><div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Bases</th><th>Status</th><th></th></tr></thead><tbody>'+staffList.map(u=>'<tr><td>'+esc(u.full_name||'—')+'</td><td>'+esc(u.email)+'</td><td>'+esc(ROLES[roleOf(u)]?.label||(u.permissions.length?'Custom':'—'))+'</td><td>'+esc(u.all_bases?'All bases':u.bases.map(b=>name(data.allBases,b)).join(', ')||'—')+'</td><td>'+(!u.ready?badge('Set-up not finished','warn'):!u.active?badge('Switched off','warn'):u.must_change_password?badge('Temporary password'):badge('Active','good'))+'</td><td><div class="actions">'+action('staff-edit',u.ready?'Edit':'Finish set-up','',false,'data-user="'+esc(u.id)+'"')+(u.id===liveSession.userId?'':action('staff-reset','Reset password','',false,'data-user="'+esc(u.id)+'"'))+'</div></td></tr>').join('')+'</tbody></table></div>';
+ return '<div class="toolbar"><small>'+staffList.filter(u=>u.active).length+' active account(s)</small>'+action('staff-add','+ Add staff member','primary')+'</div><div class="tablewrap"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Bases</th><th>Status</th><th></th></tr></thead><tbody>'+staffList.map(u=>'<tr><td>'+esc(u.full_name||'—')+'</td><td>'+esc(u.email)+'</td><td>'+esc(ROLES[roleOf(u)]?.label||(u.permissions.length?'Custom':'—'))+'</td><td>'+esc(u.all_bases?'All bases':u.bases.map(b=>name(data.allBases,b)).join(', ')||'—')+'</td><td>'+(!u.ready?badge('Set-up not finished','warn'):!u.active?badge('Switched off','warn'):u.must_change_password?badge('Temporary password'):badge('Active','good'))+'</td><td><div class="actions">'+action('staff-edit',u.ready?'Edit':'Finish set-up','',false,'data-user="'+esc(u.id)+'"')+(u.id===liveSession.userId?'':action('staff-reset','Reset password','',false,'data-user="'+esc(u.id)+'"'))+'</div></td></tr>').join('')+'</tbody></table></div>'+storageHtml(storage);
+}
+let storage=null,storageBusy=false;
+async function loadStorage(){if(storageBusy||!data?.capabilities.staff)return;storageBusy=true;try{storage=await rpc('ct_storage_status',{})}catch{storage={failed:true}}finally{storageBusy=false}if(['staff','today'].includes(page)&&!access&&!saving)render()}
+async function downloadBackup(source){
+ const say=t=>notify(t),made=await collect(source,rpc,(i,n)=>say('Making the backup file… '+i+' of '+n+'. Keep this page open.'));
+ const file=await pack(made.text),link=document.createElement('a'),url=URL.createObjectURL(file);
+ link.href=url;link.download='auto-trucks-'+(source==='live'?'backup-'+new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Nairobi'}):source.replaceAll('_','-'))+'.json.gz';link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ const kept=await ask({title:'Is the file in your downloads?',message:link.download+' · '+made.rows.toLocaleString('en')+' records. Move it to your company Google Drive now.',ok:'Yes, I have it',cancel:'No'});
+ if(!kept)return notify('The backup was not recorded. Download it again when you are ready.');
+ await rpc('ct_backup_done',{p:{source,tables:made.tables,rows:made.rows,bytes:file.size}});
+ notify('Backup recorded. Keep the file in your company Google Drive.');await loadStorage();
 }
 async function loadStaff(){try{staffList=await rpc('ct_staff_list',{})}catch(e){staffList=[];notify(e.message,true)}if(page==='staff')render()}
 async function staffService(body){
@@ -658,8 +670,8 @@ function render(){
  if(location.hash.slice(1)!==page)history.replaceState(null,'','#'+page);
  $('title').textContent=names[page];document.title=names[page]+' | Auto Trucks';document.querySelectorAll('#nav [data-page]').forEach(b=>{const on=b.dataset.page===page;b.classList.toggle('active',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
  $('scope').hidden=TRACKING.includes(page)||page==='staff';
- $('content').innerHTML=(SCREENS[page]||trackScreen)();
- finishTables($('content'));searchable($('content'));if(page==='staff'&&!staffList&&!access&&data.capabilities.staff)loadStaff();
+ $('content').innerHTML=(page==='today'&&data.capabilities.staff?storageNote(storage):'')+(SCREENS[page]||trackScreen)();
+ finishTables($('content'));searchable($('content'));if(page==='staff'&&!staffList&&!access&&data.capabilities.staff)loadStaff();if(['staff','today'].includes(page)&&!storage)loadStorage();
  if(page==='daily'&&!daily)loadDaily();if(page==='today'&&!yesterdayReport)loadYesterday();
  if($('map')&&snap)mountMap($('map'),mapPoints(snap,track()),mapState,{tiles:LIVE_CONFIG.mapTiles,color:t=>truckState(t)[1],onTruck:openTruck,
   onGroup:async items=>{const got=await ask({title:items.length+' trucks here',ok:'Open',fields:[{id:'v',label:'Truck',type:'search',required:true,options:items.map(t=>({value:t.id,label:t.registration,hint:truckState(t)[0]}))}]});if(got)openTruck(got.v)}});
@@ -791,6 +803,12 @@ $('workspace').addEventListener('click',async e=>{
    return;
   }
   notify();render();return;
+ }
+ if(a==='open-storage'){access=null;openPage('staff');render();return}
+ if(a==='backup'){
+  if(saving)return;busy(true);
+  try{await downloadBackup(d.id)}catch(e){notify('The backup was not finished. '+e.message,true)}finally{busy(false)}
+  render();return;
  }
  if(a.startsWith('staff-')){
   if(a==='staff-back'){access=null;notify();render();return}

@@ -192,6 +192,7 @@ const rpcs={
  ct_side_work_start({p:x}){const {job_file:f,date,shift,...r}=x;db.side.push({...r,id:uid(),allocation_truck_id:expected(x.base_id,date,shift).find(e=>e.truck_id===x.truck_id)?.allocation_truck_id||null,started_date:date,started_shift:shift,customer_name:db.customers.find(c=>c.id===x.ethos_customer)?.name||null,job_file:f.startsWith('__')?null:f,file_state:f==='__NO_FILE__'?'none_yet':'linked',state:'open'});return {ok:true}},
  ct_side_work_finish({p:x}){const w=db.side.find(q=>q.id===x.id);Object.assign(w,{state:x.outcome,finished_date:x.date,finished_shift:x.shift});if(x.outcome==='done')db.trips.push({id:uid(),updated_at:iso(Date.now()),date:x.date,base_id:w.base_id,shift:x.shift,truck_id:w.truck_id,allocation_truck_id:w.allocation_truck_id,trips:Number(x.trips),units:null,unit_type:null,container_no:'',dn_or_gate_pass:'',weight_t:null,remarks:x.note||w.remarks||'',nil_reason:null,on_road:false,arrived_at:null,activity_kind:'secondary',activity_ethos_customer:w.ethos_customer,activity_customer_name:w.customer_name,activity_ethos_consignee:w.ethos_consignee,activity_job_file:w.job_file,activity_file_state:w.file_state,activity_route:w.route});return {ok:true}},
  ct_staff_list:()=>db.staff,
+ ct_storage_status:()=>({bytes:60817408,limit:524288000,percent:12,warn:false,last_at:null,last_by:null,due:true,old:[{name:'backup_20261224',bytes:9363456,saved:null},{name:'backup_20261224_evening',bytes:9420800,saved:null}]}),
  ct_staff_save({p:{temporary_password:t,...x}}){const u=db.staff.find(q=>q.id===x.id);Object.assign(u,x,{ready:true,must_change_password:u.must_change_password||!!t});return {ok:true}},
  ct_password_changed:()=>null,
  ct_customer_place({p:x}){const g=db.sites.find(q=>q.wialon_id===x.site);if(g.site_type!==x.seen.kind||g.client!==x.seen.client||g.hours!==x.seen.hours)fail('This place was changed by someone else. Refresh the page and try again');Object.assign(g,{site_type:x.kind,client:x.client,hours:x.hours===''?null:Number(x.hours)});return {ok:true,changed:true}},
@@ -247,7 +248,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 document.addEventListener('click',e=>{
  if(e.target.closest('[data-restart]')){location.reload();return}
- const off=e.target.closest('[data-action="export"],[data-action="print"],[data-action^="export"],#changePassword');
+ const off=e.target.closest('[data-action="backup"],[data-action="export"],[data-action="print"],[data-action^="export"],#changePassword');
  if(off){e.preventDefault();e.stopImmediatePropagation();const text='This button works on the real site. It is switched off in the preview.',n=document.getElementById('notice');n.textContent=text;n.hidden=false;return}
 },true);
 })();
