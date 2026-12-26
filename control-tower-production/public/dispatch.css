@@ -139,3 +139,4 @@ button.metric.warn, .metric.warn strong { color:#8b5d00; }
 .oldcopy,.backupnote{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}.oldcopy{border-top:1px solid var(--border);padding:8px 0}.backupnote{border:1px solid #e0a100;background:#fff8e6;border-radius:10px;padding:10px 14px;margin-bottom:14px}
 .stillout{border-left:5px solid #e0a100;margin:14px 0}.stillout h2{margin-top:0;font-size:1.05rem}
 .stillout p{margin:12px 0 8px}.stillout tr>td:last-child{text-align:right}
+@media(max-width:700px){.jobhead{gap:8px;flex-wrap:wrap}.jobhead h2{flex:1 1 100%}}

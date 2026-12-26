@@ -109,3 +109,10 @@ Master data, Customer places: an administrator presses Edit to say what a Wialon
 - Truck allocation lists trucks that are still busy when planning a date (`public/still-out.mjs`). Trucks on the road stay on their job and reach the next report by themselves.
 - "Continue this job" puts an unfinished job on the new plan. `allocation_trucks.moved_to_line` links the two lines, so it counts as one unfinished job; removing it from the new plan opens the old one again.
 - "Copy previous day" leaves out trucks that are on the road (repeated shunting is still copied).
+
+## Whole-system test (`tests/whole/`, fixes in ct_35: not live yet)
+
+- `server.mjs` runs the real pages, Worker code, staff service and all migrations with their access rules on a local Postgres. Only Supabase's web layer is stood in for. The browser has no network. `sample.mjs` holds the invented company.
+- Three stories, each with its own database, 80 checks: `daily-work.mjs`, `tracking-and-admin.mjs`, `every-button.mjs`. Run with `TEST_DATABASE_URL`, `NODE_PATH=$(npm root -g)` and `CHROMIUM_PATH`; `SHOTS=<dir>` keeps pictures, `ONLY=<text>` runs matching checks.
+- ct_35: a parked truck whose tracker sleeps keeps its customer clock; confirming a job file works; jobs keep the order they were entered in.
+- Screens: the departure day stays answered after a load offloads on a later day, so a reopened day can close; plain words when the connection fails.

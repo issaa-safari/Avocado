@@ -2,8 +2,8 @@
 import {readFileSync,readdirSync} from 'node:fs';
 import pg from 'pg';
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
-const NAME='control_tower_test';
-export async function buildDatabase(){
+export async function buildDatabase(NAME='control_tower_test'){
+ if(!/^control_tower_[a-z_]+$/.test(NAME))throw Error('Not a test database name.');
  const address=process.env.TEST_DATABASE_URL;
  if(!address)throw Error('Set TEST_DATABASE_URL, for example postgres://postgres:postgres@localhost:5432/postgres');
  const url=new URL(address);

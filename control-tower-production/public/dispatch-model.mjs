@@ -70,7 +70,8 @@ export function shiftExpected(groups,data,shift){
 }
 export function isCarry(l,date,shift){
  if(!l.started_date)return false;const start=shiftKey(l.started_date,l.started_shift),here=shiftKey(date,shift);
- return start<here&&(!l.arrived_at||shiftKey(l.date,l.shift)>here);
+ // A load that offloaded later still answers for the shift it left in.
+ return l.arrived_at?start<=here&&shiftKey(l.date,l.shift)>here:start<here;
 }
 export function existingTrip(l){
  return {key:l.id||key(),mode:l.on_road?'road':l.nil_reason?'nil':'worked',trips:l.on_road?(l.road_trips??0):(l.trips??0),units:l.on_road?l.road_units:l.units,unit_type:l.unit_type||'',container_no:l.container_no||'',dn_or_gate_pass:l.dn_or_gate_pass||'',weight_t:l.on_road?l.road_weight_t:l.weight_t,remarks:l.remarks||'',nil_reason:l.nil_reason||'',activity_kind:l.activity_kind||'primary',activity_ethos_customer:l.activity_ethos_customer||'',activity_customer_name:l.activity_customer_name||'',activity_ethos_consignee:l.activity_ethos_consignee||'',activity_job_file:l.activity_job_file||(l.activity_file_state==='none_yet'?NO_FILE:l.activity_file_state==='not_sure'?PENDING_FILE:''),activity_route:l.activity_route||''};

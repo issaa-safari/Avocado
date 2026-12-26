@@ -62,7 +62,9 @@ const allocKey=s=>scopeKey()+'|'+s;
 const shiftStateKey=s=>scopeKey()+'|'+s;
 const baseObj=()=>data.bases.find(x=>x.id===data.base);
 const capital=s=>String(s||'').replace(/_/g,' ');
-function notify(text='',error=false){$('notice').textContent=text;$('notice').hidden=!text;$('notice').classList.toggle('error',error)}
+// Browsers word a lost connection each in their own way.
+const plain=t=>/^(Failed to fetch|Load failed|NetworkError|Network request failed|signal timed out|The operation (timed out|was aborted))/i.test(t)?'No connection to the system. Anything you typed is still here. Check the internet, then try again.':t;
+function notify(text='',error=false){text=plain(String(text??''));$('notice').textContent=text;$('notice').hidden=!text;$('notice').classList.toggle('error',error)}
 const operationalDate=()=>baseObj().has_shifts?currentShift().date:data.today;
 function defaultSlot(){const live=SLOTS.filter(s=>groupsFrom(data,data.date,data.base,s).length);return baseObj().has_shifts?(live.at(-1)||'day'):'day'}
 function defaultShift(){if(!baseObj().has_shifts)return 'Day';const n=currentShift();return data.date===n.date?n.shift:data.date<n.date?'3rd':'1st'}
@@ -86,7 +88,7 @@ async function fetchWorkspace(date='',base='',discard=false){
 $('loginForm').addEventListener('submit',async e=>{
  e.preventDefault();const b=$('signIn');b.disabled=true;b.textContent='Signing in…';$('loginError').textContent='';
  try{await liveLogin($('identity').value,$('password').value);$('password').value='';await fetchWorkspace();$('identity').value='';}
- catch(err){$('password').value='';liveForget();$('loginError').textContent=err.message||'Unable to sign in.'}
+ catch(err){$('password').value='';liveForget();$('loginError').textContent=plain(err.message||'Unable to sign in.')}
  finally{b.disabled=false;b.textContent='Sign in'}
 });
 function clearView(){master=null;masterError=masterGap='';ctGroup='';ctLimit=12;ctReport=ctScope=null;reportKind='allocation';loadGeneration++;data=null;drafts.clear();shiftStates.clear();paste=null;staffList=null;daily=null;yesterdayReport=null;dailyOpen='';snap=null;snapError='';snapAt=0;access=null;for(const k in views)delete views[k];mapState={};closeTruck();$('find').value='';$('found').hidden=true;$('content').innerHTML='';$('workspace').hidden=true;$('gate').hidden=false}
@@ -328,7 +330,7 @@ async function loadMaster(){
  if(masterLoading||masterError)return;
  const who=liveSession?.userId;masterLoading=true;
  try{const m=await rpc('ct_master_data',{});if(liveSession?.userId===who&&data)master=m}
- catch(e){masterError=e.message}
+ catch(e){masterError=plain(e.message)}
  finally{masterLoading=false}
  // A page change that is still on its way must not be undone.
  if(data&&page==='registers'&&location.hash==='#registers')render();
@@ -410,7 +412,7 @@ async function loadSnap(force=false){
  if(!data||!tracks()||snapLoading||!force&&Date.now()-snapAt<55000)return;
  const who=liveSession?.userId,first=!snap;snapLoading=true;
  try{const s=await liveSnapshot();if(liveSession?.userId===who&&data){snap=s;snapError=''}}
- catch(e){if(liveSession?.userId===who){snapError=e.message;if(e instanceof LiveAuthError){keep();liveForget();clearView();$('loginError').textContent=e.message}}}
+ catch(e){if(liveSession?.userId===who){snapError=plain(e.message);if(e instanceof LiveAuthError){keep();liveForget();clearView();$('loginError').textContent=e.message}}}
  finally{snapLoading=false;snapAt=Date.now()}
  if(!data||saving)return;
  const typing=$('content').contains(document.activeElement)&&/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
@@ -845,7 +847,7 @@ $('workspace').addEventListener('click',async e=>{
   const st=allocation();
   if(a==='edit-allocation'){st.before=structuredClone(st.groups);st.editing=true;notify('Editing allocation. Save to commit changes.');keep();render();return}
   if(!st.editing)return;
-  if(a==='discard-allocation'){st.groups=st.before||groupsFrom(data,data.date,data.base,slot);drafts.delete(allocKey(slot));keep();render();return}
+  if(a==='discard-allocation'){st.groups=st.before||groupsFrom(data,data.date,data.base,slot);drafts.delete(allocKey(slot));keep();notify();render();return}
   if(a==='add-job'){const j=newJob();j.status_id=data.statuses.find(x=>x.name==='Allocated')?.id||'';st.groups.push(j)}
   if(a==='remove-job')st.groups=st.groups.filter(x=>x.key!==d.job);
   if(a==='continue-job'){const w=stillOut(data,slot).find(x=>x.truck_id===d.truck&&!x.auto);if(!w)return;const j=continueJob(st.groups,w,data,data.statuses.find(x=>x.name==='Allocated')?.id||'');notify(w.plate+' continues its job.'+(j.trucks.find(t=>t.truck_id===w.truck_id)?.file?'':' Choose the job file.')+' Press Save allocation when you are done.')}

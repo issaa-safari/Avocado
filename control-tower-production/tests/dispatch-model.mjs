@@ -13,6 +13,9 @@ assert.equal(effectiveSlot([{slot:'1st'}],'2nd'),'1st');assert.equal(effectiveSl
 assert.equal(shiftExpected(g,data,'2nd').rows.length,1);
 assert.equal(shiftExpected(g,{...data,bases:[{id:'mombasa',has_shifts:false}]},'Day').rows.length,2);
 assert.ok(isCarry({started_date:'2026-12-21',started_shift:'3rd'},'2026-12-22','1st'));
+assert.ok(isCarry({started_date:'2026-12-21',started_shift:'Day',arrived_at:'x',date:'2026-12-22',shift:'Day'},'2026-12-21','Day'),'The departure day stays answered after a later offload');
+assert.ok(!isCarry({started_date:'2026-12-21',started_shift:'Day',arrived_at:'x',date:'2026-12-21',shift:'Day'},'2026-12-21','Day'));
+assert.ok(!isCarry({started_date:'2026-12-21',started_shift:'Day'},'2026-12-21','Day'));
 assert.equal(normalizeTrip({mode:'worked',unit_type:'containers',units:'2',trips:'1',weight_t:''}).trips,1);
 assert.equal(counts([{mode:'road',trips:2,units:2,unit_type:'containers'}]).trips,0);
 assert.equal(validateTrips([{mode:'nil',nil_reason:'other',remarks:''}],{},'T').length,1);
