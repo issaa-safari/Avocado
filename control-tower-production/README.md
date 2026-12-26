@@ -96,7 +96,7 @@ Master data, Customer places: an administrator presses Edit to say what a Wialon
 - One open journey case per truck; an allocation saved after the truck stopped also answers the case. When ct_32 is applied, older open journey cases of the same truck are closed as "Joined".
 - Apply the two migrations before releasing the Worker: the workspace reads `tracking_by`.
 
-## Storage and backup (ct_33: not applied to the live database yet)
+## Storage and backup (ct_33: live since 26 Dec 2026)
 
 - `ct-cleanup` runs nightly: job log 7 days, GPS and Ethos update logs 14 days. It touches nothing else.
 - Staff and access → Storage and backup (administrators): space used, a warning from 70% of 500 MB, a reminder every 7 days, and the backup file.
