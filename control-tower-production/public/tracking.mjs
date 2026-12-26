@@ -1,5 +1,6 @@
 import {waiting} from './control.mjs';
 import {statementCols} from './desk.mjs';
+import {cardsHtml} from './alert-cards.mjs';
 // Trucks now: live map, customer delays, jobs and trips, alerts, and the truck panel.
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const when=v=>v?new Date(v).toLocaleString('en-GB',{timeZone:'Africa/Nairobi',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'—';
@@ -40,6 +41,8 @@ const jobCols=s=>[['Truck',j=>j.truckPlate],['Date',j=>j.date,j=>'<span class="n
 const MOVES=[['Truck',t=>t.truckPlate],['Left',t=>when(t.start)],['Arrived',t=>when(t.end)],['Km',t=>t.distance==null?'':Math.round(t.distance*10)/10],['Customer',t=>t.customer==='Unassigned'?'':t.customer],['Job file',t=>t.jobReference?file(t.jobReference):'']];
 const LINK={'Confirmed allocation link':'Linked to a job','No allocation link':'Not linked','Confirmed link conflict · review':'Does not match, check'};
 const ERP=[['Truck',t=>t.truckPlate],['Left',t=>when(t.start)],['Customer',t=>t.customer==='Unmapped'?'':t.customer],['Going to',t=>t.destination==='Not recorded'?'':t.destination],['Delivery note',t=>t.deliveryNote],['Note status',t=>t.noteStatus],['Job',t=>LINK[t.linkState]||'Possible match, check'],['Ethos trip',t=>t.id,null]];
+// Only a trip of the last day can still go on the running allocation.
+const ADD=s=>['Allocation','',t=>t.linkState==='No allocation link'&&t.truck&&t.job&&Date.parse(s.generatedAt)-Date.parse(t.start)<86400000?'<button type="button" class="primary" data-action="assign-job" data-truck="'+esc(t.truck)+'" data-file="'+esc(t.job)+'">Add to allocation</button>':'—'];
 const TRACKER=[['Truck',t=>t.registration],['Tracker',t=>state(t)[0],t=>badge(['silent','none'].includes(state(t)[2])?state(t)[0]:'Working',['silent','none'].includes(state(t)[2])?'warn':'good')],['Last position',t=>when(t.updatedAt)],['Last place',t=>t.location]];
 const PLACE=[['Customer place',g=>g.name],['Customer',g=>g.customer==='Unverified'?'':g.customer],['Free time',g=>g.sla==null?'Not set':g.sla+' h'],['To do',g=>g.mapping!=='Mapped'?'Link to a customer':g.sla==null?'Set the free time':'',g=>g.mapping!=='Mapped'?badge('Link to a customer','warn'):g.sla==null?badge('Set the free time','warn'):badge('Complete','good')]];
 const EDIT=['Edit','',g=>button('place-edit','Edit','','data-place="'+esc(g.id)+'"')];
@@ -81,7 +84,7 @@ function view(page,s,st){
  }
  if(page==='jobs'){
   if(st.tab==='gps')return {cols:MOVES,rows:s.trips.filter(t=>t.movementClass!=='Short GPS movement'&&has(q,t.truckPlate,t.customer,t.jobReference))};
-  if(st.tab==='ethos')return {cols:ERP,rows:s.erpTrips.filter(t=>has(q,t.truckPlate,t.customer,t.deliveryNote,t.destination))};
+  if(st.tab==='ethos')return {cols:s.canAssign?[...ERP,ADD(s)]:ERP,rows:s.erpTrips.filter(t=>has(q,t.truckPlate,t.customer,t.deliveryNote,t.destination))};
   const ev=new Map(s.evidence.map(e=>[e.id,e.status]));
   return {cols:jobCols(s),rows:s.jobs.map(j=>({...j,status2:ev.get(j.id)})).filter(j=>has(q,j.truckPlate,j.customer,j.consignee,j.driver,j.reference,j.destination,j.origin)).sort((a,b)=>b.date.localeCompare(a.date)||a.truckPlate.localeCompare(b.truckPlate))};
  }
@@ -114,10 +117,10 @@ export function trackingHtml(page,s,st){
  }
  if(page==='jobs')return tabs([['','Jobs'],['gps','GPS trips'],...(s.ethosAllowed?[['ethos','Ethos trips']]:[])],st.tab)+'<p class="muted">The last 7 days'+(st.tab?'':', and older jobs that are still unfinished')+'.</p>'+bar(st,'Search truck, customer, driver or job file')+t('Nothing found.');
  if(page==='alerts'){
-  const menu=tabs([['','Live alerts'],['moves','Departures · 7 days'],['cases','Case history']],st.tab);
+  const menu=tabs([['','Now'],['moves','Departures · 7 days'],['cases','Case history']],st.tab);
   if(st.tab)return menu+bar(st,'Find a truck, file or officer')+t('No matching records.');
-  const all=alerts(s),block=k=>all.filter(a=>a.kind===k).map((a,i)=>'<details class="alarm '+k+'" '+(k==='act'&&!i?'open':'')+'><summary><b>'+esc(a.title)+'</b>'+badge(a.rows.length+(a.rows.length===1?' truck':' trucks'),k==='act'?'warn':'')+'</summary><p class="muted">'+esc(a.todo)+'</p><ul>'+a.rows.map(r=>'<li><button type="button" class="plate" data-action="truck" data-truck="'+esc(r.truck)+'">'+esc(r.plate)+'</button> <span>'+esc(r.detail)+'</span></li>').join('')+'</ul></details>').join('');
-  return menu+'<div class="toolbar"><h2>Needs action</h2><div>'+button('export','Download list')+'</div></div>'+(block('act')||'<div class="empty">Nothing needs action now.</div>')+(block('info')?'<h2>Trackers and settings</h2>'+block('info'):'');
+  const info=alerts(s).filter(a=>a.kind==='info').map(a=>'<details class="alarm info"><summary><b>'+esc(a.title)+'</b>'+badge(a.rows.length+(a.rows.length===1?' truck':' trucks'))+'</summary><p class="muted">'+esc(a.todo)+'</p><ul>'+a.rows.map(r=>'<li><button type="button" class="plate" data-action="truck" data-truck="'+esc(r.truck)+'">'+esc(r.plate)+'</button> <span>'+esc(r.detail)+'</span></li>').join('')+'</ul></details>').join('');
+  return menu+bar(st,'Search truck or driver')+cardsHtml(s,{group:st.group,q:st.q,limit:st.limit>60?st.limit:20,phone:s.driverOf})+(info?'<h2>Trackers and settings</h2>'+info:'');
  }
  if(page==='km')return t('No GPS trips in the last 7 days.');
  return (page==='places'&&s.desk?.admin?'<div class="notice">Press <b>Edit</b> to choose whose place it is and the free hours. Late trucks are found only at places marked Complete. '+button('place-add','Add a customer place')+'</div>':'')+bar(st,page==='places'?'Search place or customer':'Search truck')+t('Nothing found.');

@@ -62,16 +62,18 @@ export async function dispatchWorkspace(req,{fetcher=fetch,now=Date.now()}={}){
   const dateWritable=p.has('any_date')||(date>=yesterday&&date<=tomorrow);
   const prev=new Date(Date.parse(date+'T00:00:00Z')-86400000).toISOString().slice(0,10);
   const isToday=date===today;
+  const assign=!profile.must_change_password&&(p.has('job_control')&&!!pages.alerts||p.has('allocation.edit'));
   const view={
    trucks:read('trucks','id,plate,base_id,usual_driver_id,usual_trailer_id,wialon_unit_id,ownership,type,active',{active:'eq.true',merged_into_id:'is.null',order:'plate.asc'}),
-   drivers:read('drivers','id,full_name,base_id,active',{active:'eq.true',merged_into_id:'is.null',order:'full_name.asc'}),
+   drivers:read('drivers','id,full_name,base_id,active'+(assign?',phone':''),{active:'eq.true',merged_into_id:'is.null',order:'full_name.asc'}),
    trailers:read('trailers','id,plate,active',{active:'eq.true',merged_into_id:'is.null',order:'plate.asc'}),
    clients:read('clients','id,name,active',{active:'eq.true',order:'name.asc'}),
    places:read('places','id,name,active',{active:'eq.true',order:'name.asc'}),
+   placeSites:read('place_geofences','place_id,wialon_geofence_id',{order:'place_id.asc,wialon_geofence_id.asc'}),
    types:read('job_types','id,name,is_shunting,active',{active:'eq.true',order:'sort_order.asc'}),
    cargo:read('cargo_types','id,name,default_unit_type,active',{active:'eq.true',order:'sort_order.asc'}),
    statuses:read('statuses','id,name,is_final,system_only,active',{active:'eq.true',order:'sort_order.asc'}),
-   jobs:read('allocation_jobs','id,date,base_id,slot,job_type_id,client_id,ethos_customer,ethos_customer_name,ethos_consignee,vessel,cargo_type_id,from_place_id,to_place_id,status_id,note,created_at',{date:'in.('+date+','+prev+')',order:'created_at.asc,id.asc'}),
+   jobs:read('allocation_jobs','id,date,base_id,slot,job_type_id,client_id,ethos_customer,ethos_customer_name,ethos_consignee,vessel,cargo_type_id,from_place_id,to_place_id,status_id,note,tracking_by,tracking_at,created_at',{date:'in.('+date+','+prev+')',order:'created_at.asc,id.asc'}),
    lines:read('allocation_trucks','id,job_id,date,base_id,slot,truck_id,trailer_id,driver_id,remarks,status,truck_status_id,job_file,job_file_state,created_at',{date:'in.('+date+','+prev+')',status:'eq.active',order:'created_at.asc,id.asc'}),
    shifts:read('shift_reports','date,base_id,shift,closed_at,closed_by_name,reopened_at,reopened_by_name,reopen_reason',{date:'eq.'+date,base_id:'eq.'+base,order:'shift.asc'}),
    trips:read('trip_lines','id,date,base_id,shift,truck_id,allocation_truck_id,trips,units,unit_type,container_no,dn_or_gate_pass,weight_t,remarks,nil_reason,on_road,road_trips,road_units,road_weight_t,started_date,started_shift,arrived_at,activity_kind,activity_ethos_customer,activity_customer_name,activity_ethos_consignee,activity_job_file,activity_file_state,activity_route,updated_at',{date:'eq.'+date,base_id:'eq.'+base,order:'created_at.asc,id.asc'}),
@@ -93,6 +95,6 @@ export async function dispatchWorkspace(req,{fetcher=fetch,now=Date.now()}={}){
   const data=Object.fromEntries(keys.map((k,i)=>[k,values[i]]));
   const selected=fileAllowed?data.fileSelection:{files:[],customers:[],consignees:[],customerSyncAt:null};
   delete data.fileSelection;
-  return json({pages,...data,...selected,base,bases,allBases,date,prev,today,jobFilesAuthorized:fileAllowed,capabilities:{allocate:p.has('allocation.edit')&&dateWritable,enter:p.has('shift.enter')&&dateWritable&&date<=today,close:p.has('shift.close')&&dateWritable&&date<=today,reopen:p.has('shift.reopen')&&dateWritable&&date<=today,finish:p.has('allocation.edit')||p.has('shift.enter'),staff:p.has('users'),dashboard:p.has('dashboard'),view:true,anyDate:p.has('any_date')},viewer:profile.full_name||'',mustChangePassword:profile.must_change_password===true,testOnly:false,source:'Auto Trucks Control Tower'});
+  return json({pages,...data,...selected,base,bases,allBases,date,prev,today,jobFilesAuthorized:fileAllowed,capabilities:{assign,master:p.has('master_data'),allocate:p.has('allocation.edit')&&dateWritable,enter:p.has('shift.enter')&&dateWritable&&date<=today,close:p.has('shift.close')&&dateWritable&&date<=today,reopen:p.has('shift.reopen')&&dateWritable&&date<=today,finish:p.has('allocation.edit')||p.has('shift.enter'),staff:p.has('users'),dashboard:p.has('dashboard'),view:true,anyDate:p.has('any_date')},viewer:profile.full_name||'',mustChangePassword:profile.must_change_password===true,testOnly:false,source:'Auto Trucks Control Tower'});
  }catch(e){return json({error:e instanceof GateError?e.message:'Unable to load an authorized workspace.'},e instanceof GateError?e.status:502)}
 }

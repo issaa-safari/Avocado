@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Control Tower preview</title>
-<meta name="claude:search" content="Clickable preview of a truck dispatch and tracking control tower. A viewer picks a role and tries the one system: to-do page, allocation, shift closing, live map, alerts, daily report and staff access on invented sample records. A yellow top bar holds the role control above the working screens.">
+<meta name="claude:search" content="Clickable preview of a truck dispatch and tracking control tower. A viewer picks a role and tries the one system: to-do page, allocation, shift closing, live map, one alert card per truck with Assign a job, master data lists, daily report and staff access on invented sample records. A yellow top bar holds the role control above the working screens.">
 <style>
 :root{color-scheme:light}*{box-sizing:border-box}
 body{margin:0;height:100vh;height:100dvh;display:flex;flex-direction:column;font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;background:#f3f6fa;color:#15273a}
@@ -13,7 +13,7 @@ button[aria-pressed=true]{background:#122637;color:#fff;border-color:#122637}
 :focus-visible{outline:3px solid #176bba;outline-offset:2px}
 iframe{flex:1;border:0;width:100%;background:#fff}
 </style></head><body>
-<div class="bar"><b>Preview</b><p>Sample records only. Nothing here touches the real system.</p>
+<div class="bar"><b>Preview</b><p>Sample records only; the real system is not touched. New: Master data, Assign a job on Alerts, GPS on From and To.</p>
 <label for="role">View as <select id="role"><option value="admin">Administrator</option><option value="supervisor">Supervisor</option><option value="dispatcher">Dispatcher</option><option value="clerk">Shift clerk</option><option value="tracking">Tracking team</option><option value="management">Management</option></select></label>
 <button id="reset" type="button">Start over</button></div>
 <script>

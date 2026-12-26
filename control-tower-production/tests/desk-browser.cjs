@@ -11,7 +11,7 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright'),path
   const truck={id:'t',plate:'AAA123A',active:true,wialon_unit_id:1};
   const snapshot=liveNormalize({drivers:[],clients:[],places:[],statuses:[],jobs:[],allocations:[],gpsTrips:[],positions:[],geofences:[],clientGeofences:[],visits:[],orders:[],erpTrips:[],trucks:[truck],notes:[],links:[],stops:[],
    desk:{policy:{detect:0.5},admin:true,work:true,approve:true,cases:[{truck:'t',id:'case1',priority:4,handed:true,management_at:new Date().toISOString(),opened:new Date().toISOString(),kind:'File pending',updated:'2026-12-26T08:00:00Z'}],visits:[{truck:'t',id:'v',place:'Demo gate',arrived:new Date(Date.now()-26*3600e3).toISOString(),free_hours:24,stop_rule:'exit'}]}});
-  const ws={base:'mombasa',bases:[{id:'mombasa',name:'Mombasa',has_shifts:true}],date:'2026-12-26',today:'2026-12-26',pages:{reports:'see',today:'see',alerts:'work',delays:'see'},capabilities:{},trucks:[truck],shifts:[],jobs:[],lines:[],saves:[],types:[],road:[],arrived:[],statuses:[],trips:[],handover:{current:[],expected:[],carry:[]},continuity:{open_work:[],receipts:[],side_work:[]}};
+  const ws={base:'mombasa',bases:[{id:'mombasa',name:'Mombasa',has_shifts:true}],date:'2026-12-26',today:'2026-12-26',pages:{reports:'see',today:'see',alerts:'work',delays:'see'},capabilities:{},trucks:[truck],drivers:[],shifts:[],jobs:[],lines:[],saves:[],types:[],road:[],arrived:[],statuses:[],trips:[],handover:{current:[],expected:[],carry:[]},continuity:{open_work:[],receipts:[],side_work:[]}};
   await page.route('**/*',r=>{
    const url=new URL(r.request().url()),p=url.pathname;
    if(url.hostname==='control-tower.test'&&/^\/[\w.-]+\.(html|m?js|css)$/.test(p))return r.fulfill({path:path.join(__dirname,'../public',p)});
@@ -35,6 +35,7 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright'),path
   await page.tap('[data-action="desk-policy"]');
   assert.equal(await page.inputValue('dialog [data-f="detect"]'),'0.5');
   await page.keyboard.press('Escape');
+  await page.tap('#case-case1 details summary');
   await page.tap('[data-action="desk-take"]');
   await page.fill('dialog [data-f="due"]','2027-01-01T10:30');
   await page.fill('dialog [data-f="note"]','Confirmed');

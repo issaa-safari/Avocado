@@ -10,7 +10,7 @@ export const PAGES=[
  {id:'alerts',group:'Trucks now',label:'Alerts',levels:['','see','work'],work:'Manage tracking cases and visits'},
  {id:'daily',group:'Reports',label:'Daily report',levels:['','see','work'],work:'Can sign, and reopen shifts'},
  {id:'reports',group:'Reports',label:'Other reports',levels:['','see']},
- {id:'registers',group:'Records',label:'Trucks and drivers',levels:['','see']},
+ {id:'registers',group:'Records',label:'Master data',levels:['','see']},
  {id:'staff',group:'Records',label:'Staff and access',levels:['','work'],work:'Can manage staff'},
 ];
 export const levelName=(p,l)=>!l?'Hidden':p[l]||(l==='work'?'Can work':'Can see');

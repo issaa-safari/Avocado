@@ -15,24 +15,23 @@ export function visitHours(w,now=Date.now()){
   deadline:w.free_hours==null?null:new Date(Date.parse(w.arrived)+3600000*w.free_hours).toISOString()};
 }
 export function deskHtml(kind,s){
- const d=s.desk||{},cases=d.cases||[],moves=d.moves||[],open=cases.filter(c=>!c.closed);
+ const d=s.desk||{};
  if(kind==='delays'){
   const controls=(d.work?button('activity','Loading / offloading')+button('gate','Start verified queue')+button('visit','Record gate, offload or exit'):'')+(d.admin?button('terms','Set customer hours'):'');
-  return '<div class="toolbar"><h2>Customer time</h2><div>'+controls+'</div></div><p class="muted">Check estimated arrivals and quiet trackers with the driver. Excess time needs review before billing. '+s.qualityGeofences.filter(g=>g.mapping!=='Mapped'||g.sla==null).length+' sites need customer or hours'+(d.admin?': see Trucks and drivers, Customer places':'')+'.</p>';
+  return '<div class="toolbar"><h2>Customer time</h2><div>'+controls+'</div></div><p class="muted">Check estimated arrivals and quiet trackers with the driver. Excess time needs review before billing. '+s.qualityGeofences.filter(g=>g.mapping!=='Mapped'||g.sla==null).length+' sites need customer or hours'+(d.admin?': see Master data, Customer places':'')+'.</p>';
  }
  if(kind!=='alerts')return '';
  const tools=(d.admin?button('policy','Alert settings'):'')+(d.approve?button('permit','Approve movement'):'')+(d.work?button('route','Watch a route'):'')+(d.approve?button('temporary','Approve pending file'):'');
- const cards=open.map(c=>{
-  const m=moves.find(x=>x.id===c.move_id),due=Date.parse(c.due)<=Date.now(),over=c.file_due&&Date.parse(c.file_due)<=Date.now();
-  const actions=d.work?'<div class="actions">'+(!c.acknowledged||c.handed?button('ack',c.handed?'Accept handover':'Acknowledge',c.id):'')+button('contact','Log driver contact',c.id)+button('escalate','Escalate',c.id)+button('take','Take / update',c.id)+button('handover','Hand over',c.id)+button('close','Resolve',c.id)+'</div>':'';
-  return '<article class="job" id="case-'+esc(c.id)+'"><div class="jobhead"><b>'+esc(plate(s,c.truck))+' · '+esc((c.management_at?'Management · ':c.escalated?'Escalated · ':'')+c.kind)+'</b><span class="badge '+(due||over?'warn':'')+'">'+(over?'File overdue · ':due?'Overdue · ':'Next check · ')+fmt(c.due)+'</span></div><div class="jobbody">'+
-    '<b>'+esc([c.owner_name||'Unassigned',c.department].filter(Boolean).join(' · '))+(c.handed?' · awaiting acceptance':'')+'</b> · '+esc(c.detail)+
-    (m?'<p>'+fmt(m.started)+' · '+esc(m.location)+' · '+Number(m.km||0).toFixed(2)+' km'+' · '+esc(m.file||'No verified file at departure')+'</p>':'')+
-    (c.manager?'<p>Approved by '+esc(c.manager)+' · File due '+fmt(c.file_due)+'</p>':'')+
-    (c.destination?'<p>Expected at '+esc(c.destination)+(c.eta_risk?' · ETA at risk':'')+' by '+fmt(c.eta)+'</p>':'')+
-    (c.history?'<details><summary>History</summary>'+esc(c.history)+'</details>':'')+actions+'</div></article>';
- }).join('');
- return '<div class="toolbar"><h2>Tracking follow-up</h2><div>'+tools+'</div></div>'+(d.permits?.length?'<details><summary>Movement approvals · 7 days</summary>'+d.permits.map(r=>'<p>'+esc([plate(s,r.truck),r.purpose,r.by,r.reason,fmt(r.starts)+' – '+fmt(r.expires)].join(' · '))+'</p>').join('')+'</details>':'')+'<details '+(open.length<=6?'open':'')+'><summary>'+open.length+' open · '+open.filter(c=>Date.parse(c.due)<=Date.now()||Date.parse(c.file_due)<=Date.now()).length+' overdue · '+open.filter(c=>!c.owner_name).length+' unassigned</summary>'+cards+'</details>';
+ return '<div class="toolbar"><h2>Trucks that need an answer</h2><div>'+tools+'</div></div>'+(d.permits?.length?'<details><summary>Movement approvals · 7 days</summary>'+d.permits.map(r=>'<p>'+esc([plate(s,r.truck),r.purpose,r.by,r.reason,fmt(r.starts)+' – '+fmt(r.expires)].join(' · '))+'</p>').join('')+'</details>':'');
+}
+export const caseActions=c=>'<div class="actions">'+(!c.acknowledged||c.handed?button('ack',c.handed?'Accept handover':'Acknowledge',c.id):'')+button('contact','Log driver contact',c.id)+button('take','Take / update',c.id)+button('handover','Hand over',c.id)+button('escalate','Send to management',c.id)+button('close','Resolve',c.id)+'</div>';
+export function caseText(c,s,title=c.kind){
+ const m=(s.desk?.moves||[]).find(x=>x.id===c.move_id),over=c.file_due&&Date.parse(c.file_due)<=Date.now();
+ return '<p><b>'+esc(title)+'</b> · '+esc([c.owner_name||'Nobody has taken it',c.department].filter(Boolean).join(' · '))+(c.handed?' · awaiting acceptance':'')+' · '+(over?'File overdue':'Next check')+' '+fmt(over?c.file_due:c.due)+'</p><p>'+esc(c.detail)+'</p>'+
+  (m?'<p>'+fmt(m.started)+' · '+esc(m.location)+' · '+Number(m.km||0).toFixed(2)+' km · '+esc(m.file||'No verified file at departure')+'</p>':'')+
+  (c.manager?'<p>Approved by '+esc(c.manager)+' · File due '+fmt(c.file_due)+'</p>':'')+
+  (c.destination?'<p>Expected at '+esc(c.destination)+(c.eta_risk?' · ETA at risk':'')+' by '+fmt(c.eta)+'</p>':'')+
+  (c.history?'<details><summary>History</summary>'+esc(c.history)+'</details>':'');
 }
 export async function deskActionForm(op,d,s,ask){
  const db=s.desk||{},f=db.cases?.find(x=>x.id===d.id);

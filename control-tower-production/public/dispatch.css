@@ -127,3 +127,10 @@ button.metric.warn, .metric.warn strong { color:#8b5d00; }
 .ct-suggest>div{border-top:1px solid #cedee7;padding:10px 0}
 .ct-suggest small{display:block;margin:6px 0}
 @media(max-width:860px){.ct-row{grid-template-columns:1fr 1fr}.ct-row span:nth-child(3){grid-column:1/-1}.ct-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ct-grid button{padding:7px;font-size:13px}.ct-centre{padding:10px}}
+
+/* Master data and alert cards */
+.placefield{display:grid;gap:4px;align-content:start;justify-items:start;min-width:0}.placefield>label{width:100%}
+.alert-card{border-left:5px solid #b9c8d6}.alert-card.moving{border-left-color:#e0a100}.alert-card .jobhead{gap:8px;flex-wrap:wrap}.alert-card button.plate{font-size:1.05rem}
+.alert-card .history{margin:6px 0 10px}.alert-card details{margin-top:10px}.alert-card .case{border-top:1px solid var(--border);padding:8px 0}
+.call{display:inline-block;font-weight:650;padding:6px 0}details.ended>summary,.todo-list>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px}
+.jobbody>.fields{align-items:start}

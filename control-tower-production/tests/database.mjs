@@ -203,6 +203,83 @@ try{
  assert.match((await db.query("select has_function_privilege('anon','public.ct_customer_place(jsonb)','execute') x")).rows[0].x+'',/false/);
  console.log('Customer places: match, correct, remove, retype and access passed.');
  }
+ // Master data: one checked way to add and correct records; nothing is deleted.
+ {
+ const keeper=await staff(['master_data']),m=(p,user=keeper)=>as(user,'select public.ct_master_save($1)',[p]),all=u=>as(u,'select public.ct_master_data()');
+ const find=async(kind,n)=>(await all(keeper))[kind].find(x=>x.name===n);
+ assert.match((await m({kind:'driver',name:'X'},dispatcher)).error,/Only an administrator/);
+ const look=await all(dispatcher);assert.equal(look.edit,false);assert.equal(look.ethos_names,null);assert.ok(look.drivers.every(d=>d.phone===null));
+ r=await m({kind:'driver',name:'  Jane   Keeper ',phone:'0700 000 001',base_id:'mombasa'});assert.equal(r.ok,true,JSON.stringify(r));
+ let jane=await find('drivers','Jane Keeper');assert.equal(jane.phone,'0700 000 001');
+ assert.match((await m({kind:'driver',name:'JANE KEEPER'})).error,/already exists/);assert.match((await m({kind:'driver',name:'Z',phone:'call him'})).error,/phone number/);
+ assert.match((await m({kind:'truck',name:'!!'})).error,/registration/);
+ r=await m({kind:'truck',name:'mst 001 a',base_id:'mombasa',usual_driver_id:jane.id,wialon_unit_id:'555'});assert.equal(r.ok,true,JSON.stringify(r));
+ const t1=await find('trucks','MST001A');assert.equal(t1.usual_driver_id,jane.id);
+ assert.match((await m({kind:'truck',name:'MST-001A'})).error,/already exists/);assert.match((await m({kind:'truck',name:'MST002B',wialon_unit_id:'555'})).error,/already on MST001A/);assert.match((await m({kind:'truck',name:'MST002B',usual_driver_id:jane.id})).error,/usual driver of MST001A/);
+ assert.equal((await m({...t1,kind:'truck',base_id:'nairobi'})).ok,true);assert.match((await m({...t1,kind:'truck'})).error,/changed by someone else/);
+ // Leaving: marked not active, taken off the truck, still in the records.
+ r=await m({...jane,kind:'driver',active:false});assert.equal(r.ok,true,JSON.stringify(r));assert.equal((await find('trucks','MST001A')).usual_driver_id,null);assert.equal((await find('drivers','Jane Keeper')).active,false);
+ assert.match((await m({kind:'driver',name:'Jane Keeper'})).error,/not active/);
+ // A client with its Ethos spellings.
+ const e1=await one("insert into public.client_ethos_names(ethos_name) values('MASTER TEST LTD') returning id");
+ r=await m({kind:'client',name:'Master Test',free_hours:5,ethos:[e1]});assert.equal(r.ok,true,JSON.stringify(r));let cl=await find('clients','Master Test');assert.deepEqual(cl.ethos.map(x=>x.id),[e1]);
+ assert.match((await m({kind:'client',name:'Other Test',free_hours:5,ethos:[e1]})).error,/another client/);assert.equal((await m({...cl,kind:'client',ethos:[]})).ok,true);assert.deepEqual((await find('clients','Master Test')).ethos,[]);
+ // Places and their GPS sites.
+ await db.query("insert into public.gps_geofences(wialon_id,name,site_type) values(911,'Berth GPS','other'),(912,'Gate GPS','loading')");
+ assert.match((await m({kind:'place',name:'Berth Test',sites:['911']})).error,/loading point or a customer/);
+ r=await m({kind:'place',name:'Berth Test',sites:['911','912'],other_as:'loading'});assert.equal(r.ok,true,JSON.stringify(r));
+ let pl=await find('places','Berth Test');assert.deepEqual(pl.sites,['911','912']);assert.equal(await one("select site_type||type_locked from public.gps_geofences where wialon_id=911"),'loadingtrue');
+ assert.equal((await m({...pl,kind:'place',sites:['912']})).ok,true);assert.deepEqual((await find('places','Berth Test')).sites,['912']);assert.match((await m({kind:'place',name:'No such site',sites:['999999']})).error,/no longer in Wialon/);
+ assert.match((await m({kind:'cargo',name:'Test cargo',unit:'boxes'})).error,/containers, coils or bags/);assert.equal((await m({kind:'cargo',name:'Test cargo',unit:'bags'})).ok,true);assert.equal((await m({kind:'type',name:'Test type'})).ok,true);
+ assert.equal(await one("select has_function_privilege('anon','public.ct_master_save(jsonb)','execute') or has_function_privilege('anon','public.ct_master_data()','execute')"),false);
+ console.log('Master data: add, correct, duplicates, not active, places and access passed.');
+ }
+ // Assign a job from an alert.
+ {
+ const tracker=await staff(['job_control','reports','dashboard','history']),chief=await staff(['job_control','shift.reopen','allocation.edit','any_date','dashboard']),other=await staff(['job_control','dashboard'],['nairobi']);
+ const tk=[];for(const x of ['ASN001A','ASN002B','ASN003C','ASN004D'])tk.push(await add('trucks','plate',x));
+ const [dv,dv2]=[await add('drivers','full_name','ASSIGN ONE'),await add('drivers','full_name','ASSIGN TWO')];
+ await db.query("insert into public.ethos_customers(name,customer_name) values('CUST-A','Assign Customer') on conflict do nothing");
+ await db.query("insert into public.ethos_sales_orders(name,company,docstatus,diesel_sale,description,customer,customer_name,consignee,created_at) select x,(select company from public.ct_erp_companies where enabled limit 1),1,false,'Transport','CUST-A','Assign Customer','ASSIGN CONSIGNEE',now()-interval '2 days' from unnest(array['SO-TST-2026-09001','SO-TST-2026-09002']) x");
+ await db.query("insert into public.ethos_sync_log(at,mode,ok) values(now(),'headers:orders',true)");
+ const now_=(await db.query("select d::text d,s from app.ct_running_shift('mombasa')")).rows[0],assign=(p,u=tracker)=>as(u,'select public.ct_assign_job($1)',[{truck:tk[0],file:'SO-TST-2026-09001',driver:dv,note:'Driver called',...p}]);
+ assert.deepEqual((await db.query("select d::text d,s from app.ct_running_shift('mombasa','2026-12-10 05:59+03') union all select d::text,s from app.ct_running_shift('mombasa','2026-12-10 15:30+03') union all select d::text,s from app.ct_running_shift('nairobi','2026-12-10 05:59+03')")).rows.map(x=>x.d+x.s),['2026-12-093rd','2026-12-102nd','2026-12-10Day']);
+ // Two journeys of one truck make one case; an older one never opens another.
+ const move=(t,ago,stopped=true)=>one("insert into app.ct_movements(truck,base,started,stopped,km,location,finding,stage) values($1,'mombasa',now()-$2::interval,case when $3 then now()-$2::interval+interval '2 minutes' end,6,'Yard','No allocation at departure',0) returning id",[t,ago,stopped]);
+ await move(tk[0],'20 minutes');await db.query('select app.ct_evaluate()');await move(tk[0],'5 minutes');await move(tk[0],'40 minutes');await db.query('select app.ct_evaluate()');await db.query('select app.ct_evaluate()');
+ const cases=t=>db.query('select id,closed is null as open,resolved_file from app.ct_followup where truck=$1 and move_id is not null',[t]).then(x=>x.rows);
+ assert.equal((await cases(tk[0])).length,1);
+ assert.match((await assign({},reader)).error,/cannot assign/);assert.match((await assign({},other)).error,/cannot work at that base/);assert.match((await assign({note:' '})).error,/driver said/);assert.match((await assign({file:'NOPE'})).error,/open Ethos job file/);
+ r=await assign({});assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.cases,1);assert.equal(r.date,now_.d);
+ const job=(await db.query('select j.tracking_by,j.ethos_customer,j.ethos_consignee,l.job_file,l.driver_id,l.slot from public.allocation_trucks l join public.allocation_jobs j on j.id=l.job_id where l.id=$1',[r.line])).rows[0];
+ assert.deepEqual([job.tracking_by,job.ethos_customer,job.ethos_consignee,job.job_file,job.driver_id],['Test','CUST-A','ASSIGN CONSIGNEE','SO-TST-2026-09001',dv]);
+ assert.deepEqual((await cases(tk[0])).map(x=>[x.open,x.resolved_file]),[[false,'SO-TST-2026-09001']]);
+ assert.equal(await one('select issue from app.ct_coverage($1,now())',[tk[0]]),'Authorised');
+ await db.query('select app.ct_evaluate()');assert.equal((await cases(tk[0])).filter(x=>x.open).length,0,'The answered journey does not come back');
+ assert.match((await assign({})).error,/already allocated/);
+ // Added late to a whole-day plan: earlier shifts that had ended do not ask for it.
+ {const d='2026-12-05',lt=await add('trucks','plate','ASN005E');const x=await save(chief,plan(d,'day',lt,{driver_id:null,trailer_id:null}));assert.equal(x.ok,true,JSON.stringify(x));const want=s=>one('select count(*)::int from app.ct_shift_expected($1,$2,$3) where truck_id=$4',[d,'mombasa',s,lt]);
+ assert.equal(await want('1st'),1);await db.query("update public.allocation_jobs set tracking_by='Test',tracking_at='2026-12-05 17:58+03' where id=$1",[x.job_ids[0]]);assert.deepEqual([await want('1st'),await want('2nd'),await want('3rd')],[0,1,1])}
+ // The same driver cannot be on two trucks, and tracking still cannot change the plan itself.
+ r=await assign({truck:tk[1]});assert.equal(r.ok,false);assert.match(JSON.stringify(r),/on two trucks|already/);
+ const mine={...plan(now_.d,r.slot||job.slot,tk[1],{driver_id:null,trailer_id:null})};
+ assert.equal((await save(tracker,mine)).ok,false);assert.match((await as(tracker,'select public.ct_save_allocation($1)',[mine])).error||'refused',/./);
+ await as(tracker,"update public.allocation_jobs set note='x' where date=$1 returning id",[now_.d]);assert.equal(await one("select count(*)::int from public.allocation_jobs where note='x'"),0);
+ r=await assign({truck:tk[1],driver:dv2});assert.equal(r.ok,true,JSON.stringify(r));assert.equal(await one("select count(*)::int from public.allocation_trucks where truck_id=any($1) and date=$2 and status='active'",[[tk[0],tk[1]],now_.d]),2);
+ // Dispatch planned the truck without a file: only the file is added.
+ const open={...plan(now_.d,job.slot,tk[2],{driver_id:null,trailer_id:null})};open.jobs[0].ethos_customer='CUST-A';r=await save(chief,open);assert.equal(r.ok,true,JSON.stringify(r));
+ r=await assign({truck:tk[2],file:'SO-TST-2026-09002',driver:''});assert.equal(r.ok,true,JSON.stringify(r));assert.equal(await one("select count(*)::int from public.allocation_trucks where truck_id=$1 and status='active' and job_file='SO-TST-2026-09002'",[tk[2]]),1);
+ // Sending to the supervisor keeps the case open; the supervisor can approve a movement without a job.
+ await move(tk[3],'10 minutes');await db.query('select app.ct_evaluate()');const [c4]=await cases(tk[3]);
+ const act=(p,u=tracker)=>as(u,'select public.ct_truck_cases($1)',[{truck:tk[3],ids:[c4.id],note:'No answer',...p}]);
+ assert.match((await act({op:'supervisor'},reader)).error,/permission/);assert.match((await act({op:'supervisor',ids:[]})).error,/Refresh/);assert.match((await act({op:'supervisor'},other)).error,/Refresh/);
+ r=await act({op:'supervisor'});assert.equal(r.ok,true,JSON.stringify(r));assert.equal(await one('select owner_name from app.ct_followup where id=$1',[c4.id]),'Supervisor');
+ const ok=(u,due="now()+interval '2 hours'")=>one('select '+due).then(d=>as(u,'select public.ct_approve_movement($1)',[{truck:tk[3],purpose:'Fuelling',due:d.toISOString(),note:'Going for fuel'}]));
+ assert.match((await ok(tracker)).error,/./);assert.equal((await cases(tk[3]))[0].open,true);
+ r=await ok(chief);assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.cases,1);assert.equal((await cases(tk[3]))[0].open,false);
+ assert.equal(await one("select has_function_privilege('anon','public.ct_assign_job(jsonb)','execute') or has_function_privilege('authenticated','app.ct_answer_cases(uuid,uuid,text,text)','execute')"),false);
+ console.log('Assign a job from an alert: one case per truck, today’s allocation, conflicts and access passed.');
+ }
  // Page access: the database hides what the administrator hides, and both sides use the same rules.
  {
  const {PAGES,ROLES,levelsOf,permissionsFor}=await import('../public/access.mjs');
