@@ -11,14 +11,16 @@ const plate=(s,id)=>s.trucks.find(t=>t.id===id)?.registration||'Unlisted truck';
 export function visitHours(w,now=Date.now()){
  const end=w.stop_rule==='paperwork'?w.paperwork:w.stop_rule==='offload'?w.offload:w.departed;
  const hours=end||!w.departed?Math.max(0,((end?Date.parse(end):now)-Date.parse(w.arrived))/3600000):null;
- return {hours,excess:hours==null||w.free_hours==null?null:Math.max(0,hours-w.free_hours),end,
+ // Only offloading is charged (ct_30).
+ const loading=(w.activity||w.auto_activity)==='Loading';
+ return {hours,excess:hours==null||w.free_hours==null?null:loading?0:Math.max(0,hours-w.free_hours),end,
   deadline:w.free_hours==null?null:new Date(Date.parse(w.arrived)+3600000*w.free_hours).toISOString()};
 }
 export function deskHtml(kind,s){
  const d=s.desk||{},cases=d.cases||[],moves=d.moves||[],open=cases.filter(c=>!c.closed);
  if(kind==='delays'){
-  const controls=(d.work?button('activity','Loading / offloading')+button('gate','Start verified queue')+button('visit','Record gate, offload or exit'):'')+(d.admin?button('terms','Set customer hours'):'');
-  return '<div class="toolbar"><h2>Customer time</h2><div>'+controls+'</div></div><p class="muted">Check estimated arrivals and quiet trackers with the driver. Excess time needs review before billing. '+s.qualityGeofences.filter(g=>g.mapping!=='Mapped'||g.sla==null).length+' sites need customer or hours.</p>';
+  const controls=(d.work?button('activity','Loading / offloading')+button('gate','Start verified queue')+button('visit','Record gate, offload or exit')+button('customer','Set visit customer'):'')+(d.admin?button('terms','Set customer hours'):'');
+  return '<div class="toolbar"><h2>Customer time</h2><div>'+controls+'</div></div><p class="muted">Check estimated arrivals and quiet trackers with the driver. Excess time needs review before billing. '+s.qualityGeofences.filter(g=>g.mapping==='Unmapped'||g.sla==null).length+' sites need customer or hours.</p>';
  }
  if(kind!=='alerts')return '';
  const tools=(d.admin?button('policy','Alert settings'):'')+(d.approve?button('permit','Approve movement'):'')+(d.work?button('route','Watch a route'):'')+(d.approve?button('temporary','Approve pending file'):'');
@@ -51,14 +53,17 @@ export async function deskActionForm(op,d,s,ask){
   terms:['Customer agreement',[choice('site','Site',s.qualityGeofences.map(g=>opt(g.id,g.name+' · '+g.customer))),
    choice('client','Customer',(db.clients||[]).map(c=>opt(c.id,c.name+' · '+c.stop))),
    {...field('hours','Free hours for this site (0–240)','number'),step:'any'},{...field('warning','Warn after hours on site','number'),step:'any'},{...field('stop','Clock stops for this customer','choice',[opt('exit','Site exit'),opt('offload','Offload'),opt('paperwork','Paperwork release')]),value:'exit'},note]],
+  customer:['Customer for this visit',[choice('id','Visit',(db.visits||[]).map(v=>opt(v.id,plate(s,v.truck)+' · '+v.place+' · '+fmt(v.arrived)+' · '+(v.customer||'Unmapped')))),
+   choice('client','Customer',[opt('none','Not a customer stop'),...(db.clients||[]).map(c=>opt(c.id,c.name))]),note]],
   gate:['Start verified gate or outside queue',[truck,choice('site','Customer site',s.qualityGeofences.map(g=>opt(g.id,g.name))),at('at','Verified arrival'),note]],
   visit:['Record visit evidence',[choice('id','Visit',(db.visits||[]).map(v=>opt(v.id,plate(s,v.truck)+' · '+v.place+' · '+fmt(v.arrived)))),
    field('event','Event','choice',[opt('queue','Verified gate or outside queue'),opt('offload','Offload finished'),opt('paperwork','Paperwork released'),opt('exit','Confirmed exit')]),at('at','Actual event time'),note]],
   take:['Take responsibility',[due,note]],handover:['Hand over case',[owner,dept,due,note]],close:['Confirm resolution',[note]]
  };
  const [title,fields]=forms[op];
- const result=await ask({title,fields,ok:'Save',message:op==='visit'?'Visit evidence updates customer time. Confirm the delivery separately in Shift closing.':''});
+ const result=await ask({title,fields,ok:'Save',message:op==='visit'?'Visit evidence updates customer time. Confirm the delivery separately in Shift closing.':op==='customer'?'Use when the site serves several customers and the job does not show whose truck this is. The choice is kept for this truck, site and day.':''});
  if(!result)return;
+ if(op==='customer'&&result.client==='none')result.client='';
  if(op==='temporary')result.truck=s.jobs.find(j=>j.id===result.allocation)?.truck;
  if(op==='route'&&result.path?.trim()){
   result.path=result.path.trim().split(/\n+/).map(l=>l.split(',').map(x=>x.trim()===''?NaN:Number(x)));
@@ -68,8 +73,8 @@ export async function deskActionForm(op,d,s,ask){
  return {id:d.id,seen:f?.updated,...result,op:result.event||op};
 }
 export const statementCols=[
- ['Truck',v=>v.plate],['Customer',v=>v.customer||'Unmapped'],['Site',v=>v.place],['Gate / queue',v=>fmt(v.arrived)],
- ['Activity',v=>v.activity||'Check'],['Warn h',v=>v.warning],['Entry GPS',v=>v.entry_fix?.join(' ')],['Exit GPS',v=>v.exit_fix?.join(' ')],['Source',v=>v.evidence],['Last inside',v=>fmt(v.last_inside)],['Offload',v=>fmt(v.offload)],['Papers',v=>fmt(v.paperwork)],
+ ['Truck',v=>v.plate],['Customer',v=>v.customer||'Unmapped'],['Job file',v=>v.job_file||''],['Matched by',v=>v.matched_by||''],['Site',v=>v.place],['Gate / queue',v=>fmt(v.arrived)],
+ ['Activity',v=>v.activity||v.auto_activity||'Check'],['Warn h',v=>v.warning],['Entry GPS',v=>v.entry_fix?.join(' ')],['Exit GPS',v=>v.exit_fix?.join(' ')],['Source',v=>v.evidence],['Last inside',v=>fmt(v.last_inside)],['Offload',v=>fmt(v.offload)],['Papers',v=>fmt(v.paperwork)],
  ['Exit',v=>fmt(v.departed)],['Clock stop',v=>v.stop_rule],['Free h',v=>v.free_hours??'Unknown'],['Deadline',v=>fmt(visitHours(v).deadline)],
  ['Hours',v=>visitHours(v).hours?.toFixed(2)??'Check stop'],['Excess h',v=>visitHours(v).excess?.toFixed(2)??'Unknown'],['Evidence',v=>v.history||'Unconfirmed']
 ];

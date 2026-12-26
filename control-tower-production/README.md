@@ -56,6 +56,22 @@ apply. Do not publish public/ as a separate website.
   unassigned movements, and job files. Reconcile signed trips with evidence. Track
   response times, GPS gaps, customer hours and outstanding cases at every handover.
 
+## Shared customer sites (ct_30)
+
+One delivery site can serve several customers. A customer visit takes its customer from the
+truck's job at arrival: the job file owner set by job control, else the allocation's consignee or
+client. The site must fit the job: a job site, one of that customer's sites, or a geofence of the
+To/From place that no customer is linked to. From-place-only visits are loading and are not
+charged. Arrival is the Wialon geofence entry. Free hours are the customer's hours at that site,
+else the customer's default. Visits that cannot be resolved show "review"; officers use
+Customer time > Set visit customer, which is kept for that truck, site and day.
+
+Apply ct_30_shared_sites.sql after ct_29 in one transaction (test with a rollback first). It
+replaces the minute check, track action, desk, tracking report and the live-only GPS sites
+function with their 26 December bodies plus the ct_30 changes. Then review and apply
+ct_30b_site_links.sql (data only). tests/shared-sites.sql checks the attribution on a scratch
+database; never run it on production.
+
 ## Production verification before release
 
 1. Confirm the deployed Worker and route match wrangler.jsonc. Verify the Cloudflare version

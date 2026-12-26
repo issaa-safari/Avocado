@@ -22,7 +22,9 @@ if(snapshot.submittedNotes.length!==1||snapshot.events.length!==1)throw Error('S
 if(snapshot.evidence[0].status!=='Corroborated evidence'||snapshot.evidence[0].confirmedTripCount!==1||snapshot.evidence[0].reportedTrips!==1)throw Error('Evidence separation failed');
 if(snapshot.submittedNotes[0].status!=='To Bill')throw Error('Billing status lost');
 const unmapped=liveNormalize({...raw,clientGeofences:[]},now);if(unmapped.trucks[0].sla!==null||unmapped.qualityGeofences[0].mapping!=='Unmapped')throw Error('Unverified SLA not preserved');
-const ambiguous=liveNormalize({...raw,clientGeofences:[...raw.clientGeofences,{client_id:'OTHER',wialon_geofence_id:1}]},now);if(ambiguous.trucks[0].sla!==null||ambiguous.qualityGeofences[0].mapping!=='Ambiguous')throw Error('Ambiguous mapping not preserved');
+// ct_30: a site may serve several customers. Without a server visit, the zone alone names no customer or free time.
+const ambiguous=liveNormalize({...raw,clients:[...raw.clients,{id:'OTHER',name:'Other customer',active:true,free_hours:6}],clientGeofences:[...raw.clientGeofences,{client_id:'OTHER',wialon_geofence_id:1}]},now);if(ambiguous.trucks[0].sla!==null||ambiguous.qualityGeofences[0].mapping!=='Shared')throw Error('Shared site must not guess a customer');
+const unknownSecond=liveNormalize({...raw,clientGeofences:[...raw.clientGeofences,{client_id:'GONE',wialon_geofence_id:1}]},now);if(unknownSecond.qualityGeofences[0].mapping!=='Mapped')throw Error('Inactive or unknown customer links are ignored');
 const stale=liveNormalize({...raw,ethosSync:{ok:false,at:stamp}},now);if(stale.trips[0].status!=='ERP stale · unverified')throw Error('Stale ERP should suppress candidates');
 const unlinked=liveNormalize({...raw,trucks:raw.trucks.map((t,i)=>i===0?{...t,wialon_unit_id:null}:t)},now);if(unlinked.trucks[0].status!=='No tracker link')throw Error('Unlinked tracker state failed');
 if(liveNormalize({...raw,ethosAllowed:false},now).trips[0].status!=='ERP restricted')throw Error('Permission state failed');

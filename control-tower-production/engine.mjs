@@ -119,9 +119,10 @@ export function liveNormalize(raw,nowMs=Date.now()){
   const mapped=geo?byClientGeo.get(String(geo.wialon_id)):null;
   const inferredClient=mapped?clientIndex.get(String(mapped.client_id)):undefined;
   const customer=geo?.site_type==='customer'?(inferredClient?.name||geo?.name||'Unmapped customer'):'';
-  const clientHours=liveNumber(mapped?.free_hours)??liveNumber(inferredClient?.free_hours);
-  const sla=clientHours!=null&&clientHours>=0?clientHours:null;
   const watched=raw.desk?.visits?.find(w=>w.truck===id&&!w.departed);
+  // A server visit knows the customer from the truck's job (shared sites). Loading is not charged.
+  const clientHours=watched?((watched.activity||watched.auto_activity)==='Loading'?null:liveNumber(watched.free_hours)):liveNumber(mapped?.free_hours)??liveNumber(inferredClient?.free_hours);
+  const sla=clientHours!=null&&clientHours>=0?clientHours:null;
   const inside=geo?.site_type==='customer'&&Boolean(t.wialon_unit_id);
   const atCustomer=Boolean(watched||inside);
   if(atCustomer){
@@ -158,7 +159,10 @@ export function liveNormalize(raw,nowMs=Date.now()){
  }
  const submitted=raw.notes.filter(n=>raw.ethosAllowed&&n.docstatus===1&&!n.is_return&&n.posting_date>=raw.startDay&&n.posting_date<=today);
  const qualityTrucks=trucks.map(t=>({id:t.id,registration:t.registration,baseId:t.baseId,link:t.wialonLinked?'Linked':'Missing tracker link',fixState:t.fixState,lastFix:t.updatedAt,location:t.location,age:t.lastFixAgeMinutes,lastSpeed:t.updatedAt&&t.wialonLinked?t.speed:null,status:t.lastMoving?'Last seen moving · overdue':t.fixState}));
- const qualityGeofences=raw.geofences.filter(g=>g.site_type==='customer').map(g=>{const ms=geoMaps.get(String(g.wialon_id))||[],m=byClientGeo.get(String(g.wialon_id)),client=m?clientIndex.get(String(m.client_id)):null,configured=m?liveNumber(m.free_hours)??liveNumber(client?.free_hours):null;return {id:String(g.wialon_id),name:g.name,customer:client?.name||'Unverified',mapping:ms.length>1?'Ambiguous':m?'Mapped':'Unmapped',status:ms.length>1?'Ambiguous':m?'Mapped':'Unmapped',sla:configured,siteType:g.site_type}});
+ const qualityGeofences=raw.geofences.filter(g=>g.site_type==='customer').map(g=>{const ms=(geoMaps.get(String(g.wialon_id))||[]).filter(x=>clientIndex.get(String(x.client_id))?.active!==false&&clientIndex.has(String(x.client_id))),terms=ms.map(x=>{const c=clientIndex.get(String(x.client_id));return {name:c.name,hours:liveNumber(x.free_hours)??liveNumber(c.free_hours)}});
+  // A shared site lists every customer with its own free time; the visit takes the one on the truck's job.
+  const mapping=ms.length>1?'Shared':ms.length?'Mapped':'Unmapped',sla=ms.length===1?terms[0].hours:ms.length&&terms.every(x=>x.hours!=null)?terms.map(x=>x.name+' '+x.hours).join(' · '):null;
+  return {id:String(g.wialon_id),name:g.name,customer:terms.map(x=>x.name).join(' / ')||'Unverified',mapping,status:mapping,sla,siteType:g.site_type}});
  const evidence=jobs.map(j=>({...j,status:!raw.ethosAllowed?'ERP restricted':j.recordedOffloaded&&j.confirmedNote&&j.confirmedTripCount?'Corroborated evidence':j.recordedOffloaded&&j.confirmedNote?'Operational + note evidence':j.recordedOffloaded?'Operational progress · review ERP':j.confirmedNote||j.confirmedTripCount?'ERP link · operational progress unverified':'Awaiting evidence'}));
 
  return {desk:raw.desk||{},environment:'production',generatedAt:now,source:'Auto Trucks Control Tower · synchronized records',trucks,drivers,jobs,trips,events,erpTrips,ethosAllowed:raw.ethosAllowed,ethosFresh,submittedNotes:submitted.map(n=>({id:n.name,date:n.posting_date,customer:n.customer_name||n.customer||'Unmapped',truck:n.truck_id?String(n.truck_id):'',status:n.status,sourceSystem:n.source_system||''})),qualityTrucks,qualityGeofences,evidence,gpsSync:raw.gpsSync,ethosSync:raw.ethosSync,live:true,sourceCounts:{positions:raw.positions.length,active:trucks.length,visits:raw.visits.length},historyStart:raw.startDay}
