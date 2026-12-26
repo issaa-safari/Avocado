@@ -18,7 +18,7 @@ function secure(response) {
 export default {
   async fetch(request, env) {
     if (!['GET','HEAD'].includes(request.method)) return secure(new Response("Method not allowed",{status:405,headers:{Allow:"GET, HEAD"}}));
-    if (new URL(request.url).pathname === '/health') return secure(new Response(request.method==='HEAD'?null:JSON.stringify({status:"ok",service:"autotrucks-control-tower",release:"control-centre-4"}),{headers:{"Content-Type":"application/json"}}));
+    if (new URL(request.url).pathname === '/health') return secure(new Response(request.method==='HEAD'?null:JSON.stringify({status:"ok",service:"autotrucks-control-tower",release:"control-centre-5"}),{headers:{"Content-Type":"application/json"}}));
     if (new URL(request.url).pathname === "/api/dispatch") return secure(await dispatchWorkspace(request));
     if (new URL(request.url).pathname === "/api/snapshot") return secure(await buildSnapshot(request));
     // The dispatch site moved into the one system; the browser keeps the #page part of the link.

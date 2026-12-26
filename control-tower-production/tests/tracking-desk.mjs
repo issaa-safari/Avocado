@@ -48,4 +48,10 @@ for(const [page,tabs] of [['alerts',['','moves','cases']],['delays',['','stateme
   assert(!html.includes('<img>'));assert(trackingRows(page,s,st).headers.length);
  }
 }
+{ // Several old journeys of one truck: one card about the latest, and it stays under the ended ones.
+ const {truckCards,cardsHtml,caseIds}=await import('../public/alert-cards.mjs'),old=n=>({truck:'t',id:'c'+n,move_id:'m'+n,kind:n?'No allocation at departure':'Unauthorised movement',opened:ago(n*10+1),due:ago(0),detail:'d'+n});
+ const x=sim({positions:[{...raw.positions[0],speed:0}],desk:{work:true,cases:[old(2),old(0),old(1)],moves:[{id:'m0',started:ago(1),location:'Latest yard',km:3}]}}),[card]=truckCards(x);
+ assert.equal(truckCards(x).length,1);assert.equal(card.journey.id,'c0');assert.equal(card.ended,true);assert.equal(caseIds(card).length,3);
+ const h=cardsHtml(x);assert.match(h,/Latest yard/);assert.match(h,/2 earlier, under Details/);assert.match(h,/Already stopped, still without an answer · 1 truck/);
+}
 console.log('Tracking, EAT cutoffs, delay continuity, approvals, report import and exports passed.');

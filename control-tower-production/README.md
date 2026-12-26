@@ -89,7 +89,7 @@ Release the isolated Worker from this directory. Apply ct_27_control and ct_28_d
 
 Master data, Customer places: an administrator presses Edit to say what a Wialon place is, whose it is and its free hours (`ct_30_customer_places.sql`, `public.ct_customer_place`). A wrong match can be corrected or removed. The answer is locked against the Wialon sync, open visits follow at once, and every change is in the audit log and `app.ct_journal`.
 
-## Master data and assigning from an alert (ct_31, ct_32: not applied to the live database yet)
+## Master data and assigning from an alert (ct_31, ct_32: live since 26 Dec 2026)
 
 - `ct_master_data` / `ct_master_save`: trucks, drivers, trailers, clients, places, cargo and job types. Only `master_data` holders change them. Records are marked not active, never deleted. A From/To place can be linked to one or more Wialon places.
 - `ct_assign_job`: a holder of `job_control` puts one truck on the running shift's allocation from an alert or an Ethos trip. It uses the normal allocation save, so the same conflict checks apply, and it can never change or remove what dispatch planned. `allocation_jobs.tracking_by/tracking_at` mark the job until dispatch completes it.
