@@ -23,6 +23,7 @@ export function phase(d,now=Date.now()){
  if(last&&d.changes.length)return {id:'changed',label:'Changed since signing',tone:'warn'};
  if(last)return {id:'signed',label:'Signed · version '+last.version,tone:'good'};
  if(d.live.shifts.some(s=>['1st','2nd','3rd','Day'].includes(s.shift)&&!s.ended))return {id:'open',label:'Day in progress',tone:''};
+ if(now<at('07:00'))return {id:'open',label:'Awaiting 07:00 preliminary report',tone:''};
  if(now<at('09:00'))return {id:'provisional',label:'Provisional · sign by 09:00',tone:''};
  return {id:'late',label:'Provisional · signature overdue',tone:'warn'};
 }
@@ -58,7 +59,7 @@ export function behind(report,id){
 const table=(headers,rows,empty,extra=()=>'')=>rows.length?'<div class="tablewrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map((r,i)=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+extra(i)+'</tr>').join('')+'</tbody></table></div>':'<div class="empty">'+esc(empty)+'</div>';
 /** Missing trucks that GPS shows moving come first: that is where work may be unrecorded. */
 export const missingRows=report=>report.rows.filter(r=>r.answer==='missing'&&r.ended).sort((a,b)=>(Number(b.km)||0)-(Number(a.km)||0)||a.plate.localeCompare(b.plate));
-const changeTable=c=>table(['Shift','Truck','Signed figure','New figure','Shift reopened by','Reason'],c.map(x=>[shiftLabel(x.shift),x.plate,answerText(x.was),answerText(x.now),x.reopened_by||'—',x.reopen_reason||'—']),'No differences.');
+const changeTable=c=>table(['Shift','Truck','Signed figure','New figure','Shift reopened by','Reason'],c.map(x=>[shiftLabel(x.shift),x.plate,[answerText(x.was),x.was?.proof||x.was?.job_file].filter(Boolean).join(' · '),[answerText(x.now),x.now?.proof||x.now?.job_file].filter(Boolean).join(' · '),x.reopened_by||'—',x.reopen_reason||'—']),'No differences.');
 export function dailyHtml({d,baseName,view='live',open='',overview=[],canReport=false,now=Date.now()}){
  const version=d.versions.find(v=>String(v.version)===String(view)),report=version?.report||d.live,t=report.totals,last=d.versions[0],shown=version||last,p=phase(d,now),missing=missingRows(report);
  const signed=shown?num(shown.report.totals.trips):'—';
@@ -69,6 +70,8 @@ export function dailyHtml({d,baseName,view='live',open='',overview=[],canReport=
  +(!version&&d.can_sign&&d.blockers.length&&p.id!=='signed'&&p.id!=='open'?'<div class="notice todo"><b>Before signing:</b> '+esc(d.blockers.join(' '))+' '+report.shifts.filter(s=>s.ended&&!s.closed_at&&Number(s.expected)).map(s=>button('goto','Open '+shiftLabel(s.shift),'data-to="shift" data-shift="'+esc(s.shift)+'"')).join('')+'</div>':'')
  +(!version&&d.changes.length?'<h2>Changed since version '+last.version+' was signed</h2>'+changeTable(d.changes):'')
  +'<div class="signline"><div><small>Reported trips</small><strong>'+num(t.trips)+'</strong></div><div><small>Signed trips'+(shown?' (version '+shown.version+')':'')+'</small><strong>'+signed+'</strong></div><div><small>Matched to delivery note</small><strong>'+num(t.matched_trips)+'</strong></div></div>'
+ +(d.morning?'<details><summary>07:00 preliminary · '+esc(time(d.morning.issued))+' · '+num(d.morning.report.totals.trips)+' trips</summary>'+table(WORK,d.morning.report.work.map(workRow),'No reported offloads at 07:00.')+'</details>':'')
+ +'<details><summary>Movement reconciliation · '+(report.departures||[]).length+' departures · '+(report.departures||[]).filter(m=>m.finding!=='Covered').length+' to review at departure</summary>'+table(['Truck','Started (EAT)','At departure','Job file','GPS km'],(report.departures||[]).map(m=>[m.truck,time(m.started),m.finding,m.file||'—',m.km??'—']),'No movement records available.')+'</details>'
  +(missing.length?'<h2>'+plural(missing.length,'truck shift')+' with no report</h2><p class="muted">'+esc(Number(t.missing_moved)?num(t.missing_moved)+' of them '+'moved 2 km or more by GPS, so work may be missing from this report. GPS shows movement, not deliveries.':'GPS shows none of them moving 2 km or more.')+'</p>'+table([...ANSWER.slice(0,4),'GPS in this shift',...(canReport&&!version?['']:[])],missing.map(r=>{const a=answerRow(r);return [a[0],a[1],a[2],a[3],a[5]]}),'',i=>canReport&&!version?'<td>'+button('goto','Report truck','data-to="shift" data-shift="'+esc(missing[i].shift)+'" data-truck="'+esc(missing[i].truck_id)+'"')+'</td>':''):'')
  +'<h2>The day in numbers</h2><p class="muted noprint">Press a number to see its trucks and jobs.</p><div class="metrics">'+METRICS.map(([id,label,value,sub])=>'<button type="button" class="metric" data-action="daily-open" data-metric="'+id+'" aria-expanded="'+(open===id)+'"><small>'+esc(label)+'</small><strong>'+value(t)+'</strong><small>'+esc(sub(t))+'</small></button>').join('')+'</div>'
  +(open?(()=>{const o=behind(report,open);return '<h2 id="dailyBehind">'+esc(METRICS.find(m=>m[0]===open)[1])+'</h2>'+table(o.headers,o.rows,'Nothing under this number.')})():'')

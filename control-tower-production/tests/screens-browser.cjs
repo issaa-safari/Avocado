@@ -54,12 +54,12 @@ async function run(){
   await page.click('#nav [data-page="today"]');assert.doesNotMatch(await text(page),/unsaved/);
   // WhatsApp report: review, fix, save.
   await page.click('#nav [data-page="shift"]');await page.click('[data-action="paste-open"]');
-  await page.fill('#pasteText','DATE 23/12/2026 REPORT\nSAMPLE LOADS\n2nd shift\nKZA 101A = 2 trips\nKZB 107A = 2c\nKZB 108D = 1 trip\nKZA 105E = nil\nTotal trips = 5');
+  await page.fill('#pasteText','DATE 23/12/2026 REPORT\nSAMPLE LOADS\n2nd shift\nKZA 101A = 2 trips\nKZB 107A = 2 trips\nKZB 108D = 1 trip\nKZA 105E = nil\nTotal trips = 5');
   await page.click('[data-action="paste-read"]');await snap(page,'paste');assert.match(await text(page),/Total matches: 5/);
   assert.equal(await page.locator('[data-pfield="use"]:checked').count(),3,'An unknown truck is never ticked by itself');
-  await page.click('[data-action="paste-save"]');await says(page,/need attention/);assert.match(await text(page),/Choose the status at handover/);assert.equal((await calls(page,'ct_save_truck_report')).length,0);
+  await page.click('[data-action="paste-save"]');await submit(page);await says(page,/need attention/);assert.match(await text(page),/Choose the status at handover/);assert.equal((await calls(page,'ct_save_truck_report')).length,0);
   await page.selectOption('[data-pall]','waiting_job');await page.selectOption('[data-pfield="nil_reason"]','no_cargo');await page.check('[data-prow="2"][data-pfield="use"]');
-  await page.click('[data-action="paste-save"]');await says(page,/4 line\(s\) saved/);
+  await page.click('[data-action="paste-save"]');await submit(page);await says(page,/4 line\(s\) saved/);
   let sent=await calls(page,'ct_save_truck_report');assert.deepEqual(sent.map(p=>[p.truck_id,p.handover_state,p.lines.at(-1).trips]).sort(),[['t1','waiting_job',2],['t5','waiting_job',0],['t7','waiting_job',2],['t8','waiting_job',1]].sort());
   // Two people report the same truck: the second is asked, and nothing is lost in silence.
   const other=(state,trips)=>page.evaluate(async([state,trips])=>{const rpc=(n,b)=>fetch('/rpc/'+n,{method:'POST',body:JSON.stringify(b)}).then(r=>r.json());const p={date:'2026-12-23',base_id:'mombasa',shift:'2nd',truck_id:'t2',handover_state:state,lines:[{trips}],seen:{at:null,lines:{}}};const r=await rpc('ct_save_truck_report',{p});if(r.changed)return rpc('ct_save_truck_report',{p:{...p,seen:r.seen}});return r},[state,trips]);
@@ -67,7 +67,7 @@ async function run(){
   await openT2();await t2().selectOption('loading');assert.equal((await other('at_customer',1)).ok,true);await card('t2').locator('[data-action="save-trip"]').click();
   await page.waitForSelector('dialog.ask');assert.match(await dialog(page).innerText(),/Sample colleague saved .*1 trip/);await page.click('dialog.ask [data-cancel]');await says(page,/still here/);assert.equal(await t2().inputValue(),'loading');
   await card('t2').locator('[data-action="save-trip"]').click();await page.check('dialog.ask input[value="theirs"]');await submit(page);await says(page,/Their report was kept/);await openT2();assert.equal(await t2().inputValue(),'at_customer');
-  await t2().selectOption('standby');await other('waiting_fuel',1);await card('t2').locator('[data-action="save-trip"]').click();await page.check('dialog.ask input[value="mine"]');await submit(page);await says(page,/saved successfully/);await openT2();assert.equal(await t2().inputValue(),'standby');
+  await t2().selectOption('standby');await other('waiting_fuel',1);await card('t2').locator('[data-action="save-trip"]').click();assert.match(await dialog(page).innerText(),/Confirm offloads/);await submit(page);await page.check('dialog.ask input[value="mine"]');await submit(page);await says(page,/saved successfully/);await openT2();assert.equal(await t2().inputValue(),'standby');
   // A report for another day offers to open that day.
   await page.click('[data-action="paste-open"]');await page.fill('#pasteText','22/12/2026 3rd shift\nKZA 101A 1 trip');await page.click('[data-action="paste-read"]');await page.click('[data-action="paste-scope"]');await page.waitForSelector('[data-action="paste-save"]');
   assert.equal(await page.inputValue('#date'),'2026-12-22');assert.equal(await page.locator('[data-pfield="use"]:checked').count(),0,'Already reported trucks start unticked');
@@ -148,6 +148,16 @@ async function run(){
   await page.click('#nav [data-page="reports"]');await page.click('[data-action="report-gps"]');assert.match(await text(page),/GPS DISTANCE/);
   for(const [was,is] of [['integrations','Today'],['exceptions','Alerts'],['customers','Customer delays'],['drivers','Trucks and drivers']]){await page.evaluate(x=>{location.hash=x},was);await page.waitForFunction(x=>document.querySelector('#title').textContent===x,is)}
   assert.doesNotMatch(await page.innerText('body'),/Integration|Wialon|authorized|ERP|geofence/i);await page.context().close();
+  // Customer places: supervisors look, administrators correct.
+  page=await open('supervisor');await page.waitForSelector('.tasks');await page.click('#nav [data-page="registers"]');await page.click('[data-action="register-tab"][data-value="places"]');await page.waitForSelector('text=Lakeside Cement store');assert.equal(await page.locator('[data-action="place-edit"],[data-action="place-add"]').count(),0);await page.context().close();
+  page=await open('admin');await page.waitForSelector('.tasks');await page.click('#nav [data-page="registers"]');await page.click('[data-action="register-tab"][data-value="places"]');await page.waitForSelector('[data-action="place-edit"]');await snap(page,'places');
+  const row=t=>page.locator('tr:has-text("'+t+'")'),choose=(f,label)=>page.selectOption('dialog.ask select[data-f="'+f+'"]',{label});
+  assert.match(await row('Lakeside Cement store').innerText(),/Link to a customer/);await row('Lakeside Cement store').locator('[data-action="place-edit"]').click();
+  await page.fill('dialog.ask input[data-f="hours"]','8');await submit(page);assert.match(await dialog(page).innerText(),/Choose the customer before/);await page.fill('dialog.ask [data-filter="client"]','lake');await choose('client','Lakeside Cement');await snap(page,'place-edit');await submit(page);await says(page,/Lakeside Cement store is saved/);
+  assert.match(await row('Lakeside Cement store').innerText(),/Lakeside Cement[\s\S]*8 h[\s\S]*Complete/);
+  await row('Highland Steel yard').locator('[data-action="place-edit"]').click();await page.check('dialog.ask input[value=yard]');await submit(page);await says(page,/Highland Steel yard is saved/);assert.equal(await row('Highland Steel yard').count(),0);
+  await page.click('[data-action="place-add"]');await choose('place','Sample port gate');await submit(page);await choose('client','Highland Steel');await submit(page);await says(page,/Sample port gate is saved/);assert.match(await row('Sample port gate').innerText(),/Highland Steel[\s\S]*4 h/);
+  assert.deepEqual((await calls(page,'ct_customer_place')).map(p=>[p.site,p.kind,p.client,p.hours,p.seen.kind]),[['3','customer','C3','8','customer'],['2','yard','','','customer'],['4','customer','C2','','loading']]);await page.context().close();
   // Phone: one menu, cards instead of wide tables, nothing wider than the screen, nothing too small to press.
   page=await open('admin','app.html',{viewport:{width:390,height:844},isMobile:true,hasTouch:true});await page.waitForSelector('.tasks');await snap(page,'phone-today');
   for(const p of PAGES.map(p=>p.id)){

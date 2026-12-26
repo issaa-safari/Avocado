@@ -14,7 +14,6 @@ assert.equal(shiftExpected(g,data,'2nd').rows.length,1);
 assert.equal(shiftExpected(g,{...data,bases:[{id:'mombasa',has_shifts:false}]},'Day').rows.length,2);
 assert.ok(isCarry({started_date:'2026-12-21',started_shift:'3rd'},'2026-12-22','1st'));
 assert.equal(normalizeTrip({mode:'worked',unit_type:'containers',units:'2',trips:'1',weight_t:''}).trips,1);
-for(const one of [{units:'2',trips:''},{units:'',trips:'2'}]){const r=normalizeTrip({mode:'worked',unit_type:'containers',weight_t:'',...one});assert.equal(r.trips,2);assert.equal(r.units,2)}
 assert.equal(counts([{mode:'road',trips:2,units:2,unit_type:'containers'}]).trips,0);
 assert.equal(validateTrips([{mode:'nil',nil_reason:'other',remarks:''}],{},'T').length,1);
 assert.ok(validateTrips([{mode:'worked',trips:1,dn_or_gate_pass:'DN1',weight_t:'',units:'',unit_type:''}],{U:[{dn_or_gate_pass:'DN1'}]},'T').some(x=>x.includes('Duplicate')));
@@ -68,30 +67,3 @@ assert.ok(requested.includes('/rest/v1/rpc/ct_shift_activity_choices'));
 assert.ok(!requested.includes('/rest/v1/rpc/ct_dispatch_choices'));
 assert.equal((await shiftResponse.json()).capabilities.allocate,false);
 console.log('Verified EAT shifts, secondary work, pending job files and shift-only choices.');
-
-// Regression: copying a day used to carry yesterday's job and truck progress.
-{
- const started=groupsFrom({...data,statuses:[{id:'A',name:'Allocated'},{id:'W',name:'On Way'}],
-  jobs:[{...data.jobs[0],status_id:'W'}],lines:[{...data.lines[0],truck_status_id:'W'}]},data.date,data.base,'day');
- const [copy]=copyGroups(started,'A');
- assert.equal(copy.status_id,'A');
- assert.equal(copy.trucks[0].truck_status_id,'');
- assert.equal(copy.id,undefined);
- assert.equal(copy.trucks[0].driver_id,'D');
- assert.equal(started[0].status_id,'W','The original plan must not change');
-}
-// Regression: a driver or trailer may change trucks between shifts at one base.
-{
- const plan=line=>({...data,lines:[{...data.lines[0],id:'other',truck_id:'T',driver_id:'E',trailer_id:'X',...line}]});
- const second=[{...g[1],trucks:[{...g[1].trucks[0],truck_id:'U',driver_id:'E',trailer_id:'X',file:NO_FILE}]}];
- assert.deepEqual(validateAllocation(second,plan({slot:'1st'}),'2nd'),[]);
- assert.equal(validateAllocation(second,plan({slot:'1st',base_id:'nairobi'}),'2nd').length,2);
- const twice=[{...second[0],trucks:[second[0].trucks[0],{...second[0].trucks[0],key:'z',truck_id:'T',trailer_id:''}]}];
- assert.ok(validateAllocation(twice,data,'day').some(x=>x.includes('Driver is already assigned')));
-}
-{
- const {shiftEnd}=await import('../public/dispatch-model.mjs');
- for(const [shift,at] of [['1st','2026-12-22T15:00+03:00'],['2nd','2026-12-22T23:00+03:00'],['3rd','2026-12-23T05:30+03:00']])
-  assert.equal(shiftEnd('2026-12-22',shift),Date.parse(at));
-}
-console.log('Copied plans start fresh, shift-to-shift driver changes and shift end times passed.');

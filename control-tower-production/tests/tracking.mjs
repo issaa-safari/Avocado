@@ -13,7 +13,9 @@ for(const [key,r] of Object.entries(ROLES)){
 assert.equal(levelsOf(['allocation.view'],['today']).allocation,'','A page that was not chosen stays hidden');
 assert.equal(levelsOf([],['allocation','daily','staff']).allocation+levelsOf([],['daily','staff']).daily+levelsOf([],['staff']).staff,'','A page never gives a permission');
 assert.equal(levelsOf(['users'],['map']).staff,'work','An administrator never loses the staff page');
-assert.deepEqual(permissionsFor({today:'see',map:'see'},false,['job_control','dashboard']),{permissions:['job_control'],pages:['today','map']});
+// Case work follows the Alerts choice.
+assert.deepEqual(permissionsFor({today:'see',map:'see'}),{permissions:[],pages:['today','map']});
+assert.ok(permissionsFor({alerts:'work'}).permissions.includes('job_control'));
 const now='2026-12-23T12:00:00.000Z',T=(id,status,x={})=>({id,registration:'KZA '+id,status,location:'Place <b>',driver:'D',customer:status==='At customer'?'Client':'',jobId:'',dwell:null,sla:null,speed:0,updatedAt:now,...x});
 const s={generatedAt:now,gpsSync:{at:now,ok:true},ethosAllowed:true,ethosFresh:true,erpTrips:[],events:[],qualityGeofences:[{name:'Gate',customer:'Unverified',mapping:'Unmapped',sla:null}],
  trucks:[T('1','At customer',{dwell:5,sla:3}),T('2','At customer',{dwell:2,sla:3}),T('3','At customer',{dwell:9}),T('4','Moving',{speed:40}),T('5','Offline',{lastMoving:true}),T('6','Offline'),T('7','No tracker link'),T('8','Idle',{dwell:20}),T('9','GPS stale')],

@@ -23,6 +23,8 @@ export async function buildDatabase(){
  for(const file of readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()){
   // pg_net and pg_cron are not installable on plain Postgres; shim.sql stands in for them.
   const sql=readFileSync(new URL(file,dir),'utf8').replace(/create extension if not exists pg_(net|cron)[^;]*;/g,'');
+  // The two-minute GPS schedule refuses to start without an hour of healthy syncs.
+  if(file.startsWith('ct_29'))await db.query("insert into public.gps_sync_log(mode,ok,at) select 'positions',true,now()-n*interval '4 minutes' from generate_series(0,14) n");
   try{await db.query(sql)}catch(e){throw Error('Migration '+file+' failed: '+e.message)}
  }
  return db;

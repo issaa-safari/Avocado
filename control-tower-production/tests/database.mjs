@@ -58,7 +58,12 @@ try{
  assert.match(r.error,/has not ended/);
  r=await as(dispatcher,'select public.ct_close_shift_v3($1,$2,$3)',[day,'mombasa','1st']);
  assert.equal(r.ok,false);assert.match(JSON.stringify(r),/TST001A/,'A truck without a handover must block closing');
- const handover=(state,shift='1st')=>as(dispatcher,'select public.ct_save_trip_lines_v3($1)',[{date:day,base_id:'mombasa',shift,truck_id:trucks[0],handover_state:state,confirm_containers:[],lines:[]}]);
+ // The older save functions are closed to staff; the page sends what it showed ("seen").
+ const saveReport=async(user,p)=>{const at=await one('select max(reported_at)::text from public.ct_shift_handover where date=$1 and base_id=$2 and shift=$3 and truck_id=$4',[p.date,p.base_id,p.shift,p.truck_id]),
+  lines=await one("select coalesce(jsonb_object_agg(id,updated_at),'{}') from public.trip_lines where date=$1 and base_id=$2 and shift=$3 and truck_id=$4",[p.date,p.base_id,p.shift,p.truck_id]);
+  return as(user,'select public.ct_save_truck_report($1)',[{...p,seen:{at:at??null,lines}}])};
+ r=await as(dispatcher,'select public.ct_save_trip_lines_v3($1)',[{}]);assert.match(r.error,/permission denied/);
+ const handover=(state,shift='1st')=>saveReport(dispatcher,{date:day,base_id:'mombasa',shift,truck_id:trucks[0],handover_state:state,confirm_containers:[],lines:[]});
  r=await handover('loading');assert.equal(r.ok,true,JSON.stringify(r));
  r=await as(dispatcher,'select public.ct_close_shift_v3($1,$2,$3)',[day,'mombasa','1st']);
  assert.equal(r.ok,true,JSON.stringify(r));
@@ -72,7 +77,7 @@ try{
  const context=(date,user=dispatcher)=>as(user,'select public.ct_continuity_context($1,$2)',['mombasa',date]);
  const openFor=async(date,plate='TST003C')=>(await context(date)).open_work.filter(x=>x.plate===plate);
  const expected=async(date,shift)=>(await db.query('select t.plate from app.ct_shift_expected($1,$2,$3) e join public.trucks t on t.id=e.truck_id order by 1',[date,'mombasa',shift])).rows.map(r=>r.plate);
- const report=(date,shift,truck,state,lines=[])=>as(dispatcher,'select public.ct_save_trip_lines_v3($1)',[{date,base_id:'mombasa',shift,truck_id:truck,handover_state:state,confirm_containers:[],lines}]);
+ const report=(date,shift,truck,state,lines=[])=>saveReport(dispatcher,{date,base_id:'mombasa',shift,truck_id:truck,handover_state:state,confirm_containers:[],lines});
  const long=await one("select id from public.job_types where not is_shunting order by sort_order limit 1");
  const main=(date,slot,truck)=>{const p=plan(date,slot,truck,{driver_id:null,trailer_id:null});p.jobs[0].job_type_id=long;return p};
  // Waiting for fuel carries to the next shift, day and month, although no shift was closed.
@@ -102,7 +107,8 @@ try{
  assert.match((await finish(dispatcher)).error,/secondary work/);
  r=await report('2026-12-05','1st',trucks[2],'waiting_job');assert.equal(r.ok,true,JSON.stringify(r));
  assert.ok((await expected('2026-12-05','2nd')).includes('TST003C'));
- const done={id:sideId,date:'2026-12-05',shift:'2nd',outcome:'done',trips:2};
+ const done={id:sideId,date:'2026-12-05',shift:'2nd',outcome:'done',trips:2,confirmed_offloaded:'true'};
+ assert.match((await side('finish',{...done,confirmed_offloaded:undefined})).error,/Confirm the secondary offloads/);
  assert.match((await side('finish',{...done,trips:0})).error,/completed trips/);
  r=await side('finish',done);assert.equal(r.ok,true,JSON.stringify(r));
  assert.match((await side('finish',done)).error,/already closed/);
@@ -169,9 +175,39 @@ try{
  assert.equal(r.must_change_password,true);assert.deepEqual(r.permissions,['shift.enter']);
  await as(id,'select public.ct_password_changed()');
  assert.equal(await one('select must_change_password from public.profiles where id=$1',[id]),false);
+ // Customer places: an administrator says what a place is, whose it is, and can correct a wrong answer.
+ {
+ await db.query("insert into public.gps_geofences(wialon_id,name,site_type) values(901,'CUST - Test place','customer'),(902,'Loading test','loading')");
+ const [c1,c2]=[await one("insert into public.clients(name,free_hours) values('Place One',10) returning id"),await one("insert into public.clients(name,free_hours) values('Place Two',30) returning id")];
+ const place=(p,user=boss)=>as(user,'select public.ct_customer_place($1)',[p]),state=async s=>(await db.query('select g.site_type,g.type_locked,c.client_id,c.free_hours::float hours from public.gps_geofences g left join public.client_geofences c on c.wialon_geofence_id=g.wialon_id where g.wialon_id=$1',[s])).rows;
+ const none={kind:'customer',client:'',hours:null},first={site:901,kind:'customer',client:c1,hours:'5',seen:none};
+ assert.match((await place(first,dispatcher)).error,/Administrator required/);assert.match((await place(first,id)).error,/Administrator required/);
+ assert.match((await place({...first,client:''})).error,/Choose the customer/);assert.match((await place({...first,hours:'241'})).error,/0 to 240/);assert.match((await place({...first,kind:'yard'})).error,/Only a customer place/);assert.match((await place({...first,kind:'shop'})).error,/what kind/);assert.match((await place({...first,site:999})).error,/no longer in Wialon/);
+ // A truck is already waiting there, with a delay case, when the answer is corrected.
+ const v=await one("insert into app.ct_watch(truck,base,site,place,arrived,evidence) values($1,'mombasa',901,'CUST - Test place',now()-interval '12 hours','Wialon arrival') returning id",[trucks[0]]);
+ const visit=async()=>(await db.query('select client,customer,free_hours::float hours,departed is null here from app.ct_watch where id=$1',[v])).rows[0];
+ r=await place(first);assert.deepEqual(r,{ok:true,changed:true});assert.deepEqual(await state(901),[{site_type:'customer',type_locked:true,client_id:c1,hours:5}]);assert.deepEqual(await visit(),{client:c1,customer:'Place One',hours:5,here:true});
+ await db.query("select app.ct_case($1,'mombasa','Customer delay',$2,'late',2,null,$3,now())",[trucks[0],'visit/'+v,v]);
+ assert.match((await place(first)).error,/changed by someone else/);
+ const seen={kind:'customer',client:c1,hours:5};r=await place({site:901,kind:'customer',client:c1,hours:'5.0',seen});assert.equal(r.changed,false);assert.equal(await one('select count(*)::int from app.ct_followup where visit_id=$1 and closed is null',[v]),1);
+ // Wrong customer: replaced, never doubled; the old case is closed and a new one can still open.
+ r=await place({site:901,kind:'customer',client:c2,hours:'',seen});assert.equal(r.ok,true,JSON.stringify(r));assert.deepEqual(await state(901),[{site_type:'customer',type_locked:true,client_id:c2,hours:null}]);assert.deepEqual(await visit(),{client:c2,customer:'Place Two',hours:30,here:true});
+ assert.equal(await one('select count(*)::int from app.ct_followup where visit_id=$1 and closed is null',[v]),0);
+ await db.query("select app.ct_case($1,'mombasa','Customer delay',$2,'late',2,null,$3,now())",[trucks[0],'visit/'+v,v]);assert.equal(await one('select count(*)::int from app.ct_followup where visit_id=$1 and closed is null',[v]),1);
+ r=await place({site:901,kind:'customer',client:'',hours:'',seen:{kind:'customer',client:c2,hours:null}});assert.equal(r.ok,true);assert.deepEqual(await visit(),{client:null,customer:null,hours:null,here:true});
+ // The minute check keeps the answer: no customer, no delay case.
+ await db.query('select app.ct_monitor()');assert.equal((await visit()).customer,null);
+ r=await place({site:901,kind:'yard',client:'',hours:'',seen:none});assert.equal(r.ok,true);assert.equal((await visit()).here,false);assert.deepEqual(await state(901),[{site_type:'yard',type_locked:true,client_id:null,hours:null}]);
+ r=await place({site:902,kind:'customer',client:c1,hours:0,seen:{kind:'loading',client:'',hours:null}});assert.equal(r.ok,true);assert.deepEqual(await state(902),[{site_type:'customer',type_locked:true,client_id:c1,hours:0}]);
+ assert.equal(await one("select count(*)::int from app.ct_journal where kind='customer place'"),5);
+ assert.match((await db.query("select has_function_privilege('anon','public.ct_customer_place(jsonb)','execute') x")).rows[0].x+'',/false/);
+ console.log('Customer places: match, correct, remove, retype and access passed.');
+ }
  // Page access: the database hides what the administrator hides, and both sides use the same rules.
  {
  const {PAGES,ROLES,levelsOf,permissionsFor}=await import('../public/access.mjs');
+ // Case work can only be given by an administrator who holds it, as the Administrator role does.
+ await db.query('update public.profiles set permissions=$2 where id=$1',[boss,permissionsFor(ROLES.admin.levels,true).permissions]);
  for(const [key,role] of Object.entries(ROLES)){
   const want=permissionsFor(role.levels,role.anyDate);r=await staffSave(boss,{...person,...want});assert.equal(r.ok,true,key+JSON.stringify(r));
   for(const pages of [want.pages,null]){await db.query('update public.profiles set pages=$2 where id=$1',[id,pages]);const l=levelsOf(want.permissions,pages);
@@ -239,8 +275,8 @@ try{
  for(const x of ['NBO001A','NBO002B'])nt.push(await one("insert into public.trucks(plate,base_id) values($1,'nairobi') returning id",[x]));
  const np=plan(d,'day',nt[0],{driver_id:null,trailer_id:null},'nairobi');np.jobs[0].trucks.push({truck_id:nt[1],driver_id:null,trailer_id:null,file_choice:'__NO_FILE__'});
  r=await save(n,np);assert.equal(r.ok,true,JSON.stringify(r));
- r=await as(n,'select public.ct_save_trip_lines_v3($1)',[{date:d,base_id:'nairobi',shift:'Day',truck_id:nt[0],confirm_containers:[],lines:[{trips:2}]}]);assert.equal(r.ok,true,JSON.stringify(r));
- const nday=(t,lines)=>as(n,'select public.ct_save_trip_lines_v3($1)',[{date:d,base_id:'nairobi',shift:'Day',truck_id:t,confirm_containers:[],lines}]),nclose=()=>as(n,'select public.ct_close_shift_v3($1,$2,$3)',[d,'nairobi','Day']);
+ r=await saveReport(n,{date:d,base_id:'nairobi',shift:'Day',truck_id:nt[0],confirm_containers:[],lines:[{trips:2}]});assert.equal(r.ok,true,JSON.stringify(r));
+ const nday=(t,lines)=>saveReport(n,{date:d,base_id:'nairobi',shift:'Day',truck_id:t,confirm_containers:[],lines}),nclose=()=>as(n,'select public.ct_close_shift_v3($1,$2,$3)',[d,'nairobi','Day']);
  assert.match((await nclose()).error,/NBO002B/);assert.equal((await nday(nt[1],[{trips:0,nil_reason:'no_cargo'}])).ok,true);r=await nclose();assert.equal(r.ok,true,JSON.stringify(r));
  // A truck added after closing is the only way a gap reaches the signature.
  nt.push(await one("insert into public.trucks(plate,base_id) values('NBO003C','nairobi') returning id"));r=await save(n,plan(d,'day',nt[2],{driver_id:null,trailer_id:null},'nairobi'));assert.equal(r.ok,true,JSON.stringify(r));

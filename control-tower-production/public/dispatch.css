@@ -109,3 +109,21 @@ button.metric.warn, .metric.warn strong { color:#8b5d00; }
  td[data-label=""] { display:block; } td[data-label=""]::before { content:none; } td[data-label]:empty { display:none; } td .actions { grid-column:2; } td[data-label] > * { grid-column:2; } td select { min-width:0; } button.plate { font-size:1.05rem; justify-self:start; padding:6px 0; }
 }
 @media print { .tabs, .chips, .find, #menu { display:none !important; } button.plate { display:inline !important; color:#000; text-decoration:none; } }
+.roads-missing{position:absolute;bottom:24px;left:8px;right:8px;background:#fff4cf;padding:6px 10px;color:#53380c;font-size:13px;pointer-events:none}
+
+/* Tracking centre */
+.ct-centre,.ct-suggest{padding:16px;background:#fff;border:1px solid #d2dfeb;border-radius:12px;margin:0 0 18px;overflow-wrap:anywhere}
+.ct-centre h2,.ct-centre h3{margin:5px 0 10px}
+.ct-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:14px 0 18px}
+.ct-grid button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;line-height:1.3;background:#f3f8fb;color:#1b4458;padding:11px;white-space:normal}
+.ct-grid b{font-size:20px}
+.ct-grid button.attention{background:#fff3e3;color:#813908;border-color:#ffd495}
+.ct-grid button[aria-pressed=true]{background:#124763;color:white}
+.ct-list{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px;max-height:260px;overflow:auto}
+.ct-row{display:grid;align-items:center;grid-template-columns:120px 110px minmax(160px,2fr) 1fr auto;gap:8px;padding:8px 0;border-top:1px solid #e2eaf0}
+.ct-row .badge{justify-self:start}
+.ct-focus{outline:3px solid #18759e;scroll-margin:110px}
+.ct-suggest{background:#f2f9fc;margin:12px 0}
+.ct-suggest>div{border-top:1px solid #cedee7;padding:10px 0}
+.ct-suggest small{display:block;margin:6px 0}
+@media(max-width:860px){.ct-row{grid-template-columns:1fr 1fr}.ct-row span:nth-child(3){grid-column:1/-1}.ct-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ct-grid button{padding:7px;font-size:13px}.ct-centre{padding:10px}}

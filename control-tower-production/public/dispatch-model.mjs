@@ -1,10 +1,10 @@
 export const NO_FILE='__NO_FILE__';
 export const PENDING_FILE='__NOT_SURE__';
 export const HANDOVER_STATES={available:'Available / main work finished',on_road:'On the way',at_customer:'At customer premises',waiting_fuel:'Waiting for fuel',loading:'Loading',offloading:'Offloading',waiting_job:'Waiting for main job',breakdown:'Breakdown / workshop',standby:'Standby'};
-export const SHIFT_TIMES={'1st':'06:00–15:00','2nd':'15:30–23:00','3rd':'23:00–05:30 (+1 day)'};
+export const SHIFT_TIMES={'1st':'06:00–15:30','2nd':'15:30–23:00','3rd':'23:00–06:00 (+1 day)'};
 export function currentShift(now=Date.now()){const m=new Date(now+10800000),n=m.getUTCHours()*60+m.getUTCMinutes();return {shift:n<360||n>=1380?'3rd':n<930?'1st':'2nd',date:new Date(m.getTime()-(n<360?86400000:0)).toISOString().slice(0,10)}}
 // Same instants as app.ct_shift_end, which refuses an earlier close.
-export function shiftEnd(date,shift){const end={'1st':'15:00','2nd':'23:00','3rd':'05:30'}[shift];return end?Date.parse(date+'T'+end+':00+03:00')+(shift==='3rd'?86400000:0):0}
+export function shiftEnd(date,shift){const end={'1st':'15:30','2nd':'23:00','3rd':'06:00'}[shift];return end?Date.parse(date+'T'+end+':00+03:00')+(shift==='3rd'?86400000:0):0}
 export const SHIFTS=['1st','2nd','3rd'];
 export const SLOTS=['day',...SHIFTS];
 const key=()=>crypto.randomUUID();
@@ -80,7 +80,7 @@ export function normalizeTrip(r){
  const n=v=>v===''||v==null?null:Number(v);let trips=n(r.trips),units=n(r.units),weight=n(r.weight_t);
  if(r.mode==='nil')return {...r,trips:0,units:null,weight_t:null,container_no:'',dn_or_gate_pass:''};
  // Two containers on one truck are one trip. A single number fills both, as the database does.
- if(r.unit_type==='containers'){trips=trips||units;units??=trips}
+ if(r.unit_type==='containers'){if(units===1&&trips==null)trips=1;units??=trips}
  if(r.unit_type==='bags'&&trips==null&&units>0)trips=Math.max(1,Math.round(units/600));
  return {...r,trips,units,weight_t:weight};
 }
@@ -91,6 +91,7 @@ export function validateTrips(rows,all,truckId,allowEmpty=false){
  for(const raw of rows){const r=normalizeTrip(raw);
   if(r.activity_kind==='secondary'){if(r.mode!=='worked')errors.push('Secondary work must be a completed trip.');if(!r.activity_ethos_customer&&!r.activity_ethos_consignee)errors.push('Choose the secondary client or consignee.');if(!r.activity_job_file)errors.push('Choose the secondary job file or No job file created.');}
   if(r.mode==='nil'){if(!r.nil_reason)errors.push('Choose a NIL reason.');if(r.nil_reason==='other'&&!r.remarks.trim())errors.push('Enter the other NIL reason.');continue}
+  if(r.unit_type==='containers'&&r.units>1&&r.trips==null)errors.push('Enter actual journeys. Two containers carried together count as one trip.');
   if(!Number.isInteger(r.trips)||r.trips<=0)errors.push('Trips must be a positive whole number.');
   if(r.units!==null&&(!Number.isFinite(r.units)||r.units<0))errors.push('Units must be non-negative.');
   if(r.weight_t!==null&&(!Number.isFinite(r.weight_t)||r.weight_t<0))errors.push('Weight must be non-negative.');

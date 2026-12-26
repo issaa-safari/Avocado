@@ -46,7 +46,7 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
   async function incomingHandovers(){
    if(!profile.all_bases&&!profile.bases?.length)return [];
    const {date,shift}=currentShift(now);
-   const bases=await select('bases','id',{active:'eq.true',has_shifts:'eq.true',order:'id.asc'});
+   const bases=await select('bases','id,has_shifts',{active:'eq.true',has_shifts:'eq.true',order:'id.asc'});
    const authorized=bases.filter(b=>profile.all_bases||profile.bases.includes(b.id));
    const groups=await Promise.all(authorized.map(async base=>{
     const params=new URLSearchParams({p_base:base.id,p_date:date});
@@ -62,10 +62,12 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
   // Unfinished jobs of any age, including those older than the seven-day window.
   async function unfinishedWork(){
    const {date}=currentShift(now);
-   const bases=(await select('bases','id',{active:'eq.true',order:'id.asc'})).filter(b=>profile.all_bases||profile.bases?.includes(b.id));
+   const bases=(await select('bases','id,has_shifts',{active:'eq.true',order:'id.asc'})).filter(b=>profile.all_bases||profile.bases?.includes(b.id));
    return (await Promise.all(bases.map(b=>api('/rest/v1/rpc/ct_continuity_context?'+new URLSearchParams({p_base:b.id,p_date:date}))))).flatMap(c=>c.open_work.map(w=>({line:w.line_id,since:w.since})));
   }
   const q={
+   desk:(levels.alerts||levels.delays)?api('/rest/v1/rpc/ct_tracking_desk'):Promise.resolve({}),
+   shiftBases:select('bases','id,has_shifts',{active:'eq.true',order:'id.asc'}),
    openWork:unfinishedWork(),
    handovers:incomingHandovers(),
    trucks:select('trucks','id,plate,base_id,type,ownership,active,usual_driver_id,wialon_unit_id',{active:'eq.true',order:'plate.asc,id.asc'}),
@@ -77,7 +79,7 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
    clientGeofences:select('client_geofences','client_id,wialon_geofence_id,free_hours,role',{order:'wialon_geofence_id.asc,id.asc'}),
    positions:select('gps_last_position','truck_id,at,lat,lon,place,speed',{order:'at.desc,truck_id.asc'}),
    jobs:select('allocation_jobs','id,date,base_id,slot,client_id,ethos_customer,ethos_customer_name,ethos_consignee,from_place_id,to_place_id,status_id,updated_at',{date:'gte.'+startDay,order:'date.desc,id.asc'}),
-   allocations:select('allocation_trucks','id,job_id,date,base_id,slot,truck_id,driver_id,status,truck_status_id,job_file,step_at,updated_at,finished_at,finished_how',{date:'gte.'+startDay,order:'date.desc,id.asc'}),
+   allocations:select('allocation_trucks','id,job_id,date,base_id,slot,truck_id,driver_id,status,truck_status_id,job_file,job_file_state,created_at,step_at,updated_at,finished_at,finished_how',{date:'gte.'+startDay,order:'date.desc,id.asc'}),
    visits:select('site_visits','id,truck_id,geofence_id,geofence_name,site_type,arrived_at,left_at,hours,ongoing',{or:'(arrived_at.gte.'+start+',ongoing.eq.true)',order:'arrived_at.desc,id.asc'}),
    stops:select('gps_stops','truck_id,started_at,ended_at,minutes,place,lat,lon',{ended_at:'gte.'+new Date(now-4*3600000).toISOString(),order:'ended_at.desc,truck_id.asc'}),
    gpsTrips:select('gps_trips','truck_id,started_at,ended_at,km',{started_at:'gte.'+start,order:'started_at.desc,truck_id.asc,ended_at.asc'}),
@@ -96,7 +98,7 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
   raw.notes??=[];raw.erpTrips??=[];raw.links??=[];raw.ethosSync??=null;
   const loaded=new Set(raw.allocations.map(a=>a.id)),older=raw.openWork.map(w=>w.line).filter(id=>!loaded.has(id));
   for(let i=0;i<older.length;i+=50){
-   const rows=await select('allocation_trucks','id,job_id,date,base_id,slot,truck_id,driver_id,status,truck_status_id,job_file,step_at,updated_at,finished_at,finished_how',{id:'in.('+older.slice(i,i+50).join(',')+')',order:'id.asc'});
+   const rows=await select('allocation_trucks','id,job_id,date,base_id,slot,truck_id,driver_id,status,truck_status_id,job_file,job_file_state,created_at,step_at,updated_at,finished_at,finished_how',{id:'in.('+older.slice(i,i+50).join(',')+')',order:'id.asc'});
    raw.allocations.push(...rows);
    const known=new Set(raw.jobs.map(j=>j.id)),need=[...new Set(rows.map(a=>a.job_id))].filter(id=>!known.has(id));
    if(need.length)raw.jobs.push(...await select('allocation_jobs','id,date,base_id,slot,client_id,ethos_customer,ethos_customer_name,ethos_consignee,from_place_id,to_place_id,status_id,updated_at',{id:'in.('+need.join(',')+')',order:'id.asc'}));

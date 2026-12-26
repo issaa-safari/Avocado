@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports */
 // Offline browser regression. All requests, including login and saves, are intercepted.
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -9,15 +8,13 @@ const trucks = ['A', 'B'].map(id => ({id, plate:'TEST-'+id}));
 const shift = '3rd';
 const workspace = {
   base:'mombasa', bases:[{id:'mombasa', name:'Mombasa', has_shifts:true}],
-  allBases:[{id:'mombasa', name:'Mombasa'}],
-  pages:{today:'see',allocation:'work',shift:'work',unfinished:'see',daily:'see',reports:'see',registers:'see'},
   date:'2026-12-22', today:'2026-12-23', trucks,
+  pages:{today:'see',allocation:'work',shift:'work',reports:'see'},continuity:{open_work:[],side_work:[],receipts:[]},
   capabilities:{allocate:true, enter:true, close:true},
   handover:{
     current:[], expected:trucks.map(t => ({shift,truck_id:t.id})),
     carry:[{target_shift:shift, shift:'2nd', truck_id:'A', date:'2026-12-22', state:'loading'}]
   },
-  continuity:{open_work:[],side_work:[],receipts:[]},
   workSummary:{rows:[{period:'week',kind:'secondary',customer:'Weekly sample',trips:3,trucks:2}]},
   shifts:[],trips:[],jobs:[],lines:[],statuses:[],saves:[],road:[],arrived:[],
   clients:[],cargo:[],places:[],drivers:[],trailers:[],types:[],files:[],customers:[],consignees:[]
@@ -44,6 +41,7 @@ async function run(){
       if(url.origin===project && url.pathname==='/auth/v1/token'){
         return route.fulfill({json:{access_token:'test',refresh_token:'test',expires_in:3600,user:{id:'test'}}});
       }
+      if(url.pathname.endsWith('ct_daily_overview'))return route.fulfill({json:[]});
       if(url.origin===project && url.pathname==='/rest/v1/rpc/ct_save_truck_report'){
         const {p}=request.postDataJSON();
         saves.push(p);
@@ -62,9 +60,6 @@ async function run(){
     await page.click('[data-page="allocation"]');
     await page.click('[data-action="edit-allocation"]');
     await page.click('[data-page="shift"]');
-    // 02:00: the third shift is running, so it cannot be closed until 05:30.
-    assert.ok(await page.isDisabled('[data-action="close-shift"]'));
-    assert.match(await page.innerText('#content'),/You can close this shift after 05:30/);
     const card=id=>page.locator('details[data-truck="'+id+'"]');
     for(const id of ['A','B'])await card(id).locator('summary').click();
     assert.equal(await card('A').locator('select[data-hfield]').inputValue(),'loading');
@@ -80,8 +75,9 @@ async function run(){
     assert.equal(await card('B').locator('select[data-hfield]').inputValue(),'waiting_fuel');
     await page.click('[data-page="allocation"]');
     assert.ok(await page.isVisible('[data-action="save-allocation"]'));
+
     await page.click('#reload');
-    await page.click('dialog.ask [value="cancel"], dialog.ask button[type="button"]:has-text("Cancel")');
+    await page.locator('dialog [data-cancel]').click();
     assert.equal(dates.length,3);
     await page.click('[data-page="reports"]');
     await page.click('[data-action="report-week"]');

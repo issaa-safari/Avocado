@@ -10,5 +10,6 @@ create schema if not exists net; create table net.calls(id bigint generated alwa
 create function net.http_post(url text,body jsonb default '{}',params jsonb default '{}',headers jsonb default '{}',timeout_milliseconds int default 5000) returns bigint language sql as $$ insert into net.calls(url,body) values($1,$2) returning id $$;
 create schema if not exists cron; create table cron.job(jobid bigint generated always as identity,jobname text unique,schedule text,command text,active boolean default true);
 create function cron.schedule(a text,b text,c text) returns bigint language sql as $$ insert into cron.job(jobname,schedule,command) values(a,b,c) on conflict(jobname) do update set schedule=excluded.schedule,command=excluded.command returning jobid $$;
+create function cron.alter_job(job_id bigint,schedule text default null) returns void language sql as $$ update cron.job j set schedule=coalesce($2,j.schedule) where j.jobid=$1 $$;
 create schema if not exists vault; create table vault.secrets(name text unique,secret text); create view vault.decrypted_secrets as select name,secret decrypted_secret from vault.secrets;
 create function vault.create_secret(s text,n text,d text default '') returns uuid language sql as $$ insert into vault.secrets values(n,s); select gen_random_uuid() $$;

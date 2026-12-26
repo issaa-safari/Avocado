@@ -87,6 +87,8 @@ export async function dispatchWorkspace(req,{fetcher=fetch,now=Date.now()}={}){
   const fileAllowed=p.has('job_control')||p.has('allocation.edit')||p.has('shift.enter');
   if(p.has('job_control')||p.has('allocation.edit')) view.fileSelection=get('/rest/v1/rpc/ct_dispatch_choices');
   else if(p.has('shift.enter'))view.fileSelection=get('/rest/v1/rpc/ct_shift_activity_choices?'+new URLSearchParams({p_base:base}));
+  if(!profile.must_change_password&&(p.has('job_control')&&pages.alerts||p.has('allocation.edit')&&pages.allocation))
+   view.signals=get('/rest/v1/rpc/ct_file_signals?'+new URLSearchParams({p_base:base})).catch(()=>null);
   const keys=Object.keys(view),values=await Promise.all(Object.values(view));
   const data=Object.fromEntries(keys.map((k,i)=>[k,values[i]]));
   const selected=fileAllowed?data.fileSelection:{files:[],customers:[],consignees:[],customerSyncAt:null};
