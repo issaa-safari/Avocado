@@ -145,6 +145,29 @@ try{
  const first=r.seen;r=await saveTruck(first,[{id:Object.keys(first.lines)[0],trips:2},{trips:1}]);assert.equal(r.ok,true,JSON.stringify(r));assert.deepEqual(await stored(),{n:2,t:3});
  r=await saveTruck(first,[]);assert.equal(r.changed,true,'An older view is refused again');
  assert.match((await saveTruck(undefined,[])).error,/Reload/);
+ {
+  // Planning the next day: who is still busy, and one unfinished job continuing on the new plan.
+  const n=await staff(['allocation.edit','shift.enter','shift.close','any_date'],['nairobi']),D=k=>new Date(Date.parse(day+'T00:00:00Z')+(40+k)*86400000).toISOString().slice(0,10),ts=[];
+  for(const x of ['OUT001A','OUT002B','OUT003C'])ts.push(await one("insert into public.trucks(plate,base_id) values($1,'nairobi') returning id",[x]));
+  const planOf=(date,list,extra={})=>{const p=plan(date,'day',list[0],{driver_id:null,trailer_id:null},'nairobi');p.jobs[0].job_type_id=long;p.jobs[0].trucks=list.map(t=>({...p.jobs[0].trucks[0],truck_id:t}));return {...p,seen:null,...extra}},put=p=>as(n,'select public.ct_save_allocation($1)',[p]);
+  const open=async date=>(await as(n,'select public.ct_continuity_context($1,$2)',['nairobi',date])).open_work.filter(w=>w.plate.startsWith('OUT'));
+  // Reports for future dates are refused, so these are written directly.
+  let q=await put(planOf(D(0),ts));assert.equal(q.ok,true,JSON.stringify(q));
+  const lineOf=(date,t)=>one("select id from public.allocation_trucks where date=$1 and truck_id=$2 and status='active'",[date,t]);
+  const trip=async(date,t,x)=>{const sr=await one("insert into public.shift_reports(date,base_id,shift) values($1,'nairobi','Day') on conflict(date,base_id,shift) do update set shift=excluded.shift returning id",[date]);
+   await db.query("insert into public.trip_lines(shift_report_id,date,base_id,shift,truck_id,allocation_truck_id,trips,nil_reason,on_road,road_trips,started_date,started_shift) values($1,$2,'nairobi','Day',$3,$4,$5,$6,$7,$8,$9,$10)",[sr,date,t,await lineOf(date,t),x.trips||0,x.nil||null,!!x.road,x.road?1:null,x.road?date:null,x.road?'Day':null])};
+  await trip(D(0),ts[0],{road:true});await trip(D(0),ts[1],{nil:'waiting'});await trip(D(0),ts[2],{trips:1});
+  let w=await open(D(1));assert.deepEqual(w.map(x=>[x.plate,x.on_road,x.planned]),[['OUT001A',true,false],['OUT002B',false,false]]);assert.equal(w[1].plan.job_type_id,long);assert.equal(w[1].plan.ethos_customer,'CUST-1');assert.equal(w[1].plan.file_state,'none_yet');
+  // Continuing links the two lines. A truck on the road, another truck's line or a wrong line is never linked.
+  q=await put(planOf(D(1),[ts[1],ts[2],ts[0]],{continues:{[ts[1]]:w[1].line_id,[ts[2]]:w[1].line_id,[ts[0]]:w[0].line_id}}));assert.equal(q.ok,true,JSON.stringify(q));
+  assert.equal(await one('select count(*)::int from public.allocation_trucks where moved_to_line is not null and truck_id=any($1)',[ts]),1);
+  assert.equal((await open(D(1))).find(x=>x.plate==='OUT002B').continues_on,await lineOf(D(1),ts[1]));
+  w=(await open(D(2))).filter(x=>x.plate==='OUT002B');assert.deepEqual([w.length,w[0].lines,w[0].since],[1,1,D(1)],'one job, not two');
+  // Removed from the new plan: the old job is open again. Finished on the new plan: both are over.
+  const now=await lineOf(D(1),ts[1]);await db.query("update public.allocation_trucks set status='replaced',replaced_at=now() where id=$1",[now]);assert.equal((await open(D(2))).find(x=>x.plate==='OUT002B').since,D(0));await db.query("update public.allocation_trucks set status='active',replaced_at=null where id=$1",[now]);
+  await trip(D(1),ts[1],{trips:1});assert.equal((await open(D(2))).filter(x=>x.plate==='OUT002B').length,0);
+  console.log('Still out: shown when planning, continued once, reopened when removed.');
+ }
  console.log('Work of any age, fuel waiting and secondary work across shifts passed.');
 
  // The incoming shift confirms once what it received.

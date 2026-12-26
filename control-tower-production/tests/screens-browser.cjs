@@ -116,6 +116,17 @@ async function run(){
   if(shots)await page.pdf({path:path.join(shots,'daily.pdf'),format:'A4',margin:{top:'10mm',bottom:'10mm',left:'8mm',right:'8mm'}});await page.context().close();
   page=await open('management');await page.click('#nav [data-page="daily"]');await page.waitForSelector('.signline');assert.equal(await page.locator('[data-action="daily-sign"],[data-action="goto"]').count(),0);assert.match(await text(page),/ALL BASES/i);await page.context().close();
   // Staff and access: start from a role, change single pages, see the menu that person gets.
+  // Planning tomorrow in Nairobi: the truck on the road is shown, the unfinished job continues once.
+  page=await open('admin');await page.waitForSelector('.tasks');await page.click('#nav [data-page="allocation"]');
+  await page.selectOption('#base','nairobi');await page.waitForSelector('[data-action="report-allocation"]');await page.fill('#date','2026-12-24');await page.dispatchEvent('#date','change');await page.waitForSelector('.stillout');
+  assert.match(await page.innerText('.stillout'),/2 trucks[\s\S]*KZC 116D[\s\S]*On the road[\s\S]*KZC 117E[\s\S]*Not finished/);assert.doesNotMatch(await page.innerText('.stillout'),/KZC 118F/);
+  await page.click('[data-action="edit-allocation"]');await page.click('[data-action="copy-previous"]');await says(page,/still on the road: KZC 116D/);
+  assert.match(await page.innerText('.job'),/Continues the job from 2026-12-23/);await page.click('[data-action="remove-job"]');
+  await page.click('[data-action="continue-job"]');await says(page,/KZC 117E continues its job/);assert.match(await page.innerText('.stillout'),/In this plan/);assert.equal(await page.locator('.job').count(),1);await snap(page,'still-out');
+  await page.click('[data-action="save-allocation"]');await submit(page);await says(page,/saved/);
+  sent=(await calls(page,'ct_save_allocation')).at(-1);assert.deepEqual(Object.keys(sent.continues),['t17']);assert.equal(sent.jobs[0].trucks[0].file_choice,'SO-MSA-2026-01203');assert.equal(sent.jobs[0].ethos_consignee.toUpperCase(),'UPLAND STORES');
+  assert.match(await page.innerText('.job'),/Continues the job from 2026-12-23/);await page.click('[data-action="report-allocation"]');assert.match(await page.innerText('.tablewrap'),/KZC 116D[\s\S]*On the road/);
+  await page.context().close();
   page=await open('admin');await page.waitForSelector('.tasks');await page.click('#nav [data-page="staff"]');await page.waitForSelector('[data-action="staff-add"]');await page.click('[data-action="staff-add"]');
   const pick=(p,l)=>page.locator('.pagerow input[data-key="'+p+'"][value="'+l+'"]').check({force:true}),seen=()=>page.innerText('.seen');
   await page.click('[data-action="staff-save"]');await says(page,/Enter the full name/);

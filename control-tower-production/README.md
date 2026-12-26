@@ -103,3 +103,9 @@ Master data, Customer places: an administrator presses Edit to say what a Wialon
 - The file holds every table of `public` and `app` except the two update logs. Sign-in accounts and passwords are not in it. Tables staff write to are read at one moment; Ethos/Wialon copies and the change history are read in pages by key.
 - `release/restore-backup.mjs` puts a file into a local database built from `migrations/`; `tests/database.mjs` proves the round trip.
 - Remove a `backup_…` schema only after its file was downloaded and checked, and the owner agreed.
+
+## Trucks still on earlier work (ct_34: not applied to the live database yet)
+
+- Truck allocation lists trucks that are still busy when planning a date (`public/still-out.mjs`). Trucks on the road stay on their job and reach the next report by themselves.
+- "Continue this job" puts an unfinished job on the new plan. `allocation_trucks.moved_to_line` links the two lines, so it counts as one unfinished job; removing it from the new plan opens the old one again.
+- "Copy previous day" leaves out trucks that are on the road (repeated shunting is still copied).

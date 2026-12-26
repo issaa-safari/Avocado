@@ -137,3 +137,5 @@ button.metric.warn, .metric.warn strong { color:#8b5d00; }
 .storage{margin-top:22px;max-width:720px}.storage h3{margin-top:0}.storage .meter{height:12px;border-radius:6px;background:#e4eaf0;overflow:hidden}.storage .meter i{display:block;height:100%;background:#1f7a4d}.storage .meter i.warn{background:#c0392b}
 .storage details{margin-top:12px}.storage summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 .oldcopy,.backupnote{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}.oldcopy{border-top:1px solid var(--border);padding:8px 0}.backupnote{border:1px solid #e0a100;background:#fff8e6;border-radius:10px;padding:10px 14px;margin-bottom:14px}
+.stillout{border-left:5px solid #e0a100;margin:14px 0}.stillout h2{margin-top:0;font-size:1.05rem}
+.stillout p{margin:12px 0 8px}.stillout tr>td:last-child{text-align:right}
