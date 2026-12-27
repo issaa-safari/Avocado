@@ -91,10 +91,12 @@ try{
  assert.equal(work.state,'waiting_fuel');assert.equal(work.since,old);
  assert.equal((await openFor(old)).length,0);
  const finish=(user,extra={})=>as(user,'select public.ct_finish_work($1)',[{base_id:'mombasa',truck_id:trucks[2],line_id:work.line_id,before:'2026-12-05',outcome:'completed',note:'Delivered',...extra}]);
- assert.match((await finish(reader)).error,/Not authorized/);
- assert.match((await finish(dispatcher,{note:' '})).error,/note/);
- assert.match((await finish(dispatcher,{line_id:trucks[0]})).error,/changed/);
-
+ assert.match((await finish(reader)).error,/permission denied/);
+ assert.match((await finish(dispatcher)).error,/permission denied/);
+ const resolve=async (user,shift,extra={})=>{
+  const seen=await one("select max(reported_at)::text from public.ct_shift_handover where truck_id=$1 and date='2026-12-05' and shift=$2",[trucks[2],shift]);
+  return as(user,'select public.ct_resolve_shift_job($1)',[{base_id:'mombasa',date:'2026-12-05',shift,truck_id:trucks[2],line_id:work.line_id,seen,actual:'2026-12-05T'+(shift==='1st'?'11':'18')+':00:00+03:00',outcome:'completed',location:'Sample gate',note:'Delivered',empty:'none',dispatch:'release',...extra}]);
+ };
  // Secondary work spans shifts, keeps the main job reserved and is counted once.
  const side=(action,p,user=dispatcher)=>as(user,`select public.ct_side_work_${action}($1)`,[p]);
  const start={base_id:'mombasa',date:'2026-12-05',shift:'1st',truck_id:trucks[2],ethos_customer:'CUST-1',job_file:'__NO_FILE__',route:'Yard to wagon'};
@@ -103,8 +105,8 @@ try{
  r=await side('start',start);assert.equal(r.ok,true,JSON.stringify(r));const sideId=r.id;
  assert.match((await side('start',start)).error,/already has open/);
  assert.equal(await one('select allocation_truck_id from public.ct_side_work where id=$1',[sideId]),work.line_id);
- assert.match((await report('2026-12-05','1st',trucks[2],'available')).error,/Secondary work is still open/);
- assert.match((await finish(dispatcher)).error,/secondary work/);
+ assert.ok(!(await report('2026-12-05','1st',trucks[2],'available')).ok);
+ assert.match((await resolve(dispatcher,'1st')).error,/secondary work/);
  r=await report('2026-12-05','1st',trucks[2],'waiting_job');assert.equal(r.ok,true,JSON.stringify(r));
  assert.ok((await expected('2026-12-05','2nd')).includes('TST003C'));
  const done={id:sideId,date:'2026-12-05',shift:'2nd',outcome:'done',trips:2,confirmed_offloaded:'true'};
@@ -116,10 +118,18 @@ try{
  assert.deepEqual(r,[{shift:'2nd',trips:2,activity_kind:'secondary',activity_customer_name:'Test Customer'}]);
  // The main job is still open, then ends with a record and stops carrying.
  assert.equal((await openFor('2026-12-05')).length,1);
- r=await finish(dispatcher);assert.deepEqual(r,{ok:true,lines:1});
+ assert.match((await resolve(dispatcher,'1st')).error,/primary trip/);
+ assert.match((await resolve(dispatcher,'1st',{outcome:'cancelled'})).error,/Supervisor/);
+ r=await report('2026-12-05','2nd',trucks[2],'offloading',[{trips:1,units:2,unit_type:'containers',confirmed_offloaded:true}]);
+ assert.ok(r.ok,JSON.stringify(r));
+ assert.match((await resolve(dispatcher,'2nd',{empty:'pending'})).error,/empty return/);
+ r=await resolve(dispatcher,'2nd');assert.ok(r.ok,JSON.stringify(r));
+ assert.ok((await expected('2026-12-05','2nd')).includes('TST003C'));
+ assert.ok(!(await expected('2026-12-05','3rd')).includes('TST003C'));
+ assert.match((await resolve(dispatcher,'2nd')).error,/changed/);
  assert.equal((await openFor('2026-12-05')).length,0);
  assert.ok(!(await expected('2026-12-06','1st')).includes('TST003C'));
- assert.equal(await one("select count(*)::int from public.allocation_changes where note='Delivered'"),1);
+ assert.equal(await one("select count(*)::int from public.allocation_changes where note='Sample gate · Delivered'"),1);
  // Nairobi and other day bases have no handover: a main job without a completed trip stays open.
  r=await save(dispatcher,main('2026-11-10','day',trucks[1]));assert.equal(r.ok,true,JSON.stringify(r));
  r=await openFor('2026-12-05','TST002B');assert.equal(r.length,1);assert.equal(r[0].state,null);
@@ -171,16 +181,16 @@ try{
  console.log('Work of any age, fuel waiting and secondary work across shifts passed.');
 
  // The incoming shift confirms once what it received.
- r=await report('2026-12-05','2nd',trucks[2],'loading');assert.equal(r.ok,true,JSON.stringify(r));
+ r=await report('2026-12-05','2nd',trucks[1],'loading');assert.equal(r.ok,true,JSON.stringify(r));
  const confirm=(user,note)=>as(user,'select public.ct_confirm_handover($1,$2,$3,$4)',['mombasa','2026-12-05','3rd',note]);
  assert.match((await confirm(reader)).error,/not authorized/);
  r=await confirm(dispatcher,'One seal missing');assert.equal(r.ok,true,JSON.stringify(r));
  assert.match((await confirm(dispatcher)).error,/already confirmed/);
  r=(await context('2026-12-05')).receipts[0];
- assert.equal(r.note,'One seal missing');assert.equal(r.items.find(x=>x.plate==='TST003C').state,'loading');
+ assert.equal(r.note,'One seal missing');assert.equal(r.items.find(x=>x.plate==='TST002B').state,'loading');
 
  // Two containers on one truck are one trip; a single number still fills both.
- r=await report('2026-12-05','3rd',trucks[2],'loading',[{trips:1,units:2,unit_type:'containers'},{units:3,unit_type:'containers'}]);
+ r=await report('2026-12-05','3rd',trucks[1],'loading',[{trips:1,units:2,unit_type:'containers'},{units:3,unit_type:'containers'}]);
  assert.equal(r.ok,true,JSON.stringify(r));assert.equal(r.trips,4);assert.equal(Number(r.units),5);
 
  // Staff accounts: administrators only, and never lock yourself out.
@@ -472,6 +482,43 @@ try{
   assert.equal((await save(dispatcher,plan(next,'day',k))).ok,true);
   assert.match((await reason(dispatcher,next,'breakdown')).error,/assigned/);
   console.log('Fleet permissions, history, stale changes, allocation guard and release passed.');
+ // Three shifts with an accepted handover. A released truck remains in the shift it left.
+ {
+  const k=await add('trucks','plate','TST038A'),t=await add('trucks','plate','TST038B'),date='2026-11-01';
+  const user=await staff(['allocation.view','allocation.edit','shift.enter','shift.close','shift.reopen','any_date']);
+  const initial=main(date,'day',k);
+  initial.jobs[0].trucks.push({...initial.jobs[0].trucks[0],truck_id:t});
+  assert.equal((await save(user,initial)).ok,true);
+  const a=await one('select id from public.allocation_trucks where truck_id=$1',[k]);
+  const close=s=>as(user,'select public.ct_close_shift_v3($1,$2,$3)',[date,'mombasa',s]);
+  const check=async(s,n)=>assert.equal((await expected(date,s)).filter(x=>x.startsWith('TST038')).length,n);
+  for(const shift of ['1st','2nd','3rd']){
+   const hand=await as(user,'select public.ct_confirm_handover($1,$2,$3)', ['mombasa',date,shift]);
+   assert.ok(hand.ok,JSON.stringify(hand));
+   if(shift!=='3rd')assert.equal((await report(date,shift,k,shift==='1st'?'gatepass':'offloading',shift==='1st'?[]:[{trips:1,units:2,unit_type:'containers'}])).ok,true);
+   assert.equal((await report(date,shift,t,'waiting_load')).ok,true);
+   if(shift==='2nd'){
+    const stamp=await one("select reported_at::text from public.ct_shift_handover where truck_id=$1 and shift='2nd'",[k]);
+    const payload={line_id:a,truck_id:k,date,shift,base_id:'mombasa',seen:stamp,outcome:'completed',location:'Nyali',actual:date+'T17:05:00+03:00',note:'Receipt 388',empty:'none',dispatch:'release'};
+    const finish=p=>as(user,'select public.ct_resolve_shift_job($1)',[p]);
+    assert.match((await finish({...payload,seen:null})).error,/reload/);
+    assert.equal((await finish(payload)).ok,true);
+    assert.equal((await as(user,"select public.ct_fleet_board('mombasa',$1)",[date])).find(x=>x.id===k).reason,'yard');
+   }
+   await check(shift,shift==='3rd'?1:2);
+   const missing=await expected(date,shift);
+   for(const name of missing.filter(x=>!x.startsWith('TST038'))){
+    const tid=await one('select id from public.trucks where plate=$1',[name]);
+    await report(date,shift,tid,'standby');
+   }
+   const result=await close(shift);assert.ok(result.ok,JSON.stringify(result));
+  }
+  await check('1st',2);await check('2nd',2);await check('3rd',1);
+  assert.equal((await as(user,"select public.reopen_shift($1,'mombasa','2nd','Review gate time')",[date])).ok,true);
+  assert.ok((await close('2nd')).ok);await check('2nd',2);
+  assert.equal(await one('select sum(trips)::int from public.trip_lines where truck_id=$1',[k]),1);
+  console.log('Three shifts, release, frozen roster, stale save and reclose passed.');
+ }
  }
  }
 }finally{await db.end()}

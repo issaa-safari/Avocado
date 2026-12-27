@@ -27,10 +27,8 @@ async function run(){
   // Today: unfinished work of any age, and what the shift still owes.
   let page=await open('supervisor');await page.waitForSelector('.metric[data-page="map"]');
   assert.match(await text(page),/2nd shift: 14 of 14 trucks have no report/);assert.match(await text(page),/2 unfinished job|3 unfinished job/);await page.click('[data-action="goto"][data-to="unfinished"]');assert.match(await text(page),/KZC 113A[\s\S]*2026-12-07 16 day\(s\)/);
-  assert.equal(await page.locator('[data-action="finish-work"]').count(),2);assert.equal(await page.locator('#nav [data-page="staff"]').count(),0);await snap(page,'unfinished');
-  await page.click('[data-action="finish-work"] >> nth=0');await submit(page);assert.match(await dialog(page).innerText(),/Complete: What happened/);
-  await page.check('dialog.ask input[value=transferred]');await page.fill('dialog.ask input[type=text]','Moved to KZA 101A');await submit(page);await says(page,/is finished/);
-  assert.equal(await page.locator('[data-action="finish-work"]').count(),1);assert.equal((await calls(page,'ct_finish_work'))[0].outcome,'transferred');
+  assert.equal(await page.locator('[data-action="finish-work"]').count(),0);assert.equal(await page.locator('#nav [data-page="staff"]').count(),0);await snap(page,"unfinished");
+  await page.click('#content [data-to="shift"] >> nth=0');assert.equal((await calls(page,"ct_finish_work")).length,0);
   // Handover receipt.
   await page.click('#nav [data-page="today"]');await snap(page,'today');
   await page.click('[data-to="shift"][data-shift="2nd"] >> nth=0');await page.click('[data-action="receive"]');await submit(page);await says(page,/Handover confirmed/);

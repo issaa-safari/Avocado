@@ -1,6 +1,6 @@
 export const NO_FILE='__NO_FILE__';
 export const PENDING_FILE='__NOT_SURE__';
-export const HANDOVER_STATES={available:'Available / main work finished',on_road:'On the way',at_customer:'At customer premises',waiting_fuel:'Waiting for fuel',loading:'Loading',offloading:'Offloading',waiting_job:'Waiting for main job',breakdown:'Breakdown / workshop',standby:'Standby'};
+export const HANDOVER_STATES={available:'Job resolved',waiting_load:'Waiting to load',gatepass:'Loaded / awaiting gate pass',empty_return:'Returning empty',on_road:'On the way',at_customer:'At customer premises',waiting_fuel:'Waiting for fuel',loading:'Loading',offloading:'Offloading',waiting_job:'Waiting for main job',breakdown:'Breakdown / workshop',standby:'Standby'};
 export const SHIFT_TIMES={'1st':'06:00–15:30','2nd':'15:30–23:00','3rd':'23:00–06:00 (+1 day)'};
 export function currentShift(now=Date.now()){const m=new Date(now+10800000),n=m.getUTCHours()*60+m.getUTCMinutes();return {shift:n<360||n>=1380?'3rd':n<930?'1st':'2nd',date:new Date(m.getTime()-(n<360?86400000:0)).toISOString().slice(0,10)}}
 // Same instants as app.ct_shift_end, which refuses an earlier close.
@@ -14,7 +14,7 @@ export function groupsFrom(data,date,base,slot){
  return data.jobs.filter(j=>j.date===date&&j.base_id===base&&j.slot===slot&&!['Cancelled','Replaced'].includes(data.statuses.find(s=>s.id===j.status_id)?.name)).map(j=>{
   const trucks=data.lines.filter(x=>x.job_id===j.id&&x.status==='active').map(x=>({...x,key:x.id,file:x.job_file||(x.job_file_state==='none_yet'?NO_FILE:x.job_file_state==='not_sure'?PENDING_FILE:''),originalFile:x.job_file||(x.job_file_state==='none_yet'?NO_FILE:x.job_file_state==='not_sure'?PENDING_FILE:'')}));
   return {...j,key:j.id,originalClient:j.client_id,originalCustomer:j.ethos_customer||'',originalConsignee:partyKey(j.ethos_consignee),ethos_customer:j.ethos_customer||'',ethos_consignee:partyKey(j.ethos_consignee),file:trucks.length&&trucks.every(t=>t.file===trucks[0].file)?trucks[0].file:'',trucks};
- });
+ }).filter(j=>j.trucks.length);
 }
 // A copied plan is new work: it starts at Allocated and never inherits yesterday's progress.
 export function copyGroups(groups,allocatedId=''){return groups.map(j=>({...structuredClone(j),key:key(),id:undefined,status_id:allocatedId,originalClient:undefined,originalCustomer:undefined,originalConsignee:undefined,file:'',trucks:j.trucks.map(t=>({...structuredClone(t),key:key(),id:undefined,truck_status_id:'',file:'',originalFile:undefined}))}))}

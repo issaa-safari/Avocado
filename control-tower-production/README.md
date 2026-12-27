@@ -137,3 +137,9 @@ Apply migrations/ct_37_fleet.sql before deploying the Worker. The board uses the
 Dispatch saves individual reasons separately from job drafts. In Yard / Available and No Job Available count as available for the day. All other reasons remain unavailable until an explicit release. Dates are reminders only. Save removals from the plan before recording downtime. A database trigger also guards assignment from outside the board. Unresolved handovers include loading shunts.
 
 Saved fleet CSV uses persisted jobs. Reason history CSV includes the most recent 30 decisions per roster truck at that base through the selected date. The full event log remains in app.ct_fleet_event. Run tests/database.mjs and tests/whole/fleet.mjs against disposable local Postgres with the browser test dependencies.
+
+## Resolve work in Shift closing (ct_38)
+
+Save the shift report first. Confirm actual offloads for outstanding road journeys. Waiting to load, awaiting a gate pass and returning empty are continuing statuses. Use Resolve job on the truck in Shift closing for completion, supervisor cancellation or transfer to an assigned replacement. A completion requires a saved primary trip, time in the selected EAT shift, location, evidence and an answer about empty return. It never creates a second trip. Dispatch can release the truck away from the yard. Otherwise the fleet board holds it for clearance.
+
+The receipt, first saved report and closure capture roster membership. Later work can add trucks. A resolution archives the selected assignment in place, preserves shift membership and records the decision. An allocation with saved work cannot be removed as a substitute for resolution. Reopening a shift does not undo a resolution. The legacy Finish RPC is disabled for staff. Check the migration on an isolated database with tests/database.mjs and tests/whole/daily-work.mjs before activating the matching Worker.

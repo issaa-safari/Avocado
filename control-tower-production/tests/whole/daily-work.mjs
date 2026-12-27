@@ -33,7 +33,18 @@ await whole('daily',async k=>{
  await check('Next day: Continue this job, saved as one job',async()=>{await p.locator('.stillout tr',{hasText:P(11)}).locator('[data-action="continue-job"]').click();await says(p,/continues its job/);await p.click('[data-action="save-allocation"] >> nth=0');await submit(p);await says(p,/Allocation saved/);assert.equal(await one("select count(*)::int from public.allocation_trucks where moved_to_line is not null"),1);assert.match(await p.innerText('.job'),/Continues the job/)});
  await check('Arrival: the trip counts on the day it offloads, once',async()=>{await nav(p,'shift');await openCard(p,10);await card(p,10).locator('[data-action="sim-arrival"]').click();await p.fill('dialog.ask [data-f=time]',new Date(Date.now()+10800000-60000).toISOString().slice(0,16));await submit(p);await says(p,/Offload recorded/);
   const r=(await sys.db.query("select date::text,trips,on_road from public.trip_lines where truck_id=$1",[id.trucks[10]])).rows;assert.deepEqual(r,[{date:day(0),trips:1,on_road:false}])});
- await check('Unfinished work: finish a job with a reason',async()=>{await nav(p,'unfinished');await scope(p,'nairobi',day(0));await p.locator('tr',{hasText:P(12)}).locator('[data-action="finish-work"]').click();await p.check('dialog.ask input[value=cancelled]');await p.fill('dialog.ask input[type=text]','Client cancelled');await submit(p);await says(p,/is finished/);assert.equal(await p.locator('tr',{hasText:P(12)}).count(),0)});
+ await check('Unfinished work routes to Shift closing and cannot finish independently',async()=>{
+  await nav(p,'unfinished');await scope(p,'nairobi',day(0));
+  assert.equal(await p.locator('[data-action="finish-work"]').count(),0);
+  await p.locator('tr',{hasText:P(12)}).locator('[data-to="shift"]').click();
+  await row(p,12,'nil',{nil_reason:'waiting'});await saveRow(p,12);
+  await openCard(p,12);await card(p,12).locator('[data-action="resolve-job"]').click();
+  await p.check('dialog.ask input[value=cancelled]');await submit(p);
+  await p.fill('dialog.ask [data-f=actual]',day(0)+'T00:00');
+  await p.fill('dialog.ask [data-f=location]','Yard');await p.fill('dialog.ask [data-f=note]','Client cancelled');
+  await p.check('dialog.ask input[value=release]');await submit(p);await says(p,/Job resolved/);
+  await nav(p,'unfinished');assert.equal(await p.locator('tr',{hasText:P(12)}).count(),0);
+ });
  // Daily report
  await check('Daily report: open yesterday, copy, and see the rows behind a number',async()=>{await nav(p,'daily');await scope(p,'nairobi',day(-1));await p.waitForSelector('.signline');await p.click('[data-metric="trips"]');await p.click('[data-action="daily-copy"]');assert.match(await p.inputValue('dialog.ask textarea'),/PROVISIONAL/);await p.click('dialog.ask [data-cancel]');await k.shot(p,'daily')});
  await check('Daily report: sign version 1',async()=>{await p.click('[data-action="daily-sign"]');await submit(p);await p.waitForTimeout(200);if(await dialog(p).count()){await p.locator('dialog.ask textarea, dialog.ask input[type=text]').first().fill('Checked with dispatch');await submit(p)}await says(p,/version 1/)});
