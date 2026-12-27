@@ -1,12 +1,11 @@
 import {SHIFTS,HANDOVER_STATES,NO_FILE,PENDING_FILE,partyKey,newLine,matchingFiles} from './dispatch-model.mjs';
 /** Trucks still on earlier work when planning this date and slot. auto: the system carries them to the next report by itself. */
-// Repeated shunting goes on with the new plan, so only its trucks that are away or stopped are worth a line.
-const AWAY=['on_road','breakdown','waiting_fuel'];
+// Loading shunts are still working until released.
 export function stillOut(data,slot){
  if(data.date<data.today)return [];
  const shunt=id=>!!data.types?.find(t=>t.id===id)?.is_shunting,shifts=!!data.bases?.find(b=>b.id===data.base)?.has_shifts,out=new Map();
  for(const w of data.continuity?.open_work||[]){
-  const shunting=shunt(w.plan?.job_type_id);if(shunting&&!w.on_road&&!AWAY.includes(w.state))continue;
+  const shunting=shunt(w.plan?.job_type_id);if(w.state==='available'&&!w.on_road)continue;
   out.set(w.truck_id,{...w,shunting,on_road:!!w.on_road||w.state==='on_road',auto:!!w.on_road||shifts&&!!w.state&&w.state!=='available',label:w.on_road?'On the road':w.state?HANDOVER_STATES[w.state]:'Not finished'});
  }
  // Same day, earlier shift.
@@ -14,7 +13,7 @@ export function stillOut(data,slot){
  if(shifts&&at>0){
   const last=new Map();
   for(const h of data.handover?.current||[])if(SHIFTS.indexOf(h.shift)<at&&!(SHIFTS.indexOf(last.get(h.truck_id)?.shift)>SHIFTS.indexOf(h.shift)))last.set(h.truck_id,h);
-  for(const h of last.values())if(h.state&&h.state!=='available'){const l=data.lines.find(x=>x.id===h.allocation_truck_id),j=data.jobs.find(x=>x.id===l?.job_id),shunting=shunt(j?.job_type_id);if(shunting&&!AWAY.includes(h.state))continue;
+  for(const h of last.values())if(h.state&&h.state!=='available'){const l=data.lines.find(x=>x.id===h.allocation_truck_id),j=data.jobs.find(x=>x.id===l?.job_id),shunting=shunt(j?.job_type_id);
    out.set(h.truck_id,{truck_id:h.truck_id,plate:plate(h.truck_id),since:data.date+' · '+h.shift,customer:j?.ethos_customer_name,consignee:j?.ethos_consignee,job_file:l?.job_file,shunting,auto:true,on_road:h.state==='on_road',label:HANDOVER_STATES[h.state]})}
   for(const r of data.road||[])if(r.started_date===data.date&&SHIFTS.indexOf(r.started_shift)<at&&!out.has(r.truck_id))out.set(r.truck_id,{truck_id:r.truck_id,plate:r.plate,since:r.started_date+' · '+r.started_shift,customer:r.client,auto:true,on_road:true,label:'On the road'});
  }

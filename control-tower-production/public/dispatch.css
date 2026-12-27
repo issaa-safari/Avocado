@@ -140,3 +140,8 @@ button.metric.warn, .metric.warn strong { color:#8b5d00; }
 .stillout{border-left:5px solid #e0a100;margin:14px 0}.stillout h2{margin-top:0;font-size:1.05rem}
 .stillout p{margin:12px 0 8px}.stillout tr>td:last-child{text-align:right}
 @media(max-width:700px){.jobhead{gap:8px;flex-wrap:wrap}.jobhead h2{flex:1 1 100%}}
+.fleetSummary{margin:1rem 0}.fleetSummary .metrics{grid-template-columns:repeat(auto-fit,minmax(128px,1fr))}
+.fleet{margin-top:1.5rem}.fleet .pending{background:#fff7df}.fleet .pending td:first-child{border-left:4px solid #d69511}
+.fleet td{vertical-align:top}.fleet input,.fleet select{min-width:9rem;width:100%}.fleet select[data-fld]{min-width:13rem}
+.fleet details{max-width:18rem;white-space:normal;overflow-wrap:anywhere}.fleet ol{padding-left:1rem}.fleet li{margin-bottom:.65rem}.fleet small{display:block}
+.fleetAssign:not([hidden]){display:flex;gap:.35rem;margin-top:.35rem}.fleetAssign select{max-width:14rem}

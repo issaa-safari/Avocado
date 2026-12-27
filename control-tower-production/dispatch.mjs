@@ -84,6 +84,8 @@ export async function dispatchWorkspace(req,{fetcher=fetch,now=Date.now()}={}){
    saves:read('allocation_saves','date,base_id,slot,saved_at,saved_by_name',{date:'eq.'+date,base_id:'eq.'+base,order:'slot.asc'}),
   };
   view.handover=get('/rest/v1/rpc/ct_handover_context?'+new URLSearchParams({p_base:base,p_date:date}));
+  if(pages.allocation&&!profile.must_change_password)
+   view.fleet=get('/rest/v1/rpc/ct_fleet_board?'+new URLSearchParams({p_base:base,p_date:date})).catch(()=>null);
   view.continuity=get('/rest/v1/rpc/ct_continuity_context?'+new URLSearchParams({p_base:base,p_date:date}));
   view.workSummary=get('/rest/v1/rpc/ct_work_summary?'+new URLSearchParams({p_base:base,p_date:date}));
   const fileAllowed=p.has('job_control')||p.has('allocation.edit')||p.has('shift.enter');

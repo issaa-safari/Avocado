@@ -1,0 +1,25 @@
+import {whole} from './kit.mjs';
+import {stillOut} from '../../public/still-out.mjs';
+import {reconcile} from '../../public/fleet.mjs';
+await whole('fleet',async ({check,open,nav,scope,id,assert,day,says})=>{
+ await check('Loading shunts remain visible and current jobs do not double count',()=>{
+  const roster=Array.from({length:19},(_,id)=>({id:String(id+1)}));
+  const open_work=roster.map(t=>({plate:t.id,truck_id:t.id,state:'loading',plan:{job_type_id:'s'}}));
+  const earlier=stillOut({types:[{id:'s',is_shunting:true}],continuity:{open_work}},'day');
+  assert.equal(earlier.length,19);
+  assert.equal(reconcile(roster,[{trucks:open_work.slice(0,8)}],earlier,[]).counts.Allocated,19);
+ });
+ await check('Save a reason, carry to tomorrow, release and assign to draft',async()=>{
+  const p=await open('admin');await nav(p,'allocation');await scope(p,'mombasa',day(0));
+  const row=p.locator('[data-fleet="'+id.trucks[1]+'"]'),reason=row.locator('[data-fld="why"]');
+  const save=async()=>{await row.locator('[data-action="fleet-save"]').click();await says(p,/Reason saved/)};
+  await reason.selectOption('breakdown');await row.locator('[data-fld="memo"]').fill('Gearbox');await save();
+  await scope(p,'mombasa',day(1));assert.equal(await reason.inputValue(),'breakdown');
+  assert.equal(await row.locator('[data-action="fleet-assign"]').count(),0);
+  await reason.selectOption('yard');await save();
+  await row.locator('[data-action="fleet-assign"]').click();
+  assert.equal(await row.count(),0);
+  assert.equal(await p.locator('.job [data-rfield="truck_id"]').first().inputValue(),id.trucks[1]);
+  await p.context().close();
+ });
+});

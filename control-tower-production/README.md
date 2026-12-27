@@ -129,3 +129,11 @@ Keep the tracking officer in Today and Alerts. Use Customer delays to confirm vi
 Release order: verify the deployed schema against the migration history through ct_34, including earlier manually applied SQL. Preserve a recoverable backup. Apply only missing changes through ct_35 and then ct_36 transactionally before activating the matching Worker. The first monitor pass reconciles existing recovered gaps. Test a representative restore in isolation. Never replay earlier migrations blindly.
 
 Pilot acceptance: for seven days have a tracking officer take each staffed shift, review unassigned cases, compare departures with allocation and Ethos records, and reconcile customer waits and the signed daily report with the supervisor. Resolve missing tracker links, base assignments and customer terms with operations.
+
+## Daily fleet board (ct_37)
+
+Apply migrations/ct_37_fleet.sql before deploying the Worker. The board uses the allocation page and base permissions. Each active truck counts once across all shifts and carried jobs. Current assignments take precedence over earlier work, then home base. For a missing home base the most recent allocation supplies the fallback.
+
+Dispatch saves individual reasons separately from job drafts. In Yard / Available and No Job Available count as available for the day. All other reasons remain unavailable until an explicit release. Dates are reminders only. Save removals from the plan before recording downtime. A database trigger also guards assignment from outside the board. Unresolved handovers include loading shunts.
+
+Saved fleet CSV uses persisted jobs. Reason history CSV includes the most recent 30 decisions per roster truck at that base through the selected date. The full event log remains in app.ct_fleet_event. Run tests/database.mjs and tests/whole/fleet.mjs against disposable local Postgres with the browser test dependencies.

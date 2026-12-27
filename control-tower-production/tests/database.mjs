@@ -452,5 +452,26 @@ try{
   const old=await collect('backup_20200101',call);assert.equal(old.tables,2);assert.equal(old.rows,1+await one('select count(*)::int from public.audit_log'));
   assert.equal((await as(boss,'select public.ct_storage_status()')).old[0].name,'backup_20200101');
   console.log('Clean-up, storage warning, backup and restore passed.');
+ // Independent daily reasons, release protection and immutable history.
+ {
+  const k=await add('trucks','plate','TST037A');
+  const reason=(u,day,why,seen=null,note=null)=>as(u,"select public.ct_fleet_save('mombasa',$1,$2,$3,$4,null,$5)",[day,k,why,note,seen]);
+  const board=async day=>(await as(reader,"select public.ct_fleet_board('mombasa',$1)",[day])).find(x=>x.id===k);
+  const d='2026-12-12',next='2026-12-13';
+  assert.equal((await reason(reader,d,'yard')).ok,false);
+  assert.equal((await reason(dispatcher,d,'other')).ok,false);
+  assert.ok(Array.isArray(await reason(dispatcher,d,'accident',null,'Inspection required')));
+  const x=await board(next);
+  assert.equal(x.reason,'accident');
+  assert.match(JSON.stringify(await save(dispatcher,plan(next,'day',k))),/unavailable/);
+  assert.match((await reason(dispatcher,next,'yard')).error,/changed/);
+  await reason(dispatcher,next,'yard',x.version);
+  assert.equal((await board(next)).history.length,2);
+  assert.equal((await board(d)).reason,'accident');
+  assert.equal((await board('2026-12-14')).reason,null);
+  assert.equal((await save(dispatcher,plan(next,'day',k))).ok,true);
+  assert.match((await reason(dispatcher,next,'breakdown')).error,/assigned/);
+  console.log('Fleet permissions, history, stale changes, allocation guard and release passed.');
+ }
  }
 }finally{await db.end()}
