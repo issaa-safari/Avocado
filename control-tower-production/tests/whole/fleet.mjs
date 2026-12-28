@@ -22,4 +22,17 @@ await whole('fleet',async ({check,open,nav,scope,id,assert,day,says})=>{
   assert.equal(await p.locator('.job [data-rfield="truck_id"]').first().inputValue(),id.trucks[1]);
   await p.context().close();
  });
+ await check('Transfer a parked truck and check the receiving board and history',async()=>{
+  const p=await open('admin');await nav(p,'allocation');await scope(p,'mombasa',day(0));
+  const row=p.locator('[data-fleet="'+id.trucks[1]+'"]');
+  await row.locator('[data-action="fleet-transfer"]').click();
+  await p.locator('dialog input[data-f="dest"][value="nairobi"]').check();
+  await p.fill('dialog textarea','Received at Nairobi yard');
+  await p.click('dialog button[type="submit"]');await says(p,/transferred to Nairobi/);
+  assert.equal(await row.count(),0);
+  await scope(p,'nairobi',day(0));
+  assert.match(await row.textContent(),/Received at Nairobi yard/);
+  assert.match(await row.textContent(),/Operating · Nairobi · Home · Mombasa/);
+  await p.context().close();
+ });
 });

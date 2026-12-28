@@ -521,4 +521,29 @@ try{
  }
  }
  }
+ {
+  const u=await staff(['allocation.edit','allocation.view','any_date'],['mombasa','nairobi']);
+  const transfer=(id,who=u)=>as(who,"select public.ct_transfer_base($1,'2026-11-02','mombasa','nairobi','Workshop move')",[id]);
+  const id=await add('trucks','plate','TST039A');
+  const own=(day)=>one('select base from app.ct_fleet_roster($1) where truck=$2',[day,id]);
+  assert.equal((await transfer(id,dispatcher)).ok,false);
+  await as(u,"select public.ct_fleet_save('mombasa','2026-11-01',$1,'service',null,null,null)",[id]);
+  assert.equal(await transfer(id),true);
+  assert.equal((await transfer(id)).ok,false);
+  assert.equal(await own('2026-11-01'),'mombasa');
+  assert.equal(await own('2026-11-03'),'nairobi');
+  const alloc=(day,k,base)=>save(u,{...main(day,'day',k),base_id:base});
+  assert.equal((await alloc('2026-11-03',id,'nairobi')).ok,false);
+  const rows=await as(u,"select public.ct_base_summary('2026-11-03')");
+  assert.equal(rows.find(r=>r.id===id).changes[0].reason,'Workshop move');
+  assert.equal(rows.find(r=>r.id===id).reason,'service');
+  const released=await one("select id from public.trucks where plate='TST038A'");
+  const result=await alloc('2026-11-01',released,'nairobi');
+  assert.ok(result.ok,JSON.stringify(result));
+  assert.equal(await one("select app.ct_owner($1,'2026-11-02')",[released]),'nairobi');
+  assert.equal(await one('select base_id from public.trucks where id=$1',[released]),'mombasa');
+  assert.equal(await one('select sum(trips)::int from public.trip_lines where truck_id=$1',[released]),1);
+  assert.equal((await alloc('2026-11-02',released,'mombasa')).ok,false);
+  console.log('Base transfer, access, hold and released trip history passed.');
+ }
 }finally{await db.end()}

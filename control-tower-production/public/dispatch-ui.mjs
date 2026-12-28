@@ -241,7 +241,7 @@ function jobCard(j,idx,edit){
  const lines=j.trucks.map(t=>{
  const truck=data.trucks.find(x=>x.id===t.truck_id),pos=data.locations.find(x=>x.truck_id===t.truck_id),daily=data.daily.find(x=>x.truck_id===t.truck_id);
  const rowAttr='data-job="'+esc(j.key)+'" data-row="'+esc(t.key)+'"';
- return '<tr><td>'+getRow(j,t,'truck_id',data.trucks.filter(x=>x.id===t.truck_id||!isBlocked(x.id)),'Truck',!edit)+(truck?'<div style="margin-top:5px">'+(truck.wialon_unit_id?badge('GPS linked','good'):badge('No GPS link','warn'))+' <small>'+esc(daily?daily.km+' km':'')+'</small></div>':'')+(pos?'<small>'+esc(pos.place||'Location unknown')+' · '+esc(fmt(pos.at))+'</small>':'')+outBadge(t)+'</td><td>'+getRow(j,t,'driver_id',data.drivers,'Driver',!edit)+'</td><td>'+getRow(j,t,'trailer_id',data.trailers,'Trailer',!edit)+'</td><td>'+getRow(j,t,'truck_status_id',data.statuses.filter(s=>!s.system_only&&!['Completed','Cancelled','Back in Yard','Offloaded'].includes(s.name)),'Status',!edit)+'</td><td><select data-search="Job file" aria-label="Truck job file" '+rowAttr+' data-rfield="file" '+(!edit?'disabled':'')+'>'+fileOptions(j,t.file,t)+'</select></td><td><input aria-label="Truck remarks" '+rowAttr+' data-rfield="remarks" value="'+esc(t.remarks||'')+'" '+(!edit?'disabled':'')+'></td><td>'+(edit?action('remove-line','Remove','danger',false,rowAttr):'')+'</td></tr>'
+ return '<tr><td>'+getRow(j,t,'truck_id',data.trucks.filter(x=>x.id===t.truck_id||!isBlocked(x.id)),'Truck',!edit)+baseInfo(t.truck_id)+(truck?'<div style="margin-top:5px">'+(truck.wialon_unit_id?badge('GPS linked','good'):badge('No GPS link','warn'))+' <small>'+esc(daily?daily.km+' km':'')+'</small></div>':'')+(pos?'<small>'+esc(pos.place||'Location unknown')+' · '+esc(fmt(pos.at))+'</small>':'')+outBadge(t)+'</td><td>'+getRow(j,t,'driver_id',data.drivers,'Driver',!edit)+'</td><td>'+getRow(j,t,'trailer_id',data.trailers,'Trailer',!edit)+'</td><td>'+getRow(j,t,'truck_status_id',data.statuses.filter(s=>!s.system_only&&!['Completed','Cancelled','Back in Yard','Offloaded'].includes(s.name)),'Status',!edit)+'</td><td><select data-search="Job file" aria-label="Truck job file" '+rowAttr+' data-rfield="file" '+(!edit?'disabled':'')+'>'+fileOptions(j,t.file,t)+'</select></td><td><input aria-label="Truck remarks" '+rowAttr+' data-rfield="remarks" value="'+esc(t.remarks||'')+'" '+(!edit?'disabled':'')+'></td><td>'+(edit?action('remove-line','Remove','danger',false,rowAttr):'')+'</td></tr>'
  }).join('');
  return '<article class="job"><div class="jobhead"><h2>Job '+(idx+1)+' · '+esc(jobPartyName(j)!=='—'?jobPartyName(j):j.job_type_id?name(data.types,j.job_type_id):'New job')+'</h2><div>'+trackingBadge(j)+(edit?action('remove-job','Remove job','danger',false,'data-job="'+esc(j.key)+'"'):'')+'</div></div><div class="jobbody"><div class="fields">'+field(j,'job_type_id','Job type',data.types,'Choose job type','name',!edit)+partyField(j,'ethos_customer','Client (Ethos)',data.customers,edit)+partyField(j,'ethos_consignee','Consignee (Ethos)',data.consignees,edit)+field(j,'status_id','Job status',data.statuses.filter(s=>!s.system_only&&!['Completed','Cancelled','Back in Yard','Offloaded'].includes(s.name)),'Select status','name',!edit)+placeField(j,'from_place_id','From','Select origin',!edit)+placeField(j,'to_place_id','To','Select destination',!edit)+field(j,'cargo_type_id','Cargo',data.cargo,'Select cargo','name',!edit)+'<label>Vessel / reference<input data-job="'+esc(j.key)+'" data-jfield="vessel" value="'+esc(j.vessel||'')+'" '+(!edit?'disabled':'')+'></label><label class="wide">Job note<input data-job="'+esc(j.key)+'" data-jfield="note" value="'+esc(j.note||'')+'" '+(!edit?'disabled':'')+'></label></div>'+(edit?suggestions(j,data):'')+'<div class="jobfile"><label>Ethos job file for selected client / consignee<select data-search="Job file" data-job="'+esc(j.key)+'" data-jfield="file" '+(!edit?'disabled':'')+'>'+fileOptions(j,j.file)+'</select></label>'+(edit?action('apply-file','Apply to all trucks','',!j.file,'data-job="'+esc(j.key)+'"'):'')+'<small>'+esc(!has?'Your account cannot see job files.':!j.ethos_customer&&!j.ethos_consignee?'Select a client or consignee to see matching open Ethos files.':files.length+' matching open Ethos job files'+(j.ethos_customer&&j.ethos_consignee?' (matching both selections)':'')+'. Select No job file created if appropriate.')+'</small></div><div class="tablewrap"><table>'+cols+'<tbody>'+lines+'</tbody></table></div>'+(edit?'<div class="actions">'+action('add-line','+ Add truck','',false,'data-job="'+esc(j.key)+'"')+action('add-many','+ Add several trucks','',false,'data-job="'+esc(j.key)+'"')+'</div>':'')+'</div></article>';
 }
@@ -273,11 +273,43 @@ function fleetReport(history){
    return [data.date,data.base,t.plate,f?.state||'Allocated',reasons[f?.reason],f?.reason?f.notes:'',f?.reason?f.expected:'',f?.reason?f.since:''];
   })};
 }
+const operating=id=>data.ownership?.find(x=>x.id===id);
+function baseInfo(id){
+ const row=operating(id),home=data.trucks.find(x=>x.id===id)?.base_id;
+ if(!row)return '';
+ const history=(row.changes||[]).map(h=>'<li>'+esc(h.day+' · '+name(data.allBases,h.source)+' → '+name(data.allBases,h.destination)+' · '+h.reason)+'<small>'+esc(h.full_name||'Migration')+' · '+esc(fmt(h.recorded_at))+'</small></li>').join('');
+ return '<small>Operating · '+esc(name(data.allBases,row.base))+' · Home · '+esc(name(data.allBases,home))+'</small>'+
+ (history?'<details><summary>Base history</summary><ol>'+history+'</ol></details>':'');
+}
+function baseSummary(){
+ if(!Array.isArray(data.ownership))return '<small>Operating base totals unavailable. Reload to retry.</small>';
+ const rows=data.bases.map(b=>{
+  const trucks=data.ownership.filter(x=>x.base===b.id);
+  const {counts}=reconcile(trucks.map(x=>({...x,carry:x.assigned})),[],[],[]);
+  return '<tr><th>'+esc(b.name)+'</th>'+Object.values(counts).map(n=>'<td>'+n+'</td>').join('')+'</tr>';
+ });
+ return '<details><summary>Saved fleet by operating base · '+data.ownership.length+' trucks across your bases</summary><div style="overflow:auto"><table><thead><tr><th>Base</th><th>Total</th><th>Allocated</th><th>Available</th><th>Unavailable</th><th>Pending</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div></details>';
+}
+function gpsReview(id){
+ const pos=data.locations?.find(p=>p.truck_id===id);
+ if(!pos)return '';
+ const age=Date.now()-Date.parse(pos.at);
+ const nearby=[['mombasa',-4.04,39.66],['nairobi',-1.29,36.82],['naivasha',-.72,36.43]]
+ .find(([,lat,lon])=>Math.hypot(pos.lat-lat,pos.lon-lon)*111<20);
+ const review=nearby&&nearby[0]!==data.base&&age>=0&&age<=900000&&pos.speed!=null&&Number(pos.speed)<5;
+ return '<small>Last GPS · '+esc(pos.place||'Unknown')+' · '+esc(fmt(pos.at))+'</small>'+
+ (review?badge('Near '+name(data.allBases,nearby[0])+' · check base','warn'):'');
+}
+function moveNotice(groups){
+ const moves=groups.flatMap(j=>j.trucks).map(t=>data.trucks.find(x=>x.id===t.truck_id)).filter(Boolean)
+ .filter(t=>(operating(t.id)?.base||t.base_id)!==data.base||(!operating(t.id)&&!data.fleet?.some(x=>x.id===t.id)));
+ return moves.length?' · '+moves.map(t=>t.plate).join(', ')+' will come under '+baseObj().name+' dispatch until transferred. Home base stays unchanged.':'';
+}
 function fleetView(d){
  if(!Array.isArray(data.fleet))return {summary:'<p class="notice error">Fleet unavailable. Refresh before planning.</p>',section:''};
  const groups=[...savedGroups().filter(j=>j.slot!==slot),...d.groups];
  const {free,counts}=reconcile(data.fleet,groups,stillOut(data,slot),data.trucks);
- const summary='<section class="fleetSummary"><h2>Daily fleet · '+esc(baseObj().name)+' · '+esc(data.date)+'</h2><div class="metrics">'+Object.entries(counts).map(([k,v])=>'<div class="metric"><small>'+k+'</small><strong>'+v+'</strong></div>').join('')+'</div><small>All shifts and continuing jobs combined. Each truck counts once. Edits preview the plan until saved.</small></section>';
+ const summary='<section class="fleetSummary"><h2>Daily fleet · '+esc(baseObj().name)+' · '+esc(data.date)+'</h2><div class="metrics">'+Object.entries(counts).map(([k,v])=>'<div class="metric"><small>'+k+'</small><strong>'+v+'</strong></div>').join('')+'</div><small>All shifts and continuing jobs combined. Each truck counts once. Edits preview the plan until saved.</small>'+baseSummary()+'</section>';
  const edit=data.capabilities.allocate,disabled=edit?'':' disabled';
  const row=t=>{
   const draft=fleetEdits.get(fleetKey(t.id)),f=draft||{why:t.reason||'',memo:t.reason?t.notes||'':'',due:t.reason?t.expected||'':''};
@@ -285,12 +317,12 @@ function fleetView(d){
   const history=(t.history||[]).map(h=>'<li><b>'+esc(h.day)+' · '+esc(reasons[h.reason])+'</b> '+esc(h.notes)+(h.expected?' · Expected '+esc(h.expected):'')+'<small>'+esc(h.full_name)+' · '+esc(fmt(h.recorded_at))+'</small></li>').join('');
   const jobs=d.groups.map((j,i)=>opt(j.key,'Job '+(i+1)+' · '+(partyOf(j)||name(data.types,j.job_type_id)),null)).join('');
   const assign=edit&&!draft&&t.state==='Available'?'<select aria-label="Job for '+plate+'" data-target>'+jobs+opt('new','New job','')+'</select>'+action('fleet-assign','Assign','primary',false,attrs):'';
-  return '<tr data-fleet="'+esc(t.id)+'" class="'+(!t.reason?'pending':'')+'"><td><b>'+plate+'</b><br>'+badge(t.state,t.state==='Available'?'good':'warn')+(t.reason&&t.since<data.date?'<small>From '+esc(t.since)+'</small>':'')+
+  return '<tr data-fleet="'+esc(t.id)+'" class="'+(!t.reason?'pending':'')+'"><td><b>'+plate+'</b>'+baseInfo(t.id)+gpsReview(t.id)+'<br>'+badge(t.state,t.state==='Available'?'good':'warn')+(t.reason&&t.since<data.date?'<small>From '+esc(t.since)+'</small>':'')+
    (history?'<details><summary>History</summary><ol>'+history+'</ol></details>':'')+'</td>'+
    '<td><select aria-label="Reason for '+plate+'" data-fld="why"'+disabled+'>'+opt('','Choose reason',f.why)+Object.entries(reasons).map(([v,l])=>opt(v,l,f.why)).join('')+'</select></td>'+
    '<td><input data-fld="memo" aria-label="Notes for '+plate+'" maxlength="500" placeholder="Notes" value="'+esc(f.memo)+'"'+disabled+'></td>'+
    '<td><input data-fld="due" aria-label="Expected return for '+plate+'" type="date" min="'+esc(data.date)+'" value="'+esc(f.due)+'"'+disabled+'><small>Blank if unknown</small></td>'+
-   '<td>'+(edit?action('fleet-save',draft?'Save changes':'Save reason','',false,attrs):'')+'<div class="fleetAssign">'+assign+'</div></td></tr>';
+   '<td>'+(edit?action('fleet-save',draft?'Save changes':'Save reason','',false,attrs):'')+'<div class="fleetAssign">'+assign+'</div>'+(edit&&data.bases.length>1&&!draft?action('fleet-transfer','Transfer base','',false,attrs):'')+'</td></tr>';
  };
  const section='<section class="card fleet"><h2>Unallocated Trucks · '+free.length+'</h2><p>Save each reason separately. No Job Available counts as available. A return date never releases a truck. Choose In Yard / Available and save to release it.</p><div class="actions">'+action('fleet-export','Saved fleet CSV')+action('fleet-history','Reason history CSV')+'</div><small>History includes the latest 30 entries per truck for this base through the selected day.</small>'+
  (free.length?'<div class="tablewrap"><table><thead><tr><th>Truck</th><th>Reason</th><th>Notes</th><th>Expected return</th><th>Action</th></tr></thead><tbody>'+free.map(row).join('')+'</tbody></table></div>':'<p>All trucks accounted for on jobs.</p>')+'</section>';
@@ -309,6 +341,14 @@ function fleetInput(el){
 async function fleetAction(b){
  if(!data.capabilities.allocate)return;
  const tr=b.closest('[data-fleet]'),k=tr.dataset.fleet,t=data.fleet.find(x=>x.id===k),key=fleetKey(k);
+  if(b.dataset.action==='fleet-transfer'){
+  if(fleetEdits.has(key)||unsaved())return notify('Save or discard your edits before transferring.',true);
+  const got=await ask({title:'Transfer '+t.plate,message:'From '+baseObj().name+' effective '+data.date+'. Home base and any hold stay unchanged. Confirm with dispatch first.',ok:'Transfer responsibility',fields:[
+   {id:'dest',label:'New operating base',type:'choice',required:true,options:[{value:'',label:'Choose base'},...data.bases.filter(x=>x.id!==data.base).map(x=>({value:x.id,label:x.name}))]},
+   {id:'memo',label:'Reason for transfer',type:'textarea',required:true}]});
+  if(got)await writeAction(b,()=>rpc('ct_transfer_base',{k,d:data.date,src:data.base,dest:got.dest,memo:got.memo}),t.plate+' transferred to '+name(data.bases,got.dest));
+  return;
+ }
  if(b.dataset.action==='fleet-save'){
   const f=fleetInput(b);
   if(!f.why||f.why==='other'&&!f.memo.trim())return notify('Choose a reason and specify Other in Notes.',true);
@@ -317,7 +357,7 @@ async function fleetAction(b){
    saving=true;b.disabled=true;
    const rows=await rpc('ct_fleet_save',{p_base:data.base,p_date:data.date,k,why:f.why,memo:f.memo,due_date:f.due||null,seen:f.seen});
    if(current!==data)return;
-   data.fleet=rows;fleetEdits.delete(key);render();notify(t.plate+' · Reason saved.');
+   data.fleet=rows;const owner=operating(k);if(owner)owner.reason=f.why;fleetEdits.delete(key);render();notify(t.plate+' · Reason saved.');
   }catch(e){notify(e.message,true)}finally{saving=false;b.disabled=false}
   return;
  }
@@ -460,14 +500,14 @@ async function assignJob(id,first=''){
  const selected=truckCards(snap).find(x=>x.truck===id);
  const files=filesForTruck(id,data,snap,first);if(!files.length)return notify('No open Ethos job file was found. Press Refresh, or send the truck to the supervisor.',true);
  const line=data.lines.filter(l=>l.truck_id===id&&l.date===data.date).at(-1),driver=line?.driver_id||t.usual_driver_id||'',places=[{value:'',label:'Leave for dispatch'},...data.places.map(p=>({value:p.id,label:(onGps(p.id)?'📍 ':'')+p.name}))];
- const base=t.base_id||'',got=await ask({title:'Assign a job to '+t.plate,message:(selected?.move?'Journey '+fmt(selected.move.started)+'. ':'')+'Call the driver first. The truck goes on today’s allocation and dispatch completes the rest.',ok:'Assign job',fields:[
+ const base=operating(id)?.base||data.base,got=await ask({title:'Assign a job to '+t.plate,message:(selected?.move?'Journey '+fmt(selected.move.started)+'. ':'')+'Call the driver first. The selected base takes responsibility for the truck. Dispatch completes the rest.',ok:'Assign job',fields:[
   {id:'file',label:'Job file (★ = likely, from this truck’s Ethos trips and past jobs)',type:'search',required:true,value:files[0].rank?files[0].value:'',options:files},
   {id:'driver',label:'Driver',type:'search',size:4,value:driver,options:[{value:'',label:'Not known yet'},...data.drivers.map(d=>({value:d.id,label:d.full_name}))]},
   {id:'from',label:'From',type:'search',size:4,value:'',options:places},{id:'to',label:'To',type:'search',size:4,value:'',options:places},
-  ...(base?[]:[{id:'base',label:'Base',type:'choice',required:true,options:data.bases.map(b=>({value:b.id,label:b.name}))}]),
+  {id:'base',label:'Operating base after assignment',type:'choice',value:base,required:true,options:data.bases.map(b=>({value:b.id,label:b.name}))},
   {id:'note',label:'What did the driver say?',type:'textarea',rows:2,required:true}]});
  if(!got)return;
- const p={...got,truck:id,journey:selected?.earlier?null:selected?.journey?.move_id,still_out:{}};
+ const p={base,...got,truck:id,journey:selected?.earlier?null:selected?.journey?.move_id,still_out:{}};
  for(let i=0;i<4;i++){
   const r=await rpc('ct_assign_job',{p});
   if(r?.ok){await fetchWorkspace(data.date,data.base);await loadSnap(true);notify(t.plate+' is on the '+name(data.allBases,p.base||base)+' allocation of '+r.date+' with '+p.file+'. Dispatch completes the other details.');return}
@@ -840,7 +880,7 @@ $('workspace').addEventListener('click',async e=>{
  const b=e.target.closest('[data-action],[data-page]');if(!b||b.disabled||!data||saving)return;
  const d=b.dataset;if(d.page){openPage(d.page);access=null;registerSearch='';if(page==='staff')staffList=null;menu(false);notify();render();window.scrollTo(0,0);return}
  const a=d.action;
- if(a==='fleet-save'||a==='fleet-assign')return fleetAction(b);
+ if(a==='fleet-transfer'||a==='fleet-save'||a==='fleet-assign')return fleetAction(b);
  if(a==='truck'){$('found').hidden=true;$('find').value='';openTruck(d.truck);return}
  if(a==='truck-close'){closeTruck();return}
  if(b.closest('#truckPanel'))closeTruck();
@@ -990,7 +1030,7 @@ $('workspace').addEventListener('click',async e=>{
   if(a==='save-allocation'){
    if(st.groups.some(j=>j.trucks.some(t=>isBlocked(t.truck_id)||fleetEdits.has(fleetKey(t.truck_id)))))return notify('Save reasons and release unavailable trucks before assigning them.',true);
    const errors=validateAllocation(st.groups,data,slot);if(errors.length)return notify(errors.join(' · '),true);
-   if(!await sure('Save this allocation?',st.groups.reduce((n,j)=>n+j.trucks.length,0)+' truck line(s) · '+data.date+' · '+slotName(slot),'Save allocation'))return;
+   if(!await sure('Save this allocation?',st.groups.reduce((n,j)=>n+j.trucks.length,0)+' truck line(s) · '+data.date+' · '+slotName(slot)+moveNotice(st.groups),'Save allocation'))return;
    await writeAction(b,()=>persistAllocation(st),'Allocation saved successfully.');return;
 
   }
