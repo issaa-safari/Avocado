@@ -357,7 +357,10 @@ async function fleetAction(b){
    saving=true;b.disabled=true;
    const rows=await rpc('ct_fleet_save',{p_base:data.base,p_date:data.date,k,why:f.why,memo:f.memo,due_date:f.due||null,seen:f.seen});
    if(current!==data)return;
-   data.fleet=rows;const owner=operating(k);if(owner)owner.reason=f.why;fleetEdits.delete(key);render();notify(t.plate+' · Reason saved.');
+   data.fleet=rows;
+   const live=data.unassigned?.current?.find(x=>x.id===k);
+   if(live)Object.assign(live,rows.find(x=>x.id===k));
+   const owner=operating(k);if(owner)owner.reason=f.why;fleetEdits.delete(key);render();notify(t.plate+' · Reason saved.');
   }catch(e){notify(e.message,true)}finally{saving=false;b.disabled=false}
   return;
  }
@@ -812,6 +815,43 @@ function reportRows(){
  if(['day','week'].includes(reportKind)){const sum=data.workSummary||{};return {headers:['Work type','Client (Ethos)','Consignee','Job file','Completed trips','Distinct trucks on this job'],rows:(sum.rows||[]).filter(r=>r.period===reportKind).map(r=>[r.kind==='secondary'?'Secondary / shunting':'Primary',r.customer,r.consignee,r.job_file,r.trips,r.trucks])}}
  const ctx=shiftContext();return {headers:['Truck','Client (Ethos)','Consignee','Activity','Job file','Handover status','Result','Trips','Units','Unit type','DN / gate pass','Container','Weight (t)','NIL reason','Remarks'],rows:ctx.all.flatMap(t=>{const lines=ctx.state.records[t.truck_id]||[],h=ctx.state.handover[t.truck_id],previous=ctx.handoverCarry.find(x=>x.truck_id===t.truck_id),hs=HANDOVER_STATES[h?.state||previous?.state]||'Not reported';if(!lines.length)return [[name(data.trucks,t.truck_id,'plate'),jobClientName(t.job),consigneeName(t.job),'Primary',t.job_file||t.file||'—',hs,ctx.carry.some(l=>l.truck_id===t.truck_id)?'On road from earlier shift':h?'Status recorded · no completed trips':'Not reported',0,'','','','','','',h?.remarks||previous?.remarks||'']];return lines.map(l=>[name(data.trucks,t.truck_id,'plate'),l.activity_kind==='secondary'?(l.activity_customer_name||name(data.customers,l.activity_ethos_customer)):jobClientName(t.job),l.activity_kind==='secondary'?(l.activity_ethos_consignee||'—'):consigneeName(t.job),l.activity_kind==='secondary'?'Secondary / shunting':'Primary',l.activity_kind==='secondary'?(l.activity_job_file===NO_FILE?'No job file created':l.activity_job_file===PENDING_FILE?'Pending':l.activity_job_file):t.job_file||t.file||'—',hs,l.mode==='road'?'Still on road':l.mode==='nil'?'NIL':'Trips completed',l.mode==='worked'?counts([l]).trips:0,l.units??'',l.unit_type,l.dn_or_gate_pass,l.container_no,l.weight_t??'',l.nil_reason,[l.activity_route,l.remarks,h?.remarks].filter(Boolean).join(' · ')])})}
 }
+function unassignedReport(){
+ const closed=reportKind==='shift'&&shiftState().closed;
+ const frozen=closed?data.unassigned?.closed?.[shift]:null;
+ const source=frozen?'Saved at shift closing':closed?'Reconstructed from saved daily records · original closing list unavailable':'Saved daily fleet · all shifts';
+ const roster=frozen||data.unassigned?.current;
+ if(!Array.isArray(roster))return null;
+ const working=new Set(!frozen&&reportKind==='shift'?shiftContext().all.map(t=>t.truck_id):[]);
+ const rows=roster.filter(t=>!working.has(t.id)).map(t=>[
+  t.plate,t.reason?(blocked(t.reason)?'Unavailable':'Available'):'Reason pending',
+  reasons[t.reason]||'Reason pending',t.notes||'',t.expected||'',t.since||''
+ ]);
+ return {rows,source};
+}
+function unassignedSection(){
+ const list=unassignedReport();
+ if(!list)return '<p class="error">Unassigned trucks unavailable. Reload before printing.</p>';
+ const pending=list.rows.filter(r=>r[1]==='Reason pending').length;
+ return '<section class="unassignedReport"><h3>Unassigned trucks · '+list.rows.length+' · '+pending+' pending reasons</h3><p>'+esc(list.source)+'</p>'+
+ (list.rows.length?'<div class="tablewrap"><table><thead><tr><th>Truck</th><th>Status</th><th>Reason</th><th>Notes</th><th>Expected return</th><th>Reason since</th></tr></thead><tbody>'+
+ list.rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<p>No unassigned trucks.</p>')+'</section>';
+}
+function downloadRows(){
+ const o=reportRows();
+ if(page!=='reports'||!['allocation','shift'].includes(reportKind))return o;
+ const list=unassignedReport();
+ if(!list)return null;
+ const headers=[...o.headers,'Unassigned reason','Expected return','Reason since','Fleet source'];
+ const rows=o.rows.map(r=>[...r,'','','','']);
+ for(const [plate,status,reason,notes,expected,since] of list.rows){
+  const row=Array(o.headers.length).fill('');
+  row[o.headers.indexOf('Truck')]=plate;
+  row[o.headers.indexOf(reportKind==='shift'?'Result':'Status')]='Unassigned · '+status;
+  row[o.headers.indexOf('Remarks')]=notes;
+  rows.push([...row,reason,expected,since,list.source]);
+ }
+ return {headers,rows};
+}
 function reportScreen(){
  if(reportKind==='gps'&&!tracks())reportKind='allocation';
  const kinds='<div class="tabs" role="group">'+[['allocation','Allocation'],['shift','Shift closing'],['day','Jobs done today'],['week','Jobs done this week'],...(tracks()?[['gps','GPS distance']]:[]),...(data.pages.alerts?reportOptions.filter(([id])=>id!=='detention'||data.pages.delays):[])].map(([v,l])=>'<button type="button" data-action="report-'+v+'" aria-pressed="'+(v===reportKind)+'">'+l+'</button>').join('')+'</div>';
@@ -824,7 +864,7 @@ function reportScreen(){
  }
  if(reportKind==='gps')return kinds+out+'<div class="reporthead"><h2>AUTO TRUCKS — GPS DISTANCE</h2><p>All bases · last 7 days</p></div>'+(snap?trackingHtml('km',snap,{...freshState(),limit:500}):trackScreen());
  const o=reportRows(),sum=data.workSummary||{},isSummary=['day','week'].includes(reportKind),s=reportKind==='allocation'?slotName(slot):reportKind==='day'?'All shifts · daily':reportKind==='week'?(sum.week_start||'Monday')+' to '+data.date:slotName(shift);
- return kinds+out+'<div class="reporthead"><h2>AUTO TRUCKS — '+esc(reportKind==='allocation'?'TRUCK ALLOCATION':isSummary?'COMPLETED WORK SUMMARY':'SHIFT CLOSING REPORT')+'</h2><p>'+esc(baseObj().name)+' · '+esc(data.date)+' · '+esc(s)+'</p><p class="source">CONTROL TOWER · '+esc(reportKind==='allocation'?(data.saves.some(x=>x.slot===slot)?'Saved allocation':'Not saved'):(isSummary?(reportKind==='week'&&!sum.week_complete?'Partial week (date permissions) · ':'')+'Completed trips only · includes open reports':shiftState().closed?'Closed shift':'Open shift'))+'</p></div>'+(isSummary?'<div class="metrics"><div class="metric"><small>Completed trips</small><strong>'+esc(reportKind==='day'?sum.daily_trips:sum.weekly_trips)+'</strong></div><div class="metric"><small>Distinct trucks</small><strong>'+esc(reportKind==='day'?sum.daily_trucks:sum.weekly_trucks)+'</strong></div></div>':'')+'<div class="tablewrap"><table><thead><tr>'+o.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+o.rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+ return kinds+out+'<div class="reporthead"><h2>AUTO TRUCKS — '+esc(reportKind==='allocation'?'TRUCK ALLOCATION':isSummary?'COMPLETED WORK SUMMARY':'SHIFT CLOSING REPORT')+'</h2><p>'+esc(baseObj().name)+' · '+esc(data.date)+' · '+esc(s)+'</p><p class="source">CONTROL TOWER · '+esc(reportKind==='allocation'?(data.saves.some(x=>x.slot===slot)?'Saved allocation':'Not saved'):(isSummary?(reportKind==='week'&&!sum.week_complete?'Partial week (date permissions) · ':'')+'Completed trips only · includes open reports':shiftState().closed?'Closed shift':'Open shift'))+'</p></div>'+(isSummary?'<div class="metrics"><div class="metric"><small>Completed trips</small><strong>'+esc(reportKind==='day'?sum.daily_trips:sum.weekly_trips)+'</strong></div><div class="metric"><small>Distinct trucks</small><strong>'+esc(reportKind==='day'?sum.daily_trucks:sum.weekly_trucks)+'</strong></div></div>':'')+'<div class="tablewrap"><table><thead><tr>'+o.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+o.rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'+(isSummary?'':unassignedSection());
 }
 const SCREENS={today:todayScreen,allocation:allocationScreen,shift:shiftScreen,unfinished:unfinishedScreen,daily:dailyScreen,reports:reportScreen,registers:registerScreen,staff:staffScreen};
 function render(){
@@ -999,7 +1039,7 @@ $('workspace').addEventListener('click',async e=>{
  if(a==='shift'){shift=d.value;notify();render();return}
  if(['report-allocation','report-shift','report-day','report-week','report-gps'].includes(a)){reportKind=a.slice(7);page='reports';render();return}
  if(a==='print'){window.print();return}
- if(['export','fleet-export','fleet-history'].includes(a)){if(page==='daily'&&!daily?.report||(TRACKING.includes(page)||page==='registers'||reportKind==='gps'&&page==='reports')&&!snap)return;const o=a==='export'?reportRows():fleetReport(a==='fleet-history'),csv=v=>{let s=String(v??'');if(/^[\s\uFEFF]*[=+@-]/.test(s)&&isNaN(Number(s))||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};const content=[o.headers,...o.rows].map(r=>r.map(csv).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='auto-trucks-'+(a!=='export'?a+'-'+data.base:page==='daily'?'daily-report-'+data.base:page==='reports'?reportKind:page==='registers'?registerTab:page)+'-'+data.date+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);return}
+ if(['export','fleet-export','fleet-history'].includes(a)){if(page==='daily'&&!daily?.report||(TRACKING.includes(page)||page==='registers'||reportKind==='gps'&&page==='reports')&&!snap)return;const o=a==='export'?downloadRows():fleetReport(a==='fleet-history');if(!o)return notify('Unassigned trucks unavailable. Reload before downloading.',true);const csv=v=>{let s=String(v??'');if(/^[\s\uFEFF]*[=+@-]/.test(s)&&isNaN(Number(s))||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};const content=[o.headers,...o.rows].map(r=>r.map(csv).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='auto-trucks-'+(a!=='export'?a+'-'+data.base:page==='daily'?'daily-report-'+data.base:page==='reports'?reportKind:page==='registers'?registerTab:page)+'-'+data.date+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);return}
  if(['edit-allocation','discard-allocation','add-job','remove-job','copy-previous','save-allocation','add-line','add-many','remove-line','apply-file','continue-job'].includes(a)){
   if(!data.capabilities.allocate)return notify('Your account cannot edit allocations for this base/date.',true);
   const st=allocation();

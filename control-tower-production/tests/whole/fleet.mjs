@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {whole} from './kit.mjs';
 import {stillOut} from '../../public/still-out.mjs';
 import {reconcile} from '../../public/fleet.mjs';
@@ -20,6 +21,27 @@ await whole('fleet',async ({check,open,nav,scope,id,assert,day,says})=>{
   await row.locator('[data-action="fleet-assign"]').click();
   assert.equal(await row.count(),0);
   assert.equal(await p.locator('.job [data-rfield="truck_id"]').first().inputValue(),id.trucks[1]);
+  await p.context().close();
+ });
+ await check('Both reports and CSV include unassigned reasons without work or NIL entries',async()=>{
+  const p=await open('admin');await nav(p,'allocation');await scope(p,'mombasa',day(0));
+  const row=p.locator('[data-fleet="'+id.trucks[1]+'"]');
+  await row.locator('[data-fld="why"]').selectOption('breakdown');
+  await row.locator('[data-fld="memo"]').fill('Gearbox');
+  await row.locator('[data-action="fleet-save"]').click();await says(p,/Reason saved/);
+  for(const kind of ['allocation','shift']){
+   if(kind==='shift')await nav(p,'shift');
+   await p.click('[data-action="report-'+kind+'"]');
+   const section=p.locator('.unassignedReport');
+   assert.match(await section.textContent(),/BreakdownGearbox/);
+   assert.match(await section.textContent(),/Reason pending/);
+   await p.emulateMedia({media:"print"});assert.ok(await section.isVisible());
+   await p.emulateMedia({media:"screen"});
+   const [file]=await Promise.all([p.waitForEvent('download'),p.click('[data-action="export"]')]);
+   const csv=readFileSync(await file.path(),'utf8');
+   assert.match(csv,/Unassigned · Unavailable/);
+   assert.match(csv,/Gearbox.*Breakdown/);
+  }
   await p.context().close();
  });
  await check('Transfer a parked truck and check the receiving board and history',async()=>{

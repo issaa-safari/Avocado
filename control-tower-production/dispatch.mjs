@@ -84,6 +84,8 @@ export async function dispatchWorkspace(req,{fetcher=fetch,now=Date.now()}={}){
    saves:read('allocation_saves','date,base_id,slot,saved_at,saved_by_name',{date:'eq.'+date,base_id:'eq.'+base,order:'slot.asc'}),
   };
   view.handover=get('/rest/v1/rpc/ct_handover_context?'+new URLSearchParams({p_base:base,p_date:date}));
+  if(!profile.must_change_password&&(pages.allocation||pages.shift||pages.reports))
+   view.unassigned=get('/rest/v1/rpc/ct_report_unassigned?'+new URLSearchParams({p_base:base,p_date:date})).catch(()=>null);
   if(pages.allocation&&!profile.must_change_password) {
    view.fleet=get('/rest/v1/rpc/ct_fleet_board?'+new URLSearchParams({p_base:base,p_date:date})).catch(()=>null);
    view.ownership=get('/rest/v1/rpc/ct_base_summary?'+new URLSearchParams({p_date:date})).catch(()=>null);

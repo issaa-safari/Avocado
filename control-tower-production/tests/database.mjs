@@ -492,6 +492,11 @@ try{
   const a=await one('select id from public.allocation_trucks where truck_id=$1',[k]);
   const close=s=>as(user,'select public.ct_close_shift_v3($1,$2,$3)',[date,'mombasa',s]);
   const check=async(s,n)=>assert.equal((await expected(date,s)).filter(x=>x.startsWith('TST038')).length,n);
+  const free=await add('trucks','plate','TST040A');
+  const unassigned=()=>as(user,"select public.ct_report_unassigned('mombasa',$1)",[date]);
+  const saveReason=why=>as(user,"select public.ct_fleet_save('mombasa',$1,$2,$3,'Workshop',null,$4)",[date,free,why,undefined]);
+  assert.ok(Array.isArray(await saveReason('service')));
+  assert.equal((await as(user,"select public.ct_report_unassigned('nairobi',$1)",[date])).ok,false);
   for(const shift of ['1st','2nd','3rd']){
    const hand=await as(user,'select public.ct_confirm_handover($1,$2,$3)', ['mombasa',date,shift]);
    assert.ok(hand.ok,JSON.stringify(hand));
@@ -513,10 +518,19 @@ try{
    }
    const result=await close(shift);assert.ok(result.ok,JSON.stringify(result));
   }
+  const snapshot=await unassigned();
+  assert.equal(snapshot.closed['1st'].find(x=>x.id===free).reason,'service');
+  assert.ok(!snapshot.closed['2nd'].some(x=>x.id===k));
+  assert.ok(snapshot.closed['3rd'].some(x=>x.id===k));
+  const who=await staff(['allocation.edit','any_date'],['mombasa','nairobi']);
+  assert.equal(await as(who,"select public.ct_transfer_base($1,$2,'mombasa','nairobi','Service')",[free,date]),true);
+  assert.ok(!(await unassigned()).current.some(x=>x.id===free));
+  assert.deepEqual((await unassigned()).closed,snapshot.closed);
   await check('1st',2);await check('2nd',2);await check('3rd',1);
   assert.equal((await as(user,"select public.reopen_shift($1,'mombasa','2nd','Review gate time')",[date])).ok,true);
   assert.ok((await close('2nd')).ok);await check('2nd',2);
   assert.equal(await one('select sum(trips)::int from public.trip_lines where truck_id=$1',[k]),1);
+  assert.ok(!(await unassigned()).closed['2nd'].some(x=>x.id===free));
   console.log('Three shifts, release, frozen roster, stale save and reclose passed.');
  }
  }
