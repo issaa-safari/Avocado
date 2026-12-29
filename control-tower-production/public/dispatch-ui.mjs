@@ -80,7 +80,7 @@ async function fetchWorkspace(date='',base='',discard=false){
  for(const [key,d] of drafts)if(!d.editing)drafts.delete(key);
  for(const state of shiftStates.values())state.refresh=true;
  const changed=!data||data.base!==js.base||data.date!==js.date;data=js;master=null;daily=null;yesterdayReport=null;
- if(changed){slot=defaultSlot();shift=defaultShift();dailyView='live'}
+ if(changed){showTruckRemarks=false;slot=defaultSlot();shift=defaultShift();dailyView='live'}
  $('date').value=js.date;$('base').innerHTML=js.bases.map(b=>opt(b.id,b.name,js.base)).join('');
  if(!js.capabilities.anyDate){$('date').max=new Date(Date.parse(js.today+'T00:00:00Z')+86400000).toISOString().slice(0,10)}else $('date').removeAttribute('max');
  $('content').inert=false;$('gate').hidden=true;$('workspace').hidden=false;drawNav();$('viewer').textContent=js.viewer||'';notify(recovered);render();
@@ -92,7 +92,7 @@ $('loginForm').addEventListener('submit',async e=>{
  catch(err){$('password').value='';liveForget();$('loginError').textContent=plain(err.message||'Unable to sign in.')}
  finally{b.disabled=false;b.textContent='Sign in'}
 });
-function clearView(){fleetEdits.clear();master=null;masterError=masterGap='';ctGroup='';ctLimit=12;ctReport=ctScope=null;reportKind='allocation';loadGeneration++;data=null;drafts.clear();shiftStates.clear();paste=null;staffList=null;daily=null;yesterdayReport=null;dailyOpen='';snap=null;snapError='';snapAt=0;access=null;for(const k in views)delete views[k];mapState={};closeTruck();$('find').value='';$('found').hidden=true;$('content').innerHTML='';$('workspace').hidden=true;$('gate').hidden=false}
+function clearView(){showTruckRemarks=false;fleetEdits.clear();master=null;masterError=masterGap='';ctGroup='';ctLimit=12;ctReport=ctScope=null;reportKind='allocation';loadGeneration++;data=null;drafts.clear();shiftStates.clear();paste=null;staffList=null;daily=null;yesterdayReport=null;dailyOpen='';snap=null;snapError='';snapAt=0;access=null;for(const k in views)delete views[k];mapState={};closeTruck();$('find').value='';$('found').hidden=true;$('content').innerHTML='';$('workspace').hidden=true;$('gate').hidden=false}
 function signout(){liveSignOut();clearView()}
 $('signOut').addEventListener('click',async()=>{
  if(unsaved()){
@@ -806,12 +806,14 @@ async function shareDaily(){
  if(!got)return;
  try{await navigator.clipboard.writeText(got.text);notify('Summary copied. Paste it into WhatsApp.')}catch{notify('The browser did not allow copying. Open the summary again, select the text and copy it.',true)}
 }
+// A job note is separate from each truck's dispatch remarks.
+let showTruckRemarks=false;
 function reportRows(){
  if(page==='reports'&&controlReport())return reportData(reportKind,ctReport);
  if(TRACKING.includes(page)||page==='registers')return trackingRows(page==='registers'?registerTab:page,snap,track());
  if(reportKind==='gps'&&page==='reports')return trackingRows('km',snap,track());
  if(page==='daily')return csvRows(daily.report.versions.find(v=>String(v.version)===dailyView)?.report||daily.report.live);
- if(reportKind==='allocation')return {headers:['Client (Ethos)','Consignee','Job type','From','To','Job file','Truck','Trailer','Driver','Status','Remarks'],rows:groupsFrom(data,data.date,data.base,slot).flatMap(j=>j.trucks.filter(t=>t.truck_id).map(t=>[jobClientName(j),consigneeName(j),name(data.types,j.job_type_id),name(data.places,j.from_place_id),name(data.places,j.to_place_id),t.file===NO_FILE?'No job file created':t.file===PENDING_FILE?'Pending confirmation':t.file||'Not selected',name(data.trucks,t.truck_id,'plate'),name(data.trailers,t.trailer_id,'plate'),name(data.drivers,t.driver_id,'full_name'),name(data.statuses,t.truck_status_id||j.status_id),t.remarks||''])).concat(stillOut(data,slot).filter(w=>w.on_road&&!groupsFrom(data,data.date,data.base,slot).some(j=>j.trucks.some(t=>t.truck_id===w.truck_id))).map(w=>[w.customer||'—',w.consignee||'—',w.plan?name(data.types,w.plan.job_type_id):'—',w.from_place||'—',w.to_place||'—',w.job_file||'—',w.plate,'—',w.driver||'—','On the road',w.since?'Since '+w.since:'']))};
+ if(reportKind==='allocation')return {headers:['Client (Ethos)','Consignee','Job type','From','To','Job file','Truck','Trailer','Driver','Status','Remarks'],rows:groupsFrom(data,data.date,data.base,slot).flatMap(j=>j.trucks.filter(t=>t.truck_id).map(t=>[jobClientName(j),consigneeName(j),name(data.types,j.job_type_id),name(data.places,j.from_place_id),name(data.places,j.to_place_id),t.file===NO_FILE?'No job file created':t.file===PENDING_FILE?'Pending confirmation':t.file||'Not selected',name(data.trucks,t.truck_id,'plate'),name(data.trailers,t.trailer_id,'plate'),name(data.drivers,t.driver_id,'full_name'),name(data.statuses,t.truck_status_id||j.status_id),showTruckRemarks?t.remarks||'':''])).concat(stillOut(data,slot).filter(w=>w.on_road&&!groupsFrom(data,data.date,data.base,slot).some(j=>j.trucks.some(t=>t.truck_id===w.truck_id))).map(w=>[w.customer||'—',w.consignee||'—',w.plan?name(data.types,w.plan.job_type_id):'—',w.from_place||'—',w.to_place||'—',w.job_file||'—',w.plate,'—',w.driver||'—','On the road',w.since?'Since '+w.since:'']))};
  if(['day','week'].includes(reportKind)){const sum=data.workSummary||{};return {headers:['Work type','Client (Ethos)','Consignee','Job file','Completed trips','Distinct trucks on this job'],rows:(sum.rows||[]).filter(r=>r.period===reportKind).map(r=>[r.kind==='secondary'?'Secondary / shunting':'Primary',r.customer,r.consignee,r.job_file,r.trips,r.trucks])}}
  const ctx=shiftContext();return {headers:['Truck','Client (Ethos)','Consignee','Activity','Job file','Handover status','Result','Trips','Units','Unit type','DN / gate pass','Container','Weight (t)','NIL reason','Remarks'],rows:ctx.all.flatMap(t=>{const lines=ctx.state.records[t.truck_id]||[],h=ctx.state.handover[t.truck_id],previous=ctx.handoverCarry.find(x=>x.truck_id===t.truck_id),hs=HANDOVER_STATES[h?.state||previous?.state]||'Not reported';if(!lines.length)return [[name(data.trucks,t.truck_id,'plate'),jobClientName(t.job),consigneeName(t.job),'Primary',t.job_file||t.file||'—',hs,ctx.carry.some(l=>l.truck_id===t.truck_id)?'On road from earlier shift':h?'Status recorded · no completed trips':'Not reported',0,'','','','','','',h?.remarks||previous?.remarks||'']];return lines.map(l=>[name(data.trucks,t.truck_id,'plate'),l.activity_kind==='secondary'?(l.activity_customer_name||name(data.customers,l.activity_ethos_customer)):jobClientName(t.job),l.activity_kind==='secondary'?(l.activity_ethos_consignee||'—'):consigneeName(t.job),l.activity_kind==='secondary'?'Secondary / shunting':'Primary',l.activity_kind==='secondary'?(l.activity_job_file===NO_FILE?'No job file created':l.activity_job_file===PENDING_FILE?'Pending':l.activity_job_file):t.job_file||t.file||'—',hs,l.mode==='road'?'Still on road':l.mode==='nil'?'NIL':'Trips completed',l.mode==='worked'?counts([l]).trips:0,l.units??'',l.unit_type,l.dn_or_gate_pass,l.container_no,l.weight_t??'',l.nil_reason,[l.activity_route,l.remarks,h?.remarks].filter(Boolean).join(' · ')])})}
 }
@@ -855,7 +857,8 @@ function downloadRows(){
 function reportScreen(){
  if(reportKind==='gps'&&!tracks())reportKind='allocation';
  const kinds='<div class="tabs" role="group">'+[['allocation','Allocation'],['shift','Shift closing'],['day','Jobs done today'],['week','Jobs done this week'],...(tracks()?[['gps','GPS distance']]:[]),...(data.pages.alerts?reportOptions.filter(([id])=>id!=='detention'||data.pages.delays):[])].map(([v,l])=>'<button type="button" data-action="report-'+v+'" aria-pressed="'+(v===reportKind)+'">'+l+'</button>').join('')+'</div>';
- const out='<div class="actions">'+action('export','Download list')+action('print','Print / Save PDF','primary')+'</div>';
+ const remarks=reportKind==='allocation'?'<label><input type="checkbox" data-show-remarks '+(showTruckRemarks?'checked':'')+'> Include truck remarks in report, PDF and CSV</label>':'';
+ const out='<div class="actions">'+remarks+action('export','Download list')+action('print','Print / Save PDF','primary')+'</div>';
  if(controlReport()){
   if(ctScope!==data)loadControlReport();
   if(!ctReport)return kinds+'<p>'+esc(ctError||'Loading tracking report…')+'</p>';
@@ -887,6 +890,7 @@ function ensureEdit(id){const s=shiftState();s.seen[id]??=seenOf(id);if(!s.edits
 $('content').addEventListener('input',e=>{if(e.target.dataset.fld)fleetInput(e.target)});
 $('content').addEventListener('change',e=>{
  const el=e.target,d=el.dataset;
+ if('showRemarks' in d){showTruckRemarks=el.checked;render();return}
  if(d.fld){fleetInput(el);return}
  if(d.acc&&access){
   const v=el.value,a=access;
@@ -1037,7 +1041,7 @@ $('workspace').addEventListener('click',async e=>{
  if(a==='added-open'){slot=d.value;page='allocation';notify();render();window.scrollTo(0,0);return}
  if(a==='slot'){slot=d.value;notify();render();return}
  if(a==='shift'){shift=d.value;notify();render();return}
- if(['report-allocation','report-shift','report-day','report-week','report-gps'].includes(a)){reportKind=a.slice(7);page='reports';render();return}
+ if(['report-allocation','report-shift','report-day','report-week','report-gps'].includes(a)){reportKind=a.slice(7);showTruckRemarks=false;page='reports';render();return}
  if(a==='print'){window.print();return}
  if(['export','fleet-export','fleet-history'].includes(a)){if(page==='daily'&&!daily?.report||(TRACKING.includes(page)||page==='registers'||reportKind==='gps'&&page==='reports')&&!snap)return;const o=a==='export'?downloadRows():fleetReport(a==='fleet-history');if(!o)return notify('Unassigned trucks unavailable. Reload before downloading.',true);const csv=v=>{let s=String(v??'');if(/^[\s\uFEFF]*[=+@-]/.test(s)&&isNaN(Number(s))||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};const content=[o.headers,...o.rows].map(r=>r.map(csv).join(',')).join('\r\n');const url=URL.createObjectURL(new Blob([content],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='auto-trucks-'+(a!=='export'?a+'-'+data.base:page==='daily'?'daily-report-'+data.base:page==='reports'?reportKind:page==='registers'?registerTab:page)+'-'+data.date+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);return}
  if(['edit-allocation','discard-allocation','add-job','remove-job','copy-previous','save-allocation','add-line','add-many','remove-line','apply-file','continue-job'].includes(a)){
