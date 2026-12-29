@@ -2,11 +2,11 @@ import {readFileSync} from 'node:fs';
 import {whole} from './kit.mjs';
 import {stillOut} from '../../public/still-out.mjs';
 import {reconcile} from '../../public/fleet.mjs';
-await whole('fleet',async ({check,open,nav,scope,id,assert,day,says})=>{
+await whole('fleet',async ({check,open,nav,scope,id,assert,day,says,sys})=>{
  await check('Loading shunts remain visible and current jobs do not double count',()=>{
   const roster=Array.from({length:19},(_,id)=>({id:String(id+1)}));
   const open_work=roster.map(t=>({plate:t.id,truck_id:t.id,state:'loading',plan:{job_type_id:'s'}}));
-  const earlier=stillOut({types:[{id:'s',is_shunting:true}],continuity:{open_work}},'day');
+  const earlier=stillOut({date:'2026-12-28',today:'2026-12-29',types:[{id:'s',is_shunting:true}],continuity:{open_work}},'day');
   assert.equal(earlier.length,19);
   assert.equal(reconcile(roster,[{trucks:open_work.slice(0,8)}],earlier,[]).counts.Allocated,19);
  });
@@ -55,6 +55,21 @@ await whole('fleet',async ({check,open,nav,scope,id,assert,day,says})=>{
   await scope(p,'nairobi',day(0));
   assert.match(await row.textContent(),/Received at Nairobi yard/);
   assert.match(await row.textContent(),/Operating · Nairobi · Home · Mombasa/);
+  await p.context().close();
+ });
+ await check('A backdated plan and its report show standby without creating an allocation',async()=>{
+  const type=(await sys.db.query("select id from public.job_types where not is_shunting and active limit 1")).rows[0].id;
+  const payload={date:day(-2),slot:'day',base_id:'mombasa',jobs:[{job_type_id:type,ethos_customer:'C-ALPHA',trucks:[{truck_id:id.trucks[3],file_choice:'__NO_FILE__'}]}],confirm_moves:[],reasons:{},still_out:{}};
+  const result=await sys.asPerson(id.staff.admin,c=>c.query('select public.ct_save_allocation_plan_v2($1) as saved',[payload]));
+  assert.ok(result.rows[0].saved.ok,JSON.stringify(result.rows));
+  await sys.db.query("insert into public.ct_shift_handover(date,base_id,shift,truck_id,allocation_truck_id,state) select date,base_id,'3rd',truck_id,id,'standby' from public.allocation_trucks where date=$1 and truck_id=$2",[day(-2),id.trucks[3]]);
+  const p=await open('admin');await nav(p,'allocation');await scope(p,'mombasa',day(-1));
+  assert.match(await p.innerText('.stillout'),/KZA103C[\s\S]*Standby/);
+  await p.click('[data-action="report-allocation"]');
+  const rows=p.locator('.tablewrap tbody tr',{hasText:'KZA103C'});
+  assert.equal(await rows.count(),1);
+  assert.match(await rows.innerText(),/Carried forward/);
+  assert.equal((await sys.db.query('select count(*)::int n from public.allocation_trucks where date=$1',[day(-1)])).rows[0].n,0);
   await p.context().close();
  });
 });

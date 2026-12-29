@@ -2,11 +2,14 @@ import {SHIFTS,HANDOVER_STATES,NO_FILE,PENDING_FILE,partyKey,newLine,matchingFil
 /** Trucks still on earlier work when planning this date and slot. auto: the system carries them to the next report by itself. */
 // Loading shunts are still working until released.
 export function stillOut(data,slot){
- if(data.date<data.today)return [];
+ // A backdated plan must show work carried into the selected operating day.
+ const incoming=new Map((data.handover?.carry||[]).filter(h=>h.target_shift==='1st').map(h=>[h.truck_id,h]));
  const shunt=id=>!!data.types?.find(t=>t.id===id)?.is_shunting,shifts=!!data.bases?.find(b=>b.id===data.base)?.has_shifts,out=new Map();
- for(const w of data.continuity?.open_work||[]){
+ for(const work of data.continuity?.open_work||[]){
+  const h=incoming.get(work.truck_id);
+  const w=h&&data.date<data.today?{...work,state:h.state}:work;
   const shunting=shunt(w.plan?.job_type_id);if(w.state==='available'&&!w.on_road)continue;
-  out.set(w.truck_id,{...w,shunting,on_road:!!w.on_road||w.state==='on_road',auto:!!w.on_road||shifts&&!!w.state&&w.state!=='available',label:w.on_road?'On the road':w.state?HANDOVER_STATES[w.state]:'Not finished'});
+  out.set(w.truck_id,{...w,shunting,on_road:!!w.on_road||w.state==='on_road',auto:!!w.on_road||shifts&&!!w.state&&w.state!=='available',label:w.on_road&&w.state==='standby'?'Standby · journey open':w.on_road?'On the road':w.state?HANDOVER_STATES[w.state]:'Not finished'});
  }
  // Same day, earlier shift.
  const at=SHIFTS.indexOf(slot),plate=id=>data.trucks.find(t=>t.id===id)?.plate||'';
