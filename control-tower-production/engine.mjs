@@ -100,6 +100,16 @@ export function liveNormalize(raw,nowMs=Date.now()){
  }
  const allVisitsByTruck=new Map();for(const v of raw.visits){let key=String(v.truck_id);if(!allVisitsByTruck.has(key))allVisitsByTruck.set(key,[]);allVisitsByTruck.get(key).push(v)}
  const activeStops=liveLatest(raw.stops,'truck_id','ended_at');
+ // Retain individual lines as evidence, but flag overlapping open work once per truck.
+ const byTruck=new Map();
+ for(const j of jobs)if(j.carryover||j.openSince){
+  if(!byTruck.has(j.truck))byTruck.set(j.truck,[]);
+  byTruck.get(j.truck).push(j);
+ }
+ for(const group of byTruck.values()){
+  const n=Math.max(group.length,...group.map(j=>Number(openWork.get(j.id)?.lines)||0));
+  if(n>1)for(const j of group)j.reviewLines=n;
+ }
  const trucks=trucksSrc.map(t=>{
   const id=String(t.id),p=posIndex.get(id),job=assignmentAt(id,now,true),lat=liveNumber(p?.lat),lon=liveNumber(p?.lon),speed=liveNumber(p?.speed),fix=liveIso(p?.at),age=liveAgo(fix,nowMs);
   const stale=age==null||age*60>LIVE_GPS_STALE_MINS;
@@ -129,7 +139,7 @@ export function liveNormalize(raw,nowMs=Date.now()){
    const end=watched?.stop_rule==='offload'?watched.offload:watched?.stop_rule==='paperwork'?watched.paperwork:null;
    dwell=arrival?liveAgo(arrival,end?Date.parse(end):nowMs):null;
   }
-  return {id,atCustomer,visit:watched||null,lastMoving,assignmentConflict:conflicts.has(id),conflictingJobs:conflicts.get(id)||'',registration:t.plate,driverId:String(job?.driver?raw.allocations.find(a=>String(a.id)===job.id)?.driver_id||t.usual_driver_id||'':t.usual_driver_id||''),driver:job?.driver||driverName(t.usual_driver_id),status,location:geo?.name||p?.place||'No current GPS fix',lat,lon,speed,dwell,customer:watched?.customer||watched?.place||customer,jobId:job?.id||'',updatedAt:fix,arrival,sla:watched?watched.free_hours:sla,slaSource:sla!==null?'Configured customer SLA':'SLA not configured / mapping unresolved',fixState:!t.wialon_unit_id?'No tracker link':!fix?'No GPS fix':stale?(age>=24?'Offline 24h+':'Stale GPS fix'):'Recent GPS fix',stopEvidence:status==='Idle'?'Recent completed stop, still stationary; verify continuity':arrival?'Matched open geofence visit':'Arrival or stop duration unverified',baseId:t.base_id||'',ownership:t.ownership||'',wialonLinked:Boolean(t.wialon_unit_id),geofenceType:geo?.site_type||'',lastFixAgeMinutes:age==null?null:Math.round(age*60),customerMapping:geo?.site_type==='customer'?(mapped?'Mapped':(geoMaps.get(String(geo.wialon_id))||[]).length>1?'Ambiguous':'Unmapped'):'Not applicable'}
+  return {id,continuing:byTruck.has(id),atCustomer,visit:watched||null,lastMoving,assignmentConflict:conflicts.has(id),conflictingJobs:conflicts.get(id)||'',registration:t.plate,driverId:String(job?.driver?raw.allocations.find(a=>String(a.id)===job.id)?.driver_id||t.usual_driver_id||'':t.usual_driver_id||''),driver:job?.driver||driverName(t.usual_driver_id),status,location:geo?.name||p?.place||'No current GPS fix',lat,lon,speed,dwell,customer:watched?.customer||watched?.place||customer,jobId:job?.id||'',updatedAt:fix,arrival,sla:watched?watched.free_hours:sla,slaSource:sla!==null?'Configured customer SLA':'SLA not configured / mapping unresolved',fixState:!t.wialon_unit_id?'No tracker link':!fix?'No GPS fix':stale?(age>=24?'Offline 24h+':'Stale GPS fix'):'Recent GPS fix',stopEvidence:status==='Idle'?'Recent completed stop, still stationary; verify continuity':arrival?'Matched open geofence visit':'Arrival or stop duration unverified',baseId:t.base_id||'',ownership:t.ownership||'',wialonLinked:Boolean(t.wialon_unit_id),geofenceType:geo?.site_type||'',lastFixAgeMinutes:age==null?null:Math.round(age*60),customerMapping:geo?.site_type==='customer'?(mapped?'Mapped':(geoMaps.get(String(geo.wialon_id))||[]).length>1?'Ambiguous':'Unmapped'):'Not applicable'}
  });
  const driverAssignments=new Map(trucks.filter(t=>t.driverId).map(t=>[t.driverId,t]));
  const drivers=raw.drivers.map(d=>{const t=driverAssignments.get(String(d.id));return {id:String(d.id),name:d.full_name,truck:t?.id||'',truckPlate:t?.registration||'Unassigned',phone:'Not displayed',status:t?'Assigned':'Unassigned',baseId:d.base_id||''}});

@@ -151,3 +151,6 @@ Use Shift closing to resolve ongoing work before another base takes over. For un
 
 ### Unassigned trucks in reports (Control Centre 12)
 Apply ct_40_unassigned_reports.sql after ct_39_operating_base.sql. Allocation and open shift reports use the saved daily fleet at the selected operating base. Closing a shift stores its unassigned trucks and reasons. Reopening and closing again refreshes that shift’s list. Earlier closures without snapshots show a labelled reconstruction. Unassigned rows have separate CSV fields and never create NIL entries or trips.
+
+### Continuing work and counts (Control Centre 15)
+Apply ct_41_reporting.sql after ct_40_unassigned_reports.sql. Today combines assignments and incoming work by truck ID. Daily road counts use distinct trucks with an open journey during the day. The report keeps shift entries separate and derives the same display for older signed versions without changing stored reports. Historical incoming work uses the handover before the selected operating day. A standing handover alone cannot authorise movement. Tracking flags that departure for dispatch review. Multiple open lines stay separate for investigation.

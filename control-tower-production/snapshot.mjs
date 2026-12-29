@@ -63,7 +63,7 @@ export async function buildSnapshot(request,{fetcher=fetch,now=Date.now()}={}){
   async function unfinishedWork(){
    const {date}=currentShift(now);
    const bases=(await select('bases','id,has_shifts',{active:'eq.true',order:'id.asc'})).filter(b=>profile.all_bases||profile.bases?.includes(b.id));
-   return (await Promise.all(bases.map(b=>api('/rest/v1/rpc/ct_continuity_context?'+new URLSearchParams({p_base:b.id,p_date:date}))))).flatMap(c=>c.open_work.map(w=>({line:w.line_id,since:w.since})));
+   return (await Promise.all(bases.map(b=>api('/rest/v1/rpc/ct_continuity_context?'+new URLSearchParams({p_base:b.id,p_date:date}))))).flatMap(c=>c.open_work.map(w=>({line:w.line_id,since:w.since,lines:w.lines})));
   }
   const q={
    desk:(levels.alerts||levels.delays)?api('/rest/v1/rpc/ct_tracking_desk'):Promise.resolve({}),

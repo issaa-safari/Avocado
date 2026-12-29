@@ -56,13 +56,14 @@ export function movement(t,s){
   if(['Offline','GPS stale','No GPS fix','No tracker link','Unknown motion'].includes(t.status))return t.status;
   if(t.atCustomer)return 'At customer';
   if(t.jobId&&s.desk?.moves?.some(x=>x.allocation===t.jobId&&x.stage>0))return 'Stopped on assignment';
+  if(!t.jobId&&t.continuing)return 'Continuing work';
   return t.jobId?(job?.file?'Allocated but not dispatched':'Job file missing'):'Available / idle';
  }
  if(t.assignmentConflict)return 'Overlapping assignments';
  if(m?.expires&&Date.parse(m.expires)<=Date.parse(s.generatedAt))return 'Approval expired';
  if(m&&s.desk?.cases?.some(x=>x.move_id===m.id&&x.closed&&x.resolved_file))return 'Authorised after departure';
  if(m?.finding)return m.finding==='Covered'?'Authorised':m.finding==='No allocation at departure'?'Unauthorised movement':m.finding;
- return 'Checking movement';
+ return t.continuing&&!t.jobId?'Movement pending dispatch review':'Checking movement';
 }
 export function centre(s,filter='',limit=12,base=null,syncError=''){
  if(!s?.desk?.policy)return '';
@@ -73,6 +74,7 @@ export function centre(s,filter='',limit=12,base=null,syncError=''){
   'Fleet':T,'Moving':T.filter(t=>t.status==='Moving'),'At customers':T.filter(t=>t.atCustomer),
   'Borders':T.filter(t=>t.geofenceType==='border'),'Yards':T.filter(t=>t.geofenceType==='yard'),
   'Workshop':T.filter(t=>d.permits?.some(p=>p.truck===t.id&&p.purpose==='Workshop'&&Date.parse(p.expires)>now)),
+  'Dispatch review':T.filter(t=>t.status==='Moving'&&['Movement pending dispatch review','Overlapping assignments'].includes(charge(t))),
   'Moving without allocation':T.filter(t=>t.status==='Moving'&&['Unauthorised movement','Allocation missing'].includes(charge(t))),
   'Moving without file':T.filter(t=>t.status==='Moving'&&['Unauthorised movement','Job file missing','File pending','No file created'].includes(charge(t))),
   'Time exceeded':T.filter(t=>t.atCustomer&&waiting(t)==='Exceeded'),

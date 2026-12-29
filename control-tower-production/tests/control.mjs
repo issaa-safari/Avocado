@@ -20,3 +20,18 @@ assert.match(centre(s),/Moving without file<b>1/);
 assert.equal(movement({...t,status:'Stationary'},s),'Available / idle');
 assert.deepEqual(reportData('control',{daily:{Trucks:1}}).rows,[['Trucks',1]]);
 console.log('Cargo ranking, confirmation, SLA boundaries, dashboard and report checks passed');
+
+import {behind,summaryText} from '../public/daily-report.mjs';
+{
+ const shifts=['1st','2nd','3rd'].map(shift=>({shift,ended:true,trips:0}));
+ const rows=shifts.flatMap(s=>Array.from({length:7},(_,i)=>({...s,plate:'TEST'+i,truck_id:String(i),answer:'road'})));
+ const report={date:'2026-12-28',totals:{road:21,trips:0},rows,shifts,clients:[]};
+ const d={live:report,changes:[],versions:[{version:1,report}]};
+ assert.equal(behind(report,'road').rows.length,7);
+ const text=summaryText({d,baseName:'Mombasa'});
+ assert.match(text,/Trucks with open journeys: 7 \(21 shift entries\)/);
+ assert.match(text,/Truck handovers outstanding: 21/);
+ assert.equal(report.totals.road,21);
+ assert.equal(movement({continuing:true,status:'Parked'},{jobs:[]}),'Continuing work');
+ assert.equal(movement({continuing:true,status:'Moving'},{jobs:[]}),'Movement pending dispatch review');
+}

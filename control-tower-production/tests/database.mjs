@@ -560,4 +560,21 @@ try{
   assert.equal((await alloc('2026-11-02',released,'mombasa')).ok,false);
   console.log('Base transfer, access, hold and released trip history passed.');
  }
+ {
+  const id=await add('trucks','plate','TST041A'),d='2026-09-01';
+  const u=await staff(['allocation.view','allocation.edit','any_date']);
+  const plan41=await save(u,main(d,'day',id));assert.ok(plan41.ok,JSON.stringify(plan41));
+  const line=await one('select id from public.allocation_trucks where truck_id=$1',[id]);
+  await db.query("insert into public.ct_shift_handover(date,base_id,shift,truck_id,allocation_truck_id,state) values ($1,'mombasa','3rd',$2,$3,'standby'), ('2026-09-02','mombasa','1st',$2,$3,'gatepass')",[d,id,line]);
+  assert.equal(await one("select state from app.ct_unfinished_lines('mombasa','2026-09-02') where truck_id=$1",[id]),'standby');
+  assert.equal(await one("select issue from app.ct_coverage($1,now())",[id]),'Movement pending dispatch review');
+  const rep=await one("insert into public.shift_reports(date,base_id,shift) values ($1,'mombasa','1st') on conflict(date,base_id,shift) do update set shift=excluded.shift returning id",[d]);
+  await db.query("insert into public.trip_lines(shift_report_id,truck_id,allocation_truck_id,trips,on_road,road_trips,started_date,started_shift) values($1,$2,$3,0,true,1,$4,'1st')",[rep,id,line,d]);
+  const daily41=await one("select app.ct_daily_build('mombasa',$1)",[d]);
+  const road=daily41.rows.filter(x=>x.answer==='road');
+  assert.equal(road.filter(x=>x.truck_id===id).length,3);
+  assert.equal(daily41.totals.road,new Set(road.map(x=>x.truck_id)).size);
+  assert.equal(daily41.totals.road_shifts,road.length);
+  console.log('Historical handovers, dispatch review and unique road totals passed.');
+ }
 }finally{await db.end()}
