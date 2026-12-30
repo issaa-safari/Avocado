@@ -154,3 +154,7 @@ Apply ct_40_unassigned_reports.sql after ct_39_operating_base.sql. Allocation an
 
 ### Continuing work and counts (Control Centre 15)
 Apply ct_41_reporting.sql after ct_40_unassigned_reports.sql. Today combines assignments and incoming work by truck ID. Daily road counts use distinct trucks with an open journey during the day. The report keeps shift entries separate and derives the same display for older signed versions without changing stored reports. Historical incoming work uses the handover before the selected operating day. A standing handover alone cannot authorise movement. Tracking flags that departure for dispatch review. Multiple open lines stay separate for investigation.
+
+### Incoming handovers
+
+Migration ct_42_trip_review.sql mirrors the existing production trip review. Apply ct_43_handover.sql next. When a shift has incoming work, staff can read reports immediately. Confirm the handover to enter reports, handle secondary work, confirm offloads, resolve jobs or close. Supervisors with shift entry and reopening access can record a reasoned override. The receipt retains the actor, time, reason and incoming trucks. Existing receipts remain valid. Whole-day bases and shifts without incoming work skip this step.

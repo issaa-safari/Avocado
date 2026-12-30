@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS browser test runner */
 // All endpoints intercepted. The test never signs into a real account.
 const assert=require('node:assert/strict'),{chromium}=require('playwright'),path=require('node:path');
 (async()=>{

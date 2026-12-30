@@ -193,6 +193,10 @@ const rpcs={
  },
  ct_close_shift_v3({p_date:d,p_base:b,p_shift:s}){const miss=expected(b,d,s).filter(e=>!db.handovers.some(h=>h.date===d&&h.shift===s&&h.truck_id===e.truck_id));if(miss.length)fail('Save handover status for: '+miss.map(e=>plate(e.truck_id)).join(', '));db.shifts=db.shifts.filter(x=>!(x.date===d&&x.shift===s));db.shifts.push({date:d,base_id:b,shift:s,closed_at:iso(Date.now()),closed_by_name:me});return {ok:true}},
  reopen_shift({p_date:d,p_base:b,p_shift:s,p_reason:why}){(db.reopened||={})[d+b+s]={reopened_by_name:me,reopen_reason:why};db.shifts=db.shifts.filter(x=>!(x.date===d&&x.shift===s));return {ok:true}},
+ ct_override_handover({p_base:b,p_date:d,p_shift:s,p_note:n}){
+  if(!['supervisor','admin'].includes(ROLE)||!n?.trim())fail('Supervisor and reason required');
+  db.receipts.push({date:d,base_id:b,shift:s,items:carry(b,d,s),note:n,confirmed_at:iso(Date.now()),confirmed_by_name:me,supervisor_override:true});return {ok:true}
+ },
  ct_confirm_handover({p_base:b,p_date:d,p_shift:s,p_note:n}){db.receipts.push({date:d,base_id:b,shift:s,items:carry(b,d,s).map(h=>({truck_id:h.truck_id,plate:plate(h.truck_id),state:h.state})),note:n,confirmed_at:iso(Date.now()),confirmed_by_name:me});return {ok:true}},
  ct_finish_work({p:x}){if(db.side.some(w=>w.truck_id===x.truck_id&&w.state==='open'))fail('Finish or cancel the open secondary work first');for(const l of db.lines)if(l.truck_id===x.truck_id&&l.date<x.before&&!l.finished_at)l.finished_at=iso(Date.now());return {ok:true}},
  ct_side_work_start({p:x}){const {job_file:f,date,shift,...r}=x;db.side.push({...r,id:uid(),allocation_truck_id:expected(x.base_id,date,shift).find(e=>e.truck_id===x.truck_id)?.allocation_truck_id||null,started_date:date,started_shift:shift,customer_name:db.customers.find(c=>c.id===x.ethos_customer)?.name||null,job_file:f.startsWith('__')?null:f,file_state:f==='__NO_FILE__'?'none_yet':'linked',state:'open'});return {ok:true}},

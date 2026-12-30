@@ -26,12 +26,16 @@ async function run(){
  try{
   // Today: unfinished work of any age, and what the shift still owes.
   let page=await open('supervisor');await page.waitForSelector('.metric[data-page="map"]');
-  assert.match(await text(page),/2nd shift: 14 of 14 trucks have no report/);assert.match(await text(page),/2 unfinished job|3 unfinished job/);await page.click('[data-action="goto"][data-to="unfinished"]');assert.match(await text(page),/KZC 113A[\s\S]*2026-12-07 16 day\(s\)/);
+  assert.match(await text(page),/2nd shift: handover pending/);assert.match(await text(page),/2 unfinished job|3 unfinished job/);await page.click('[data-action="goto"][data-to="unfinished"]');assert.match(await text(page),/KZC 113A[\s\S]*2026-12-07 16 day\(s\)/);
   assert.equal(await page.locator('[data-action="finish-work"]').count(),0);assert.equal(await page.locator('#nav [data-page="staff"]').count(),0);await snap(page,"unfinished");
   await page.click('#content [data-to="shift"] >> nth=0');assert.equal((await calls(page,"ct_finish_work")).length,0);
   // Handover receipt.
   await page.click('#nav [data-page="today"]');await snap(page,'today');
-  await page.click('[data-to="shift"][data-shift="2nd"] >> nth=0');await page.click('[data-action="receive"]');await submit(page);await says(page,/Handover confirmed/);
+  await page.click('[data-to="shift"][data-shift="2nd"] >> nth=0');
+  assert.equal(await page.locator('[data-action="save-trip"],[data-action="paste-open"],[data-action="side-start"]').count(),0);
+  assert.ok(await page.isDisabled('[data-action="close-shift"]'));
+  assert.equal(await page.locator('[data-action="override-receipt"]').count(),1);
+  await page.click('[data-action="receive"]');await submit(page);await says(page,/Handover confirmed/);
   assert.match(await text(page),/Handover confirmed by Joseph/);
   // Secondary work: finish the open one, start another.
   const card=id=>page.locator('details[data-truck="'+id+'"]');
@@ -67,7 +71,11 @@ async function run(){
   await card('t2').locator('[data-action="save-trip"]').click();await page.check('dialog.ask input[value="theirs"]');await submit(page);await says(page,/Their report was kept/);await openT2();assert.equal(await t2().inputValue(),'at_customer');
   await t2().selectOption('standby');await other('waiting_fuel',1);await card('t2').locator('[data-action="save-trip"]').click();assert.match(await dialog(page).innerText(),/Confirm offloads/);await submit(page);await page.check('dialog.ask input[value="mine"]');await submit(page);await says(page,/saved successfully/);await openT2();assert.equal(await t2().inputValue(),'standby');
   // A report for another day offers to open that day.
-  await page.click('[data-action="paste-open"]');await page.fill('#pasteText','22/12/2026 3rd shift\nKZA 101A 1 trip');await page.click('[data-action="paste-read"]');await page.click('[data-action="paste-scope"]');await page.waitForSelector('[data-action="paste-save"]');
+  await page.click('[data-action="paste-open"]');await page.fill('#pasteText','22/12/2026 3rd shift\nKZA 101A 1 trip');await page.click('[data-action="paste-read"]');await page.click('[data-action="paste-scope"]');
+  await page.click('[data-action="override-receipt"]');
+  await dialog(page).locator('textarea').fill('Officer unavailable');
+  await submit(page);await says(page,/Supervisor override recorded/);
+  await page.waitForSelector('[data-action="paste-save"]');
   assert.equal(await page.inputValue('#date'),'2026-12-22');assert.equal(await page.locator('[data-pfield="use"]:checked').count(),0,'Already reported trucks start unticked');
   await page.click('[data-action="paste-close"]');await page.click('#nav [data-page="today"]');await page.click('[data-action="goto-now"]');await page.waitForFunction(()=>document.querySelector('#date').value==='2026-12-23');
   // Allocation: bulk trucks and searchable lists.
@@ -101,7 +109,9 @@ async function run(){
   await page.click('[data-action="daily-copy"]');const wa=await page.inputValue('dialog.ask textarea');assert.match(wa,/PROVISIONAL/);assert.match(wa,/No report: 2 truck shifts/);assert.ok(wa.length<1500);await page.click('dialog.ask [data-cancel]');
   // Fill the two gaps, close the shift and sign.
   for(const id of ['t3','t8']){
-   await page.click('#nav [data-page="daily"]');await page.click('[data-action="goto"][data-truck="'+id+'"]');const c=page.locator('details[data-truck="'+id+'"]');await c.locator('select[data-hfield]').selectOption('waiting_job');
+   await page.click('#nav [data-page="daily"]');await page.click('[data-action="goto"][data-truck="'+id+'"]');
+   if(await page.locator('[data-action="receive"]').count()){await page.click('[data-action="receive"]');await submit(page);await says(page,/Handover confirmed/)}
+   const c=page.locator('details[data-truck="'+id+'"]');await c.locator('select[data-hfield]').selectOption('waiting_job');
    await c.locator('[data-action="save-trip"]').first().click();await page.waitForFunction(()=>/saved/i.test(document.querySelector('#notice').textContent));
   }
   await page.click('[data-action="close-shift"]');await submit(page);await page.waitForTimeout(200);await page.click('#nav [data-page="daily"]');await page.waitForSelector('[data-action="daily-sign"]:not([disabled])');

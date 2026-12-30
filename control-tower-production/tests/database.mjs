@@ -102,6 +102,17 @@ try{
  const start={base_id:'mombasa',date:'2026-12-05',shift:'1st',truck_id:trucks[2],ethos_customer:'CUST-1',job_file:'__NO_FILE__',route:'Yard to wagon'};
  assert.match((await side('start',{...start,ethos_customer:''})).error,/client or consignee/);
  assert.match((await side('start',start,reader)).error,/not authorized/);
+ // A pending receipt blocks all reporting routes, even for a supervisor.
+ const receive=(user,date,shift,reason)=>as(user,reason===undefined?'select public.ct_confirm_handover($1,$2,$3)':'select public.ct_override_handover($1,$2,$3,$4)', ['mombasa',date,shift,...(reason===undefined?[]:[reason])]);
+ const supervisor=await staff(['shift.enter','shift.reopen','any_date']);
+ assert.match((await side('start',start)).error,/incoming handover/);
+ assert.match((await report(start.date,'1st',trucks[2],'loading')).error,/incoming handover/);
+ assert.match((await as(dispatcher,"select public.ct_close_shift_v3('2026-12-05','mombasa','1st')")).error,/incoming handover/);
+ assert.match((await as(dispatcher,"select public.ct_confirm_offload(gen_random_uuid(),'2026-12-05','mombasa','1st',now())")).error,/incoming handover/);
+ assert.match((await receive(dispatcher,start.date,'1st','Urgent')).error,/Supervisor/);
+ assert.match((await receive(supervisor,start.date,'1st','   ')).error,/reason/);
+ assert.equal((await receive(supervisor,start.date,'1st','Previous officer unavailable')).ok,true);
+ assert.equal(await one("select supervisor_override and confirmed_by=$1 and note='Previous officer unavailable' from public.ct_handover_receipt where date='2026-12-05' and shift='1st'",[supervisor]),true);
  r=await side('start',start);assert.equal(r.ok,true,JSON.stringify(r));const sideId=r.id;
  assert.match((await side('start',start)).error,/already has open/);
  assert.equal(await one('select allocation_truck_id from public.ct_side_work where id=$1',[sideId]),work.line_id);
@@ -112,6 +123,8 @@ try{
  const done={id:sideId,date:'2026-12-05',shift:'2nd',outcome:'done',trips:2,confirmed_offloaded:'true'};
  assert.match((await side('finish',{...done,confirmed_offloaded:undefined})).error,/Confirm the secondary offloads/);
  assert.match((await side('finish',{...done,trips:0})).error,/completed trips/);
+ assert.match((await side('finish',done)).error,/incoming handover/);
+ assert.ok((await receive(dispatcher,start.date,'2nd')).ok);
  r=await side('finish',done);assert.equal(r.ok,true,JSON.stringify(r));
  assert.match((await side('finish',done)).error,/already closed/);
  r=(await db.query("select shift,trips,activity_kind,activity_customer_name from public.trip_lines where truck_id=$1",[trucks[2]])).rows;
@@ -137,6 +150,7 @@ try{
  const shunt=await one("select id from public.job_types where is_shunting order by sort_order limit 1");
  const daily=date=>{const p=plan(date,'day',trucks[0],{driver_id:null,trailer_id:null});p.jobs[0].job_type_id=shunt;return p};
  r=await save(dispatcher,daily('2026-12-08'));assert.equal(r.ok,true,JSON.stringify(r));
+ assert.ok((await receive(dispatcher,'2026-12-08','1st')).ok);
  r=await report('2026-12-08','1st',trucks[0],'waiting_job');assert.equal(r.ok,true,JSON.stringify(r));
  assert.equal((await openFor('2026-12-09','TST001A')).filter(x=>x.date==='2026-12-08').length,1);
  r=await save(dispatcher,daily('2026-12-09'));assert.equal(r.ok,true,JSON.stringify(r));
@@ -186,7 +200,7 @@ try{
  assert.match((await confirm(reader)).error,/not authorized/);
  r=await confirm(dispatcher,'One seal missing');assert.equal(r.ok,true,JSON.stringify(r));
  assert.match((await confirm(dispatcher)).error,/already confirmed/);
- r=(await context('2026-12-05')).receipts[0];
+ r=(await context('2026-12-05')).receipts.find(x=>x.shift==='3rd');
  assert.equal(r.note,'One seal missing');assert.equal(r.items.find(x=>x.plate==='TST002B').state,'loading');
 
  // Two containers on one truck are one trip; a single number still fills both.
@@ -375,7 +389,8 @@ try{
  const sign=(extra={},user=boss2)=>as(user,'select public.ct_sign_daily_report($1)',[{base_id:'mombasa',date:d,...extra}]);
  const shift3=async s=>as(boss2,'select public.ct_close_shift_v3($1,$2,$3)',[d,'mombasa',s]);
  // Earlier parts of this test left open work. End it so this day holds only its own trucks.
- await db.query("update public.ct_shift_handover set state='available'");await db.query("update public.allocation_trucks set finished_at=now(),finished_how='job_completed'");
+ for(const {date} of (await db.query("select distinct date::text from public.ct_shift_handover order by 1")).rows)
+  for(const shift of ['1st','2nd','3rd']) await db.query("update public.ct_shift_handover set state='available' where date=$1 and shift=$2",[date,shift]);await db.query("update public.allocation_trucks set finished_at=now(),finished_how='job_completed'");
  const two=plan(d,'day',trucks[0]);two.jobs[0].trucks.push({truck_id:trucks[1],driver_id:null,trailer_id:null,file_choice:'__NO_FILE__'});
  r=await save(dispatcher,two);assert.equal(r.ok,true,JSON.stringify(r));
  assert.match((await daily(reader)).error,/Not authorized/);
@@ -391,7 +406,7 @@ try{
  await note('DN-RIGHT',trucks[0],1);r=await daily();
  assert.deepEqual([r.live.totals.trips,r.live.totals.containers,r.live.totals.matched_trips,r.live.totals.nil,r.live.totals.missing],[1,2,1,1,4]);assert.equal(r.live.work[0].delivery_note,'DN-RIGHT');
  assert.deepEqual(r.live.clients.map(c=>[c.customer,Number(c.trips)]),[['Test Customer',1]]);
- for(const s of ['2nd','3rd'])for(const t of trucks.slice(0,2))assert.equal((await report(d,s,t,'waiting_fuel')).ok,true);
+ for(const s of ['2nd','3rd']){assert.ok((await receive(dispatcher,d,s)).ok);for(const t of trucks.slice(0,2))assert.equal((await report(d,s,t,'waiting_fuel')).ok,true);}
  for(const s of ['1st','2nd','3rd'])assert.equal((await shift3(s)).ok,true);
  r=await daily();assert.deepEqual([r.blockers,r.can_sign,r.live.totals.missing,Number(r.live.totals.closed_trips)],[[],true,0,1]);
  assert.match((await sign({fingerprint:'old'})).error,/figures changed/);assert.match((await sign({fingerprint:r.live.fingerprint},dispatcher)).error,/Only a supervisor/);
@@ -499,7 +514,7 @@ try{
   assert.equal((await as(user,"select public.ct_report_unassigned('nairobi',$1)",[date])).ok,false);
   for(const shift of ['1st','2nd','3rd']){
    const hand=await as(user,'select public.ct_confirm_handover($1,$2,$3)', ['mombasa',date,shift]);
-   assert.ok(hand.ok,JSON.stringify(hand));
+   if(shift==='1st')assert.match(hand.error,/no handover/);else assert.ok(hand.ok,JSON.stringify(hand));
    if(shift!=='3rd')assert.equal((await report(date,shift,k,shift==='1st'?'gatepass':'offloading',shift==='1st'?[]:[{trips:1,units:2,unit_type:'containers'}])).ok,true);
    assert.equal((await report(date,shift,t,'waiting_load')).ok,true);
    if(shift==='2nd'){
@@ -565,7 +580,9 @@ try{
   const u=await staff(['allocation.view','allocation.edit','any_date']);
   const plan41=await save(u,main(d,'day',id));assert.ok(plan41.ok,JSON.stringify(plan41));
   const line=await one('select id from public.allocation_trucks where truck_id=$1',[id]);
-  await db.query("insert into public.ct_shift_handover(date,base_id,shift,truck_id,allocation_truck_id,state) values ($1,'mombasa','3rd',$2,$3,'standby'), ('2026-09-02','mombasa','1st',$2,$3,'gatepass')",[d,id,line]);
+  await db.query("insert into public.ct_shift_handover(date,base_id,shift,truck_id,allocation_truck_id,state) values ($1,'mombasa','3rd',$2,$3 ,'standby')",[d,id,line]);
+  assert.ok((await receive(dispatcher,'2026-09-02','1st')).ok);
+  await db.query("insert into public.ct_shift_handover(date,base_id,shift,truck_id,allocation_truck_id,state) values ('2026-09-02','mombasa','1st',$1,$2,'gatepass')",[id,line]);
   assert.equal(await one("select state from app.ct_unfinished_lines('mombasa','2026-09-02') where truck_id=$1",[id]),'standby');
   assert.equal(await one("select issue from app.ct_coverage($1,now())",[id]),'Movement pending dispatch review');
   const rep=await one("insert into public.shift_reports(date,base_id,shift) values ($1,'mombasa','1st') on conflict(date,base_id,shift) do update set shift=excluded.shift returning id",[d]);

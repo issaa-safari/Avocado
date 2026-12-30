@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS browser test runner */
 // Offline browser regression. All requests, including login and saves, are intercepted.
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -9,7 +10,7 @@ const shift = '3rd';
 const workspace = {
   base:'mombasa', bases:[{id:'mombasa', name:'Mombasa', has_shifts:true}],
   date:'2026-12-22', today:'2026-12-23', trucks,
-  pages:{today:'see',allocation:'work',shift:'work',reports:'see'},continuity:{open_work:[],side_work:[],receipts:[]},
+  pages:{today:'see',allocation:'work',shift:'work',reports:'see'},continuity:{open_work:[],side_work:[],receipts:[{shift,items:[{truck_id:'A'}],confirmed_by_name:'Test',confirmed_at:'2026-12-22T20:00:00Z'}]},
   capabilities:{allocate:true, enter:true, close:true},
   handover:{
     current:[], expected:trucks.map(t => ({shift,truck_id:t.id})),

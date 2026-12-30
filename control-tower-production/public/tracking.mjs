@@ -84,6 +84,11 @@ function view(page,s,st){
   return {cols:WAIT,rows:at.filter(t=>has(q,t.registration,t.customer,t.location,t.driver)).sort((a,b)=>(b.dwell??-1)-(a.dwell??-1)),at};
  }
  if(page==='jobs'){
+  if(st.tab==='review'&&s.reviewAllowed){
+   const rows=(s.review?.rows||[]).filter(r=>(st.group==='All'||(st.group==='Resolved'?['Documented','Non-delivery','Shunt logged'].includes(r.decision):
+    ['Open','Escalated'].includes(r.decision)&&(!st.group||r.kind===st.group)))&&has(q,r.plate,r.route,r.evidence,r.kind,r.reason,r.issue,r.decision));
+   return {rows,cols:[['Review',r=>r.kind],['Truck',r=>r.plate],['Date',r=>r.date],['Route or party',r=>r.route],['Check',r=>r.issue],['Evidence',r=>r.evidence],['Decision',r=>r.decision],['Reason',r=>r.reason],['',null,r=>button('trip-decide','Review','','data-ref="'+esc(r.ref)+'"')]]};
+  }
   if(st.tab==='gps')return {cols:MOVES,rows:s.trips.filter(t=>t.movementClass!=='Short GPS movement'&&has(q,t.truckPlate,t.customer,t.jobReference))};
   if(st.tab==='ethos')return {cols:s.canAssign?[...ERP,ADD(s)]:ERP,rows:s.erpTrips.filter(t=>has(q,t.truckPlate,t.customer,t.deliveryNote,t.destination))};
   const ev=new Map(s.evidence.map(e=>[e.id,e.status]));
@@ -116,7 +121,18 @@ export function trackingHtml(page,s,st){
   const now=view('delays',s,{...st,tab:'',q:''}).rows;
   return tabs([['','At customers now ('+now.length+')'],['statement','Visit statements · 90 days'],['visits','Arrivals and departures'],['customers','By customer']],st.tab)+(st.tab?'':'<div class="metrics"><div class="metric"><small>At customers now</small><strong>'+now.length+'</strong></div><div class="metric"><small>Late</small><strong>'+now.filter(late).length+'</strong></div><div class="metric"><small>Free time not set</small><strong>'+now.filter(x=>x.sla==null).length+'</strong></div></div>')+bar(st,'Search truck, customer or place')+t(st.tab?'Nothing in the last 7 days.':'No truck is at a customer now.');
  }
- if(page==='jobs')return (st.tab?'':'<p class="muted">'+new Set(v.rows.map(j=>j.truck)).size+' distinct trucks · '+v.rows.length+' allocation lines · '+new Set(v.rows.filter(j=>j.reviewLines).map(j=>j.truck)).size+' trucks with multiple open lines to review</p>')+tabs([['','Jobs'],['gps','GPS trips'],...(s.ethosAllowed?[['ethos','Ethos trips']]:[])],st.tab)+'<p class="muted">The last 7 days'+(st.tab?'':', and older jobs that are still unfinished')+'.</p>'+bar(st,'Search truck, customer, driver or job file')+t('Nothing found.');
+ if(page==='jobs'&&st.tab==='review'&&s.reviewAllowed){
+  const r=s.review,top=tabs([['','Jobs'],['gps','GPS trips'],['ethos','Ethos trips'],['review','Trip review']],st.tab);
+  if(!r||r.error)return top+'<div class="empty">'+esc(r?.error||'Checking trips…')+(r?.error?button('review-refresh','Retry'):'')+'</div>';
+  const active=r.rows.filter(x=>['Open','Escalated'].includes(x.decision));
+  const groups=['',...new Set(active.map(x=>x.kind)),'Resolved','All'];
+  const choices=groups.map(g=>'<button type="button" data-action="track-group" data-value="'+esc(g)+'" aria-pressed="'+(g===st.group)+'">'+esc(g||'Open')+' '+(g==='All'?r.rows.length:g==='Resolved'?r.rows.length-active.length:g?active.filter(x=>x.kind===g).length:active.length)+'</button>').join('');
+  return top+'<div class="toolbar"><b>Trip review · '+esc(when(r.generated))+' EAT</b>'+button('review-refresh','Refresh review')+'</div>'+
+   (r.stale||r.gpsStale?'<p class="notice error">'+(r.stale?'Ethos update overdue or failed. ':'')+(r.gpsStale?'GPS history overdue. ':'')+'Check sync before investigating gaps.</p>':'')+
+   (r.pendingInvoices||r.pendingTrips?'<p class="notice todo">Some invoice or trip details are pending. Verify links in Ethos.</p>':'')+
+   '<p class="muted">Last 30 days plus earlier audit leads. GPS and plate matches are clues. Check the gate pass or delivery receipt before posting. Decisions only update this list.</p><div class="tabs">'+choices+'</div>'+bar(st,'Search plate, job file, destination or note')+t('No matching reviews. Try All or clear the search.');
+ }
+ if(page==='jobs')return (st.tab?'':'<p class="muted">'+new Set(v.rows.map(j=>j.truck)).size+' distinct trucks · '+v.rows.length+' allocation lines · '+new Set(v.rows.filter(j=>j.reviewLines).map(j=>j.truck)).size+' trucks with multiple open lines to review</p>')+tabs([['','Jobs'],['gps','GPS trips'],...(s.ethosAllowed?[['ethos','Ethos trips']]:[]),...(s.reviewAllowed?[['review','Trip review']]:[])],st.tab)+'<p class="muted">The last 7 days'+(st.tab?'':', and older jobs that are still unfinished')+'.</p>'+bar(st,'Search truck, customer, driver or job file')+t('Nothing found.');
  if(page==='alerts'){
   const menu=tabs([['','Now'],['moves','Departures · 7 days'],['cases','Case history']],st.tab);
   if(st.tab)return menu+bar(st,'Find a truck, file or officer')+t('No matching records.');

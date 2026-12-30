@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS browser test runner */
 // The administrator's backup button in a real browser. All endpoints intercepted; no real account.
 const assert=require('node:assert/strict'),{chromium}=require('playwright'),path=require('node:path'),{readFileSync}=require('node:fs'),{gunzipSync}=require('node:zlib');
 (async()=>{
